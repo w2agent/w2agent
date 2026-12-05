@@ -142,7 +142,7 @@ describe("classifyHomepage — responses the audit must refuse to score", () => 
     expect(msg(403)).toBe(
       "example.com refused w2agent's crawler with HTTP 403 and no challenge or authentication signal. Check the server or its WAF rules, then re-run the audit.",
     );
-    for (const status of [404, 412, 402, 525, 202, 204]) {
+    for (const status of [404, 412, 402, 202, 204]) {
       expect(msg(status)).toBe(
         `example.com answered w2agent's crawler with HTTP ${status} instead of a page, so there is nothing to score. Check that the URL serves a page, then re-run the audit.`,
       );
@@ -169,6 +169,16 @@ describe("classifyHomepage — responses the audit must refuse to score", () => 
     const err = classifyHomepage(page({ status: 503 }), URL_UNDER_TEST);
     expect(err?.message).toBe(
       "example.com answered w2agent's crawler with HTTP 503 through every retry, so there is nothing to score. Try again later, then re-run the audit.",
+    );
+  });
+
+  it.each([
+    500, 502, 504, 525,
+  ])("a %i message says to try again later, not to check the URL", (status) => {
+    const err = classifyHomepage(page({ status }), URL_UNDER_TEST);
+    expect(err?.kind).toBe("unknown_failure");
+    expect(err?.message).toBe(
+      `example.com answered w2agent's crawler with HTTP ${status} instead of a page, so there is nothing to score. Try again later, then re-run the audit.`,
     );
   });
 

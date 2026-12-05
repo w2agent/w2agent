@@ -123,6 +123,9 @@ function messageFor(kind: AuditErrorKind, host: string, evidence: AuditErrorEvid
       if (evidence.status === 503) {
         return `${host} answered w2agent's crawler with HTTP 503 through every retry, so there is nothing to score. Try again later, then re-run the audit.`;
       }
+      if (evidence.status !== undefined && evidence.status >= 500) {
+        return `${host} answered w2agent's crawler with HTTP ${evidence.status} instead of a page, so there is nothing to score. Try again later, then re-run the audit.`;
+      }
       if (evidence.status !== undefined && evidence.status !== 403) {
         return `${host} answered w2agent's crawler with HTTP ${evidence.status} instead of a page, so there is nothing to score. Check that the URL serves a page, then re-run the audit.`;
       }
@@ -140,8 +143,8 @@ export function auditError(
 
 /**
  * Decides whether a homepage response can be scored at all (§3 D-2). Returns
- * null when the audit should proceed — a 2xx that delivered content
- * (not 202/204). Every other final status is unscorable.
+ * null when the audit should proceed — any 2xx status except 202/204 (an
+ * empty-body 200 is still scored). Every other final status is unscorable.
  *
  * Runs on the final response, after redirects and retries. Deliberately usable
  * without `runAudit` so a bare `fetchPage` + classify pass can survey a site
