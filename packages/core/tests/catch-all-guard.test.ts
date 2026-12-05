@@ -422,6 +422,7 @@ describe("crawler gate covers the signatures directory, api-catalog and the lega
       const path = url.pathname.replace("/.well-known/", "");
       if (url.pathname.startsWith("/.well-known/") && path in BODIES)
         return make(path, BODIES[path]);
+      if (url.pathname === "/") return html("<html><body>home</body></html>");
       return html("nope", 404);
     });
   const withType =

@@ -86,12 +86,68 @@ describe("classifyHomepage — responses the audit must refuse to score", () => 
     expect(err?.evidence).toEqual({ status: 401 });
   });
 
-  it("401 without WWW-Authenticate is not auth_gated and does not stop the audit", () => {
-    expect(classifyHomepage(page({ status: 401 }), URL_UNDER_TEST)).toBeNull();
+  it("401 without WWW-Authenticate is not auth_gated but is still unscorable (unknown_failure)", () => {
+    const err = classifyHomepage(page({ status: 401 }), URL_UNDER_TEST);
+    expect(err?.kind).toBe("unknown_failure");
+    expect(err?.evidence).toEqual({ status: 401 });
   });
 
-  it.each([200, 301, 404, 500, 502, 504])("status %i is scorable (no error)", (status) => {
+  it.each([
+    404, 402, 412, 410, 500, 502, 504, 525, 301, 304,
+  ])("non-2xx status %i delivered no page: unknown_failure with the status", (status) => {
+    const err = classifyHomepage(
+      page({ status, html: "<html><body>Site not found</body></html>" }),
+      URL_UNDER_TEST,
+    );
+    expect(err?.kind).toBe("unknown_failure");
+    expect(err?.evidence).toEqual({ status });
+  });
+
+  it.each([
+    202, 204,
+  ])("2xx %i (processing incomplete / no content) is unknown_failure", (status) => {
+    const err = classifyHomepage(page({ status }), URL_UNDER_TEST);
+    expect(err?.kind).toBe("unknown_failure");
+    expect(err?.evidence).toEqual({ status });
+  });
+
+  it.each([200, 201, 203, 205, 206, 299])("status %i is scorable (no error)", (status) => {
     expect(classifyHomepage(page({ status }), URL_UNDER_TEST)).toBeNull();
+  });
+
+  it("challenge gating still runs first: a 404 with cf-mitigated is blocked, a 404 with only a body fingerprint (status-gated to 403/429/503) is unknown_failure", () => {
+    expect(
+      classifyHomepage(
+        page({ status: 404, headers: { "cf-mitigated": "challenge" } }),
+        URL_UNDER_TEST,
+      )?.kind,
+    ).toBe("blocked");
+    expect(
+      classifyHomepage(page({ status: 404, html: CF_CHALLENGE_BODY }), URL_UNDER_TEST)?.kind,
+    ).toBe("unknown_failure");
+  });
+
+  it("a 401 with WWW-Authenticate stays auth_gated, a 429 stays rate_limited", () => {
+    expect(
+      classifyHomepage(
+        page({ status: 401, headers: { "www-authenticate": "Basic" } }),
+        URL_UNDER_TEST,
+      )?.kind,
+    ).toBe("auth_gated");
+    expect(classifyHomepage(page({ status: 429 }), URL_UNDER_TEST)?.kind).toBe("rate_limited");
+  });
+
+  it("messages read truthfully per status: 403 keeps 'refused', others say 'answered'", () => {
+    const msg = (status: number) => classifyHomepage(page({ status }), URL_UNDER_TEST)?.message;
+    expect(msg(403)).toBe(
+      "example.com refused w2agent's crawler with HTTP 403 and no challenge or authentication signal. Check the server or its WAF rules, then re-run the audit.",
+    );
+    for (const status of [404, 412, 402, 525, 202, 204]) {
+      expect(msg(status)).toBe(
+        `example.com answered w2agent's crawler with HTTP ${status} instead of a page, so there is nothing to score. Check that the URL serves a page, then re-run the audit.`,
+      );
+      expect(msg(status)).not.toContain("refused");
+    }
   });
 
   it("a 429 handed in directly is rate_limited", () => {
@@ -107,6 +163,13 @@ describe("classifyHomepage — responses the audit must refuse to score", () => 
     );
     expect(err?.kind).toBe("unknown_failure");
     expect(err?.evidence).toEqual({ status: 503 });
+  });
+
+  it("a 503 message says to try again later, not to check the URL", () => {
+    const err = classifyHomepage(page({ status: 503 }), URL_UNDER_TEST);
+    expect(err?.message).toBe(
+      "example.com answered w2agent's crawler with HTTP 503 through every retry, so there is nothing to score. Try again later, then re-run the audit.",
+    );
   });
 
   it("a bare status-0 page with no failure detail keeps the existing unreachable wording", () => {
@@ -282,6 +345,20 @@ describe("fetchPage failure detail feeding classifyHomepage", () => {
       });
     });
 
+    it("a 404 whose body fails to read is unknown_failure with its status, not unreachable", async () => {
+      vi.mocked(fetch).mockImplementation(async () => erroringBody(404, "<html>"));
+      const home = await fetchHomepage();
+      expect(home.status).toBe(0);
+      expect(home.fetchFailure).toEqual({
+        kind: "unknown_failure",
+        status: 404,
+        cause: "body-read-failed",
+      });
+      const err = classifyHomepage(home, URL_UNDER_TEST);
+      expect(err?.kind).toBe("unknown_failure");
+      expect(err?.evidence).toMatchObject({ status: 404, cause: "body-read-failed" });
+    });
+
     it("200 stays status 0 and unreachable — an empty page must never look scorable", async () => {
       vi.mocked(fetch).mockImplementation(async () => erroringBody(200, "<html>"));
       const home = await fetchHomepage();
@@ -386,8 +463,15 @@ describe("runAudit homepage guards", () => {
     expect(err.kind).toBe("unreachable");
   });
 
-  it.each([200, 404])("proceeds normally for a %i homepage", async (status) => {
-    const report = await audit([page({ status })]);
+  it("proceeds normally for a 200 homepage", async () => {
+    const report = await audit([page({ status: 200 })]);
     expect(report.pagesScanned).toBe(1);
+  });
+
+  it.each([404, 202])("throws instead of returning a score for a %i homepage", async (status) => {
+    const err = await audit([page({ status })]).catch((e) => e);
+    expect(err).toBeInstanceOf(AuditError);
+    expect(err.kind).toBe("unknown_failure");
+    expect(err.evidence.status).toBe(status);
   });
 });

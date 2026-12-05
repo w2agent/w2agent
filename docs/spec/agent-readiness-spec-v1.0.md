@@ -129,9 +129,9 @@ Before any check runs, the engine classifies the **homepage** response — the f
 | `rate_limited` | HTTP 429 through every retry |
 | `timeout` | The request timed out (`AbortError`, `TimeoutError`, `ETIMEDOUT`, `UND_ERR_HEADERS_TIMEOUT`) through every retry |
 | `unreachable` | No response: DNS, connection refused or reset, TLS failure, or any other network error |
-| `unknown_failure` | HTTP 403 with no challenge fingerprint, or HTTP 503 through every retry with no challenge fingerprint |
+| `unknown_failure` | HTTP 403 with no challenge fingerprint, HTTP 503 through every retry with no challenge fingerprint, any other final status outside 2xx (a 404, a terminal 3xx, a 5xx, a 401 without `WWW-Authenticate`), or HTTP 202 or 204 |
 
-Every other homepage status — 2xx, a terminal 3xx, 404, and 5xx other than 503 — is scored normally (a 404 or 500 homepage lowers `status-codes` and the content checks instead). DNS and TLS failures are deliberately not split out: the distinction matters to an operator reading logs, not to a reader of the score.
+Every 2xx homepage status except 202 ("processing not complete") and 204 ("no content") is scored (RFC 9110). A homepage that answered with any other non-2xx status, such as a 404 or a 500, is unscorable, not a low score. DNS and TLS failures are deliberately not split out: the distinction matters to an operator reading logs, not to a reader of the score.
 
 **Fetch and retry behaviour.** The crawler's page fetch retries a 429 or 503 up to 3 times with 500 / 1000 / 2000 ms backoff (a 429's `Retry-After` of up to 30 s replaces the backoff), and retries a timeout the same way; network errors are not retried. Before retrying a 429 or 503, the response is fingerprinted, and a challenge stops the retries.
 
