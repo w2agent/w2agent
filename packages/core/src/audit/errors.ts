@@ -120,6 +120,15 @@ function messageFor(kind: AuditErrorKind, host: string, evidence: AuditErrorEvid
     case "timeout":
       return `${host} did not respond in time after retries. Try again later, or allow a longer request timeout.`;
     case "unknown_failure":
+      if (evidence.status === 503) {
+        return `${host} answered w2agent's crawler with HTTP 503 through every retry, so there is nothing to score. Try again later, then re-run the audit.`;
+      }
+      if (evidence.status !== undefined && evidence.status >= 500) {
+        return `${host} answered w2agent's crawler with HTTP ${evidence.status} instead of a page, so there is nothing to score. Try again later, then re-run the audit.`;
+      }
+      if (evidence.status !== undefined && evidence.status !== 403) {
+        return `${host} answered w2agent's crawler with HTTP ${evidence.status} instead of a page, so there is nothing to score. Check that the URL serves a page, then re-run the audit.`;
+      }
       return `${host} refused w2agent's crawler with HTTP ${evidence.status ?? "an error"} and no challenge or authentication signal. Check the server or its WAF rules, then re-run the audit.`;
   }
 }
@@ -134,8 +143,8 @@ export function auditError(
 
 /**
  * Decides whether a homepage response can be scored at all (§3 D-2). Returns
- * null when the audit should proceed — including 2xx, 3xx-terminal, 404 and
- * 5xx other than 503.
+ * null when the audit should proceed — any 2xx status except 202/204 (an
+ * empty-body 200 is still scored). Every other final status is unscorable.
  *
  * Runs on the final response, after redirects and retries. Deliberately usable
  * without `runAudit` so a bare `fetchPage` + classify pass can survey a site
@@ -178,6 +187,13 @@ export function classifyHomepage(page: FetchedPage, url: string): AuditError | n
   // retries both and reports exhaustion as status 0 + fetchFailure).
   if (page.status === 429) return auditError("rate_limited", url, { status: 429 });
   if (page.status === 503) return auditError("unknown_failure", url, { status: 503 });
+
+  // Any other non-2xx (404, 402, 412, 525, a terminal 3xx, 401 without
+  // WWW-Authenticate) delivered no page; 202/204 are 2xx but say processing is
+  // incomplete / no content (RFC 9110), which bot walls use to hide a challenge.
+  if (page.status < 200 || page.status > 299 || page.status === 202 || page.status === 204) {
+    return auditError("unknown_failure", url, { status: page.status });
+  }
 
   return null;
 }
