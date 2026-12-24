@@ -67,6 +67,8 @@ Packages: `@w2agent/core` and `w2agent`. A GitHub release triggers `.github/work
 
 Never run `npm publish` from a package directory: npm does not rewrite the `workspace:*` dependency on `@w2agent/core`. `pnpm pack` does.
 
+First release of a new package: npm needs the package to exist before a trusted publisher can be configured for it, so publish a prerelease by hand from a `pnpm pack` tarball. The trusted publisher must allow `npm publish`, and a new configuration expires without a successful publish within 2 days. Final versions always come from `publish.yml`; cut the release from a commit whose CI passed.
+
 1. Bump `version` in `packages/cli/package.json` (and in `packages/core/package.json` when core changed).
 2. Update the pinned `w2agent@<version>` in `README.md`, `README_CN.md`, `docs/AGENT-PLAYBOOK.md`, `skills/w2agent/SKILL.md` and `packages/cli/README.md`. Also update the install pin in `packages/github-action/action.yml` and the `@vX.Y.Z` action ref in `packages/github-action/README.md`. `pnpm test` (the github-action package tests) fails until they match.
 3. Update `version` in `.claude-plugin/plugin.json` and the root `plugin.json`.
