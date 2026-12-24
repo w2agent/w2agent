@@ -164,6 +164,7 @@ let expressDir = "";
 let endlessWritten = 0;
 let endlessClosed: Promise<void> = Promise.resolve();
 const sockets = new Set<Socket>();
+const unfinished = new Set<ServerResponse>();
 
 function track(srv: HttpServer) {
   srv.on("connection", (s) => {
@@ -178,6 +179,8 @@ function destroyAll() {
 }
 
 function handleA(req: IncomingMessage, res: ServerResponse) {
+  unfinished.add(res);
+  res.on("close", () => unfinished.delete(res));
   const path = req.url ?? "";
   hitsA.push(`${req.method} ${path}`);
   res.setHeader("connection", "close");
@@ -256,11 +259,17 @@ beforeEach(() => {
   endlessWritten = 0;
 });
 
+// Only drop connections that still owe a response. After an aborted request the client
+// may open a spare connection and send nothing on it yet. Destroying that one here makes
+// the next test's request fail with ECONNRESET before the client has seen the close.
 afterEach(async () => {
-  const closing = [...sockets].map(
-    (s) => new Promise<void>((done) => s.once("close", () => done())),
-  );
-  destroyAll();
+  const closing = [...unfinished].flatMap((res) => {
+    const socket = res.socket;
+    if (!socket || socket.destroyed) return [];
+    const closed = new Promise<void>((done) => socket.once("close", () => done()));
+    socket.destroy();
+    return [closed];
+  });
   await Promise.all(closing);
   await new Promise((done) => setImmediate(done));
 });

@@ -1,7 +1,7 @@
 import { spawnSync } from "node:child_process";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
 const NEXT_HEADING = "## Next.js (App Router)";
@@ -19,6 +19,10 @@ function run(args: string[]) {
 }
 
 describe("w2agent guide", () => {
+  // Each case spawns the CLI synchronously. Let the event loop turn between cases so
+  // vitest's RPC with the worker cannot time out on a slow runner.
+  afterEach(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
   it("prints the whole file without --platform", () => {
     const r = run(["guide", "sitemap"]);
     expect(r.code).toBe(0);

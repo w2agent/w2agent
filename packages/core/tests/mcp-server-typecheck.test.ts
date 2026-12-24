@@ -203,7 +203,7 @@ async function tsc(dir: string, project = "tsconfig.json"): Promise<void> {
     await execFileAsync(TSC, ["--noEmit", "-p", join(dir, project)]);
   } catch (e) {
     const err = e as { stdout?: string };
-    throw new Error(`tsc failed in ${dir}:\n${err.stdout ?? String(e)}`);
+    throw new Error(`tsc failed in ${dir}:\n${err.stdout || String(e)}`);
   }
 }
 
