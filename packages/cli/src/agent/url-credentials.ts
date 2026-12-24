@@ -7,7 +7,7 @@ export function normalizeSiteUrl(url: string): string {
 
 const AT = "(?:@|%(?:25)*40)";
 const HAS_AT = new RegExp(AT, "i");
-const MAY_HOLD_USERINFO = new RegExp(`${AT}|\\\\`, "i");
+export const MAY_HOLD_USERINFO = new RegExp(`${AT}|\\\\`, "i");
 const OUR_PACKAGE =
   /^(?:w2agent|@w2agent\/[a-z0-9-]+)(?:@(?:latest|next|\d+\.\d+\.\d+(?:-[\w.]+)?))?$/;
 

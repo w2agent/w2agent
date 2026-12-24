@@ -94,6 +94,10 @@ function applyTrailingSlash(permalink: string, trailingSlash?: boolean, baseUrl?
 
 function collectSections(plugins: LoadedPlugin[], siteConfig: SiteConfig): Map<string, DocEntry[]> {
   const sections = new Map<string, DocEntry[]>();
+  // The origin goes into the published llms.txt.
+  if (/@|%(?:25)*40|\\/i.test(siteConfig.url)) {
+    throw new Error('[w2agent] Invalid "url" in the site config: it must not contain credentials.');
+  }
   const origin = siteConfig.url.replace(/\/+$/, "");
 
   for (const plugin of plugins) {

@@ -37,6 +37,7 @@ import {
   rewriteOrigin,
   VALID_PLATFORMS,
 } from "./integrate-support.js";
+import { publishedUrlProblem } from "./url-option.js";
 
 const PLATFORM_NAMES: Record<PlatformId, string> = {
   wordpress: "WordPress",
@@ -137,30 +138,14 @@ export function registerIntegrateCommand(program: Command): void {
         }
       }
 
-      let siteOrigin: string | undefined;
-      if (opts.siteUrl !== undefined) {
-        let site: URL | undefined;
-        try {
-          site = new URL(opts.siteUrl);
-        } catch {
-          site = undefined;
-        }
-        if (site && (site.username || site.password)) {
-          await fail({
-            reason: "invalid_url",
-            message: "Invalid --site-url: it must not contain credentials.",
-          });
-          return;
-        }
-        if (!site || !/^https?:$/.test(site.protocol) || !isPlausibleUrl(site.href)) {
-          await fail({
-            reason: "invalid_url",
-            message: `Invalid --site-url "${opts.siteUrl}". Use an absolute http(s) URL like https://example.com.`,
-          });
-          return;
-        }
-        siteOrigin = site.origin;
+      const urlProblem =
+        publishedUrlProblem("--site-url", opts.siteUrl) ??
+        publishedUrlProblem("--a2a-endpoint", opts.a2aEndpoint);
+      if (urlProblem) {
+        await fail({ reason: "invalid_url", message: urlProblem });
+        return;
       }
+      const siteOrigin = opts.siteUrl === undefined ? undefined : new URL(opts.siteUrl).origin;
 
       const planning = Boolean(opts.install || opts.dryRun);
       const projectDir = resolve(opts.projectDir);

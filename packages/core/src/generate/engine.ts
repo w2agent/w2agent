@@ -29,6 +29,15 @@ import type {
 import { DEFAULT_GENERATE_OPTIONS as DEFAULTS } from "./types.js";
 import { generateWebMcp } from "./webmcp.js";
 
+/** These values are written into files that a site publishes, so they must not hold credentials. */
+function assertNoCredentials(option: string, value: string | undefined): void {
+  if (value !== undefined && /@|%(?:25)*40|\\/i.test(value)) {
+    throw new Error(
+      `Invalid ${option}: it must not contain credentials. "@", "%40" and backslashes are not allowed.`,
+    );
+  }
+}
+
 export async function runGenerate(
   url: string,
   optionsOverride: Partial<GenerateOptions> = {},
@@ -37,6 +46,8 @@ export async function runGenerate(
   const start = Date.now();
 
   const options: GenerateOptions = { ...DEFAULTS, ...optionsOverride };
+  assertNoCredentials("a2aEndpoint", options.a2aEndpoint);
+  assertNoCredentials("mcpEndpoint", options.mcpEndpoint);
 
   // Normalize URL
   if (!url.startsWith("http://") && !url.startsWith("https://")) {

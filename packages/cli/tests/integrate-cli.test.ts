@@ -719,14 +719,14 @@ describe("built CLI: integrate agent mode", () => {
       [
         "integrate",
         nextOrigin,
-        "--a2a-endpoint",
+        "--allow-host",
         "https://user:canary@localhost/a2a",
         "--output",
         join(tmp("out"), "gen"),
       ],
       tmp("cwd"),
     );
-    expect(r.stdout).toContain("--a2a-endpoint '<url>' --install");
+    expect(r.stdout).toContain("--allow-host '<url>' --install");
     expect(r.stdout).not.toContain("canary");
   });
 

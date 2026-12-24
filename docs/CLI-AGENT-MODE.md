@@ -163,7 +163,7 @@ On failure, with `--json`, stdout holds:
 | `rate_limited` | 1 | no | yes | Wait, then retry. |
 | `timeout` | 1 | no | yes | Retry with a larger `--timeout`. `audit` puts that command in `next`. |
 | `unknown_failure` | 1 | no | no | Read `message`. Includes a page that returned nothing readable. |
-| `invalid_url` | 2 | no | no | Fix the URL (also raised for a bad `--site-url`). |
+| `invalid_url` | 2 | no | no | Fix the URL (also raised for a bad `--site-url` or `--a2a-endpoint`). |
 | `invalid_argument` | 2 | no | no | Fix the option. Run `w2agent schema` for valid flags and values. |
 | `unknown_guide` | 2 | no | no | `guide` got an id it does not have. Take a valid id from `w2agent schema` (`next` points there) or from the `guide` field of an audit result. |
 | `no_platform_detected` | 1 | yes | no | `integrate` could not detect the platform. Ask which one, then pick an entry in `next` (one per platform, with `--platform`). Human mode with `--install` or `--dry-run` also exits 1 and writes nothing. Without them it writes the core files to `--output` and exits 0. |
@@ -197,7 +197,7 @@ w2agent integrate http://127.0.0.1:<port> --install --json \
   --site-url https://acme.example --project-dir ./my-app
 ```
 
-`--site-url` must be an absolute `http` or `https` URL without credentials. Only its origin is used (a path, query or fragment is dropped). It rewrites:
+`--site-url` must be an absolute `http` or `https` URL without credentials (no `@`, `%40` or backslash). Only its origin is used (a path, query or fragment is dropped). It rewrites:
 
 - the crawl origin, in plain, JSON-escaped and percent-encoded form;
 - `host:port` forms of the crawl host;
@@ -219,7 +219,7 @@ The values of `--api-key` and `--token` (`--flag value` and `--flag=value`) are 
 - Under `--json`, stdout is not text-scrubbed. The emitted document has the values replaced (ignoring case) in its string values only, never in keys, booleans or numbers.
 - A secret flag given where another option expects a value (for example `--output --token=abc`, or `--format '--api-key=abc,def'`) is refused before the command runs: `invalid_argument`, exit 2, a fixed message naming the option, and no directory, file or request. The value is never echoed. Without a `=` (`--output --api-key abc`) the arguments are usually rejected as `too many arguments`, also exit 2.
 
-A URL argument or option value that could hold a username and password is replaced as a whole with `<url>`, in the same places and in `next`. This applies to every value with an `@` (also as `%40`) or a backslash, and to a value with a `:` that does not parse as a URL. So a harmless URL such as `https://example.com/@name` is hidden too. Replace the placeholder before you run a printed command. The path values of `--output` and `--project-dir` are hidden only when they have both a `:` and an `@`. Files that you ask for, such as an agent card with `--a2a-endpoint`, hold the value as you gave it.
+A URL argument or option value that could hold a username and password is replaced as a whole with `<url>`, in the same places and in `next`. This applies to every value with an `@` (also as `%40`) or a backslash, and to a value with a `:` that does not parse as a URL. So a harmless URL such as `https://example.com/@name` is hidden too. Replace the placeholder before you run a printed command. The path values of `--output` and `--project-dir` are hidden only when they have both a `:` and an `@`. Options that go into published files (`--site-url`, `--a2a-endpoint`, `--mcp-endpoint`) refuse such a value: exit 2, nothing written.
 
 ## Hosted API address (`W2AGENT_API_URL`)
 

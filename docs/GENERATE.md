@@ -17,7 +17,7 @@ npx w2agent generate <url> [options]
 | `--no-platform` | off | Do not write platform integration files (`nextjs/`, `nuxt/`, ...) |
 | `-m, --max-pages <n>` | `100` | Maximum pages to crawl |
 | `-s, --sections <list>` | all | Only these URL path prefixes (comma-separated) |
-| `--a2a-endpoint <url>` | none | Your live A2A agent endpoint; `agent-card` is skipped without it (also on `integrate`) |
+| `--a2a-endpoint <url>` | none | Your live A2A agent endpoint; `agent-card` is skipped without it (also on `integrate`). An absolute http(s) URL without credentials: a value with `@`, `%40` or a backslash is refused (exit 2), because the card is public |
 | `--from-audit` | off | Run audit first, generate fixes for failed checks only (never `agent-card`: it needs your A2A endpoint) |
 | `--timeout <ms>` | `10000` | Per-request timeout |
 

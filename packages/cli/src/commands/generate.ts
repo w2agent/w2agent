@@ -14,8 +14,9 @@ import {
 import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
-import { npxCommand } from "../agent/output.js";
+import { currentArgv, failWith, npxCommand } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
+import { publishedUrlProblem } from "./url-option.js";
 
 export function registerGenerateCommand(program: Command): void {
   program
@@ -48,6 +49,15 @@ export function registerGenerateCommand(program: Command): void {
     .option("--from-audit", "Run audit first, then generate fixes for failed checks only")
     .action(async (url: string, opts) => {
       url = normalizeSiteUrl(url);
+
+      const urlProblem =
+        publishedUrlProblem("--mcp-endpoint", opts.mcpEndpoint) ??
+        publishedUrlProblem("--a2a-endpoint", opts.a2aEndpoint);
+      if (urlProblem) {
+        const failure = { reason: "invalid_url", message: urlProblem } as const;
+        await failWith(undefined, failure, currentArgv(), chalk.red(urlProblem));
+        return;
+      }
 
       let formats: GenerateFormat[];
       try {

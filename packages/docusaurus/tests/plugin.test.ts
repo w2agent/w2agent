@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -52,6 +52,21 @@ describe("postBuild — llms.txt from the loaded docs content", () => {
   it("builds llms.txt with permalinks that carry baseUrl", async () => {
     await load().postBuild(PLUGINS);
     expect(llms()).toBe(EXPECTED_LLMS_TXT);
+  });
+
+  it.each([
+    "https://user:canary@localhost",
+    "https://john.doe:12/canary@localhost",
+  ])("refuses a site url with credentials: %s", async (url) => {
+    const error = await load(undefined, { ...SITE_CONFIG, url })
+      .postBuild(PLUGINS)
+      .then(
+        () => undefined,
+        (err: Error) => err,
+      );
+    expect(error?.message).toMatch(/must not contain credentials/);
+    expect(error?.message).not.toContain("canary");
+    expect(existsSync(join(outDir, "llms.txt"))).toBe(false);
   });
 
   it("lists no unlisted, draft, old-version or non-docs entries", async () => {
