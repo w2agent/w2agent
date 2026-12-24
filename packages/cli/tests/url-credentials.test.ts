@@ -24,6 +24,8 @@ const forms = (host: string): [name: string, url: string][] => [
   ["leading space", ` https://user:canary@${host}`],
   ["space in the password", `https://user:x canary@${host}`],
   ["tab in the scheme", `ht\ttps://user:canary@${host}`],
+  ["tab between slashes", `https:/\t/canary@${host}`],
+  ["tab in the password", `https://user:x\tcanary@${host}`],
   ["uppercase scheme", `HTTPS://user:canary@${host}`],
   ["@ in the password", `http://user:can@ary@${host}`],
   ["percent-encoded", `http://user:can%61ry@${host}`],
@@ -33,6 +35,16 @@ const forms = (host: string): [name: string, url: string][] => [
   ["other scheme", `ftp://user:canary@${host}`],
   ["unknown scheme", `foo:/user:canary@${host}`],
   ["slash in the password", `http://user:x/canary@${host}`],
+  ["digits and # in the password", `https://admin:2024#canary@${host}`],
+  ["digits and / in the password", `https://admin:2024/canary@${host}`],
+  ["digits and ? without a scheme", `admin:2024?canary@${host}`],
+  ["quote in the password", `https://user:x"canary@${host}`],
+  ["encoded separator", `https://user:canary%40${host}`],
+  ["fully encoded", encodeURIComponent(`https://user:canary@${host}`)],
+  [
+    "encoded URL in a query",
+    `http://ok.test/?n=${encodeURIComponent("https://u:canary@localhost")}`,
+  ],
   ["does not parse", "http://user:canary@bad host/"],
   ["no host", "http://user:canary@"],
   ["URL in a query", "http://ok.test/?next=https://user:canary@localhost"],
@@ -44,7 +56,12 @@ describe("URL credentials in an argv", () => {
       ["w2agent", "integrate", url],
       ["w2agent", "integrate", "a.test", "--a2a-endpoint", url],
       ["w2agent", "integrate", "a.test", `--a2a-endpoint=${url}`],
+      ["w2agent", "integrate", `-url=${url}`],
+      ["w2agent", "integrate", `--site.url=${url}`],
+      ["w2agent", "integrate", `-d${url}`],
+      ["w2agent", "integrate", `--${url}`],
       ["w2agent", "integrate", "--", url],
+      ["w2agent", "integrate", "--", `--output=${url}`],
     ]) {
       expect(redactArgv(argv).join(" ")).not.toMatch(LEAK);
       expect(npxCommand(argv)).not.toMatch(LEAK);
@@ -54,7 +71,9 @@ describe("URL credentials in an argv", () => {
         if (URL.canParse(text)) printed.push(new URL(text).href);
       }
       for (const text of printed) {
-        expect(redactMessage(`failed: ${text} (x)`, argvSecrets(argv))).not.toMatch(LEAK);
+        for (const shown of [text, JSON.stringify(text)]) {
+          expect(redactMessage(`failed: ${shown} (x)`, argvSecrets(argv))).not.toMatch(LEAK);
+        }
       }
     }
   });
@@ -71,13 +90,30 @@ describe("URL credentials in an argv", () => {
     "w2agent@latest",
     "@w2agent/core",
     "@w2agent/core@0.2.0",
+    "@scope/pkg",
     "example.com",
     "https://medium.com/@me",
     "https://a.test/x:y@z",
+    "http://localhost:3000/@me",
+    "https://a.test:8080/@me",
+    `https://a.test/?u=${encodeURIComponent("https://medium.com/@me")}`,
     "https://a.test/?mail=me@localhost",
     "https://a.test/@scope/pkg@1.0.0",
   ])("leaves %s alone", (value) => {
     expect(redactArgv(["w2agent", "integrate", value])).toEqual(["w2agent", "integrate", value]);
+  });
+
+  it("reads a version-shaped host as a host", () => {
+    expect(hideUrlCredentials("canary@127.0.1")).toBe("<credentials>@127.0.1");
+  });
+
+  it("stays fast on a long value", () => {
+    for (const filler of ["a", "@", ":", ":/", "a:/"]) {
+      const start = performance.now();
+      argvSecrets(["w2agent", "audit", `https://${filler.repeat(100_000)}.test/@me`]);
+      argvSecrets(["w2agent", "audit", `@${filler.repeat(100_000)}`]);
+      expect(performance.now() - start, filler).toBeLessThan(1000);
+    }
   });
 
   it("leaves a path with an @ alone", () => {
@@ -141,6 +177,7 @@ describe("built CLI: URL credentials never reach the output", () => {
     ["integrate", "--platform", "nextjs", "-o", "out", "--json"],
     ["mcp", "-o", "out"],
     ["deploy"],
+    ["guide"],
   ])("%s %s", async (command, ...flags) => {
     for (const [name, url] of forms(host)) {
       const out = await run([command, url, ...flags]);
@@ -154,6 +191,9 @@ describe("built CLI: URL credentials never reach the output", () => {
     for (const args of [
       [url],
       ["audit", host, `--bogus=${url}`],
+      ["audit", `-url=${url}`],
+      ["audit", `-u${url}`],
+      ["agent", "status", `http://user:x"canary@${host}`],
       ["integrate", host, `--site-url=${url.replace("http:", "ftp:")}`],
       ["integrate", `http://${host}`, "-p", "nextjs", "-o", "out", "--a2a-endpoint", url],
     ]) {

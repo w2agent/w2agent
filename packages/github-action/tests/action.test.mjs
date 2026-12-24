@@ -702,7 +702,13 @@ describe("Workflow-command injection", () => {
   });
 
   it("Run audit does not print a url input that may hold credentials", () => {
-    for (const url of ["https://user:canary@127.0.0.1:1/", "user:canary@127.0.0.1:1"]) {
+    for (const url of [
+      "https://user:canary@127.0.0.1:1/",
+      "user:canary@127.0.0.1:1",
+      "https://user:canary%40127.0.0.1:1",
+      "http://127.0.0.1:1/?key=canary",
+      "http://127.0.0.1:1/w2wh_canary",
+    ]) {
       const r = runLive(step("Run audit"), auditEnv({ URL: url }), { path: stubAt("fail", "exit 1") });
       assert.match(r.commands[1], /^::error::w2agent audit failed for the url input\./);
       assert.doesNotMatch(r.out, /canary/);

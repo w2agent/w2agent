@@ -119,9 +119,9 @@ runs:
         echo
         echo "::$TOKEN::"
         if [ "$rc" -ne 0 ]; then
-          # The input may hold credentials (user:password@host).
+          # The input may hold credentials: user:password@host, a query, or a w2agent token.
           TARGET=$URL
-          if [[ "$URL" == *@* ]]; then TARGET="the url input"; fi
+          if [[ "$URL" == *[@?]* || "$URL" == *%40* || "$URL" == *w2a_* || "$URL" == *w2wh_* ]]; then TARGET="the url input"; fi
           echo "::error::w2agent audit failed for $(esc "$TARGET"). Ensure the URL is reachable and w2agent is installed (npm install -g w2agent@0.1.0)."
           exit 1
         fi

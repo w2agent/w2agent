@@ -91,13 +91,17 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
     const previous = flag;
     flag = "";
     const afterSecret = SECRET_FLAGS.includes(previous);
-    const joined = arg.match(/^(--[\w-]+)=([\s\S]*)$/);
+    // `--flag=value`, `-flag=value`, `-fvalue`, and dashes in front of a URL.
+    const joined =
+      arg.match(/^(--?[\w.-]+)=([\s\S]*)$/) ??
+      arg.match(/^(-[a-z])([^-][\s\S]*)$/i) ??
+      arg.match(/^(--?)(?=[^-])([\s\S]*(?:@|%40)[\s\S]*)$/i);
     if (joined) {
       return {
-        prefix: `${joined[1]}=`,
+        prefix: arg.slice(0, arg.length - joined[2].length),
         value: joined[2],
         secret: afterSecret || SECRET_FLAGS.includes(joined[1]),
-        bareHost: !PATH_FLAGS.includes(joined[1]),
+        bareHost: ended || !PATH_FLAGS.includes(joined[1]),
       };
     }
     if (arg === "--" && previous === "") ended = true;
@@ -108,7 +112,7 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
       prefix: "",
       value: arg,
       secret: afterSecret,
-      bareHost: !PATH_FLAGS.includes(previous) && (ended || !arg.startsWith("-")),
+      bareHost: !PATH_FLAGS.includes(previous),
     };
   });
 }
@@ -125,15 +129,23 @@ export function redactArgv(argv: readonly string[]): string[] {
 /** Every secret in an argv, for the output scrubbers: API keys, tokens and URL credentials. */
 export function argvSecrets(argv: readonly string[]): Secret[] {
   const tokens = argvValues(argv).flatMap(({ value }) => value.match(W2AGENT_TOKEN) ?? []);
-  return [
-    ...[...apiKeyValues(argv), ...tokens].map((text) => ({
-      text,
-      placeholder: API_KEY_PLACEHOLDER,
-    })),
-    ...argvValues(argv).flatMap(({ value, secret, bareHost }) =>
-      secret ? [] : urlCredentialSecrets(value, bareHost),
-    ),
-  ].sort((a, b) => b.text.length - a.text.length);
+  return (
+    [
+      ...[...apiKeyValues(argv), ...tokens].map((text) => ({
+        text,
+        placeholder: API_KEY_PLACEHOLDER,
+      })),
+      ...argvValues(argv).flatMap(({ value, secret, bareHost }) =>
+        secret ? [] : urlCredentialSecrets(value, bareHost),
+      ),
+    ]
+      // Some messages quote a value with JSON.stringify.
+      .flatMap((secret) => {
+        const escaped = JSON.stringify(secret.text).slice(1, -1);
+        return escaped === secret.text ? [secret] : [secret, { ...secret, text: escaped }];
+      })
+      .sort((a, b) => b.text.length - a.text.length)
+  );
 }
 
 export function apiKeyValues(argv: readonly string[]): string[] {
