@@ -15,42 +15,98 @@ function ctxWith(robotsTxt: string): GenerateContext {
 
 const proto = Object.getPrototypeOf(robotsParser("https://example.com/robots.txt", ""));
 
-function run(robotsTxt: string): { md: string; calls: number; ms: number } {
+function run(robotsTxt: string): { md: string; calls: number } {
   const spy = vi.spyOn(proto, "isAllowed");
-  const start = performance.now();
+  spy.mockClear();
   const md = generateAgentsMd(ctxWith(robotsTxt));
-  const ms = performance.now() - start;
-  return { md, calls: spy.mock.calls.length, ms };
+  return { md, calls: spy.mock.calls.length };
+}
+
+// The large input is GROWTH times the small one. Linear code takes about GROWTH times
+// longer and quadratic code about GROWTH squared, so MAX_RATIO sits between the two.
+const GROWTH = 8;
+const MAX_RATIO = 24;
+// Best of ROUNDS alternating samples. A fast input is repeated until one sample lasts
+// MIN_SAMPLE_MS, well above timer noise.
+const ROUNDS = 5;
+const MIN_SAMPLE_MS = 20;
+// Coarse ceiling for one large parse, far above what a slow CI runner needs.
+const MAX_LARGE_MS = 3_000;
+
+/** Mean milliseconds per run. */
+function sample(robotsTxt: string): number {
+  const start = performance.now();
+  let runs = 0;
+  let elapsed = 0;
+  do {
+    run(robotsTxt);
+    runs++;
+    elapsed = performance.now() - start;
+  } while (elapsed < MIN_SAMPLE_MS);
+  return elapsed / runs;
+}
+
+function expectLinearCost(input: (size: number) => string, smallSize: number) {
+  const small = input(smallSize);
+  const large = input(smallSize * GROWTH);
+  const tooSlow = "one parse of the large input took too long";
+  run(small);
+  const start = performance.now();
+  const result = run(large);
+  expect(performance.now() - start, tooSlow).toBeLessThan(MAX_LARGE_MS);
+
+  let bestSmall = Number.POSITIVE_INFINITY;
+  let bestLarge = Number.POSITIVE_INFINITY;
+  for (let i = 0; i < ROUNDS; i++) {
+    bestSmall = Math.min(bestSmall, sample(small));
+    const ms = sample(large);
+    expect(ms, tooSlow).toBeLessThan(MAX_LARGE_MS);
+    bestLarge = Math.min(bestLarge, ms);
+  }
+  expect(bestLarge / bestSmall, "parse time grows faster than the input").toBeLessThan(MAX_RATIO);
+  return result;
 }
 
 const allAgents = [...ROBOTS_TOKENS, "*"].map((a) => `User-agent: ${a}`);
 const pairs = (n: number) =>
   Array.from({ length: n }, (_, i) => [`Disallow: /p${i}`, `Allow: /p${i}`]).flat();
+const disallows = (n: number) => Array.from({ length: n }, (_, i) => `Disallow: /p${i}/*x$`);
 
 afterEach(() => vi.restoreAllMocks());
 
 describe("agents.md robots.txt cost", () => {
-  it("handles one very long wildcard Disallow quickly", () => {
-    const { md, ms } = run(`User-agent: GPTBot\nDisallow: /${"*a".repeat(80_000)}`);
-    expect(ms).toBeLessThan(500);
+  it("handles one very long wildcard Disallow in linear time", () => {
+    const { md } = expectLinearCost(
+      (n) => `User-agent: GPTBot\nDisallow: /${"*a".repeat(n)}`,
+      10_000,
+    );
     expect(md).toContain("- **GPTBot**: Partly restricted");
   });
 
-  it("handles a 1 MB file of Disallow lines in an unrelated group quickly, with no path probing", () => {
-    const lines = [...allAgents, "Allow: /", "", "User-agent: SomeOtherBot"];
-    for (let i = 0; i < 50_000; i++) lines.push(`Disallow: /p${i}/*x$`);
-    const { md, calls, ms } = run(lines.join("\n"));
-    expect(ms).toBeLessThan(500);
+  it("handles a 1 MB file of Disallow lines in an unrelated group in linear time, with no path probing", () => {
+    const { md, calls } = expectLinearCost(
+      (n) => [...allAgents, "Allow: /", "", "User-agent: SomeOtherBot", ...disallows(n)].join("\n"),
+      6_250,
+    );
     expect(calls).toBe(ROBOTS_TOKENS.length + 1);
     expect(md).toContain("- **GPTBot**: Allowed");
     expect(md).toContain("- **All other agents (`*`)**: Allowed");
   });
 
-  it("handles a 1 MB group of Disallow lines for a listed agent quickly", () => {
-    const lines = ["User-agent: GPTBot"];
-    for (let i = 0; i < 50_000; i++) lines.push(`Disallow: /p${i}/*x$`);
-    const { md, ms } = run(lines.join("\n"));
-    expect(ms).toBeLessThan(500);
+  it("handles a 1 MB group of Disallow lines for a listed agent in linear time", () => {
+    const { md } = expectLinearCost(
+      (n) => ["User-agent: GPTBot", ...disallows(n)].join("\n"),
+      6_250,
+    );
+    expect(md).toContain("- **GPTBot**: Partly restricted");
+  });
+
+  // Every Disallow but the last is cancelled, so the whole group has to be scanned.
+  it("handles many cancelled Disallow lines for a listed agent in linear time", () => {
+    const { md } = expectLinearCost(
+      (n) => ["User-agent: GPTBot", ...pairs(n), "Disallow: /open"].join("\n"),
+      3_125,
+    );
     expect(md).toContain("- **GPTBot**: Partly restricted");
   });
 });

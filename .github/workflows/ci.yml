@@ -10,6 +10,7 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -26,6 +27,8 @@ jobs:
   test:
     name: Test
     runs-on: ubuntu-latest
+    # A test stuck in synchronous code cannot be interrupted by vitest.
+    timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
 

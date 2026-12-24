@@ -1,6 +1,7 @@
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { FetchedPage } from "../src/audit/types.js";
 import type { EcommerceArtifacts } from "../src/generate/ecommerce.js";
@@ -14,6 +15,7 @@ import { CORE_DIR } from "./helpers/mcp-harness.js";
 const SITE = "https://example.com";
 const API_HOST = "https://api.example.net";
 const TSC = join(CORE_DIR, "node_modules/.bin/tsc");
+const execFileAsync = promisify(execFile);
 
 // Stands in for the real @vercel/node package, which is not a repo dependency.
 // The shapes mirror the real declarations; the E2E type-checks against the real package.
@@ -194,22 +196,24 @@ function emit(variant: Variant, name: string, full: boolean): string {
   return dir;
 }
 
-function tsc(dir: string, project = "tsconfig.json"): void {
+// Async on purpose: back-to-back synchronous tsc runs block the worker's event
+// loop long enough for vitest's own RPC to time out and fail the run.
+async function tsc(dir: string, project = "tsconfig.json"): Promise<void> {
   try {
-    execFileSync(TSC, ["--noEmit", "-p", join(dir, project)], { stdio: "pipe" });
+    await execFileAsync(TSC, ["--noEmit", "-p", join(dir, project)]);
   } catch (e) {
-    const err = e as { stdout?: Buffer };
-    throw new Error(`tsc failed in ${dir}:\n${err.stdout?.toString() ?? String(e)}`);
+    const err = e as { stdout?: string };
+    throw new Error(`tsc failed in ${dir}:\n${err.stdout ?? String(e)}`);
   }
 }
 
 describe.each(VARIANTS)("emitted %s code type-checks under the generated tsconfig", (variant) => {
-  it("with every feature enabled", () => {
-    tsc(emit(variant, `${variant}-full`, true));
+  it("with every feature enabled", async () => {
+    await tsc(emit(variant, `${variant}-full`, true));
   }, 120000);
 
-  it("with a minimal site", () => {
-    tsc(emit(variant, `${variant}-min`, false));
+  it("with a minimal site", async () => {
+    await tsc(emit(variant, `${variant}-min`, false));
   }, 120000);
 });
 
@@ -225,12 +229,12 @@ describe("generated Worker package.json", () => {
 });
 
 describe("emitted Worker code does not depend on Node typings", () => {
-  it("type-checks with no ambient @types packages", () => {
+  it("type-checks with no ambient @types packages", async () => {
     const dir = emit("cf", "cf-notypes", true);
     writeFileSync(
       join(dir, "tsconfig.notypes.json"),
       JSON.stringify({ extends: "./tsconfig.json", compilerOptions: { types: [] } }),
     );
-    tsc(dir, "tsconfig.notypes.json");
+    await tsc(dir, "tsconfig.notypes.json");
   }, 120000);
 });

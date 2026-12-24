@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
-import { describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it } from "vitest";
 import { nextjsAdapter } from "../src/adapters/nextjs/index.js";
 import {
   nextjsMiddlewareSource,
@@ -85,6 +85,10 @@ function typecheck(source: string): string[] {
 }
 
 describe("generated middleware type-checks under strict settings", () => {
+  // Each case is synchronous CPU work. Let the event loop turn between cases so
+  // vitest's RPC with the worker cannot time out.
+  afterEach(() => new Promise((resolve) => setTimeout(resolve, 10)));
+
   for (const [name, source] of Object.entries(SOURCES)) {
     it(`${name} (strict, noUncheckedIndexedAccess, exactOptionalPropertyTypes)`, () => {
       expect(typecheck(source)).toEqual([]);

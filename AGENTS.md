@@ -46,6 +46,7 @@ CI runs `pnpm lint`, `pnpm test` and `pnpm test:agent-surfaces` on Node 22.
 - Unit tests use Vitest and live next to each package. Add a test for every bug fix and new behavior.
 - Change a core check or generator: run the single-test command above first, then `pnpm test`.
 - Integration tests are slower. Run them when you touch platform adapters or `integrate`.
+- CI runners are several times slower than a laptop. Do not assert a tight wall-clock limit; compare how time grows with input size. Run repeated slow subprocesses with async calls, not back-to-back `execFileSync`.
 
 ## CLI contract
 
