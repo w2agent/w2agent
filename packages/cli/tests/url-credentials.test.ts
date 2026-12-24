@@ -36,6 +36,8 @@ const forms = (host: string): [name: string, url: string][] => [
   ["unknown scheme", `foo:/user:canary@${host}`],
   ["slash in the password", `http://user:x/canary@${host}`],
   ["dotted username", `https://john.localhost:12/canary@${host}`],
+  ["username read as the host", `http://canary.localhost:2024/rest@${host}`],
+  ["username read as the host, no scheme", `canary.localhost:2024#rest@${host}`],
   ["dotted username, no scheme", `john.localhost:12/canary@${host}`],
   ["numeric username", `https://127.0.0.1:12?canary@${host}`],
   ["email username", `https://j.doe@localhost:12#canary@${host}`],
@@ -78,7 +80,10 @@ describe("URL credentials in an argv", () => {
       // Error text repeats the URL as typed, as the CLI normalizes it, or as the parser prints it.
       const printed = [url, url.trim(), normalizeSiteUrl(url)];
       for (const text of [url, normalizeSiteUrl(url)]) {
-        if (URL.canParse(text)) printed.push(new URL(text).href);
+        if (!URL.canParse(text)) continue;
+        const { href, host, hostname, username, password } = new URL(text);
+        printed.push(href);
+        if (!username && !password) printed.push(host, hostname);
       }
       for (const text of printed) {
         for (const shown of [text, JSON.stringify(text)]) {
@@ -177,6 +182,19 @@ describe("URL credentials in an argv", () => {
     }
   });
 
+  it("reads a flag-like argument after an option as its value", () => {
+    const url = "canary@localhost";
+    expect(redactArgv(["w2agent", "generate", "--sections", "--output", url])).toEqual([
+      "w2agent",
+      "generate",
+      "--sections",
+      "--output",
+      "<url>",
+    ]);
+    const format = ["w2agent", "audit", "a.test", "--format", "-xordinary:value"];
+    expect(redactArgv(format)).toEqual(format);
+  });
+
   it("leaves the value of an option that takes no URL alone", () => {
     const argv = ["w2agent", "audit", "a.test", "--format", "a: b", "--depth=1::x"];
     expect(redactArgv(argv)).toEqual(argv);
@@ -196,6 +214,7 @@ describe("URL credentials in an argv", () => {
       ["w2agent", "integrate", "a.test", "--output", "--token=canary"],
       ["w2agent", "integrate", "a.test", "--output", "--api-key", "canary"],
       ["w2agent", "integrate", "a.test/?key=w2a_canary"],
+      ["w2agent", "integrate", "a.test", "--w2wh_canary=1"],
     ]) {
       expect(npxCommand(argv)).not.toContain("canary");
       expect(npxCommand(argv)).toContain("<api-key>");

@@ -62,6 +62,10 @@ export function hiddenSpellings(value: string, kind: ArgKind = "url"): string[] 
       const path = `${url.pathname}${url.search}`;
       whole.push(url.href, `${url.protocol}//${url.host}${path}`);
       parts.push(url.username, url.password, path, url.pathname);
+      // Without userinfo the host may be the username. "https" comes from a doubled scheme.
+      if (!url.username && !url.password && url.hostname !== "https") {
+        parts.push(url.host, url.hostname);
+      }
     }
     // Everything before the last "@" may be userinfo.
     const before = text.match(new RegExp(`^([\\s\\S]*)${AT}`, "i"))?.[1];

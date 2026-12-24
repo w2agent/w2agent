@@ -72,7 +72,7 @@ export function npxCommand(argv: readonly string[]): string {
 }
 
 const SECRET_FLAGS = ["--api-key", "--token"];
-// Options that never take a URL. Every other value is read as one.
+// Every option that takes a value, except the secret ones. An unknown value is read as a URL.
 const FLAG_KINDS: Record<string, ArgKind> = {
   "-o": "path",
   "--output": "path",
@@ -92,6 +92,11 @@ const FLAG_KINDS: Record<string, ArgKind> = {
   "--self-host": "text",
   "--threshold": "text",
   "--timeout": "text",
+  "--a2a-endpoint": "url",
+  "--allow-host": "url",
+  "--mcp-endpoint": "url",
+  "--site-url": "url",
+  "--slug": "url",
 };
 const W2AGENT_TOKEN = /w2(?:a|wh)_[A-Za-z0-9_-]{5,}/g;
 
@@ -119,7 +124,8 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
       arg.match(/^(--?[\w.-]+)=([\s\S]*)$/) ??
       arg.match(/^(-[a-z])([^-][\s\S]*)$/i) ??
       arg.match(/^(--?)(?=[^-])([\s\S]*[@%:\\][\s\S]*)$/);
-    if (joined) {
+    // Commander takes the argument after an option as its value, even one that looks like a flag.
+    if (joined && (previous === "" || SECRET_FLAGS.includes(joined[1]))) {
       return {
         prefix: arg.slice(0, arg.length - joined[2].length),
         value: joined[2],
@@ -128,7 +134,10 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
       };
     }
     if (arg === "--" && previous === "") ended = true;
-    else if (!afterSecret && (SECRET_FLAGS.includes(arg) || (!ended && flagKind(arg)))) {
+    else if (
+      !afterSecret &&
+      (SECRET_FLAGS.includes(arg) || (!ended && previous === "" && flagKind(arg)))
+    ) {
       flag = arg;
     }
     return {
@@ -145,7 +154,7 @@ export function redactArgv(argv: readonly string[]): string[] {
   return argvValues(argv).map(({ prefix, value, secret, kind }) =>
     secret
       ? `${prefix}${API_KEY_PLACEHOLDER}`
-      : `${prefix}${printableArg(value, kind).replace(W2AGENT_TOKEN, API_KEY_PLACEHOLDER)}`,
+      : `${prefix}${printableArg(value, kind)}`.replace(W2AGENT_TOKEN, API_KEY_PLACEHOLDER),
   );
 }
 
@@ -156,7 +165,7 @@ interface Secret {
 
 /** Every secret in an argv, for the output scrubbers: API keys, tokens and hidden URLs. */
 export function argvSecrets(argv: readonly string[]): Secret[] {
-  const tokens = argvValues(argv).flatMap(({ value }) => value.match(W2AGENT_TOKEN) ?? []);
+  const tokens = argv.flatMap((arg) => arg.match(W2AGENT_TOKEN) ?? []);
   return (
     [
       ...[...apiKeyValues(argv), ...tokens].map((text) => ({
