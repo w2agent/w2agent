@@ -60,11 +60,15 @@ export function currentArgv(): string[] {
   return ["w2agent", ...process.argv.slice(2)];
 }
 
-/** A pasteable `npx w2agent ...` line for an argv that starts with "w2agent", quoted for POSIX shells. */
+/**
+ * A pasteable `npx w2agent ...` line for an argv that starts with "w2agent", quoted for POSIX shells
+ * and zsh (which expands a leading "="). URL credentials become a placeholder: output lands in logs.
+ */
 export function npxCommand(argv: readonly string[]): string {
   const quote = (arg: string) =>
-    /^[\w./:=@,%+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
-  return ["npx", ...argv.map(quote)].join(" ");
+    /^(?!=)[\w./:=@,%+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
+  const hide = (arg: string) => arg.replace(/(:\/\/)[^/?#\s]*@/g, "$1<credentials>@");
+  return ["npx", ...argv.map((arg) => quote(hide(arg)))].join(" ");
 }
 
 export function redactArgv(argv: readonly string[]): string[] {

@@ -15,6 +15,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { npxCommand } from "../src/agent/output.js";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const CLI = join(here, "..", "dist", "index.js");
@@ -711,6 +712,28 @@ describe("built CLI: integrate agent mode", () => {
       tmp("cwd"),
     );
     expect(r.stdout).toContain(`npx w2agent integrate '${nextOrigin}/?a=1&b=2' --install`);
+  });
+
+  it("the printed tip hides URL credentials", async () => {
+    const r = await run(
+      [
+        "integrate",
+        nextOrigin,
+        "--a2a-endpoint",
+        "https://user:canary@localhost/a2a",
+        "--output",
+        join(tmp("out"), "gen"),
+      ],
+      tmp("cwd"),
+    );
+    expect(r.stdout).toContain("--a2a-endpoint 'https://<credentials>@localhost/a2a' --install");
+    expect(r.stdout).not.toContain("canary");
+  });
+
+  it("printed commands quote what zsh would expand and keep an @ in a path", () => {
+    expect(npxCommand(["w2agent", "=dir", "a=b", "https://x.example/@me"])).toBe(
+      "npx w2agent '=dir' a=b https://x.example/@me",
+    );
   });
 
   it("the human tip keeps --site-url", async () => {
