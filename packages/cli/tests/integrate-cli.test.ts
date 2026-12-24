@@ -726,13 +726,13 @@ describe("built CLI: integrate agent mode", () => {
       ],
       tmp("cwd"),
     );
-    expect(r.stdout).toContain("--a2a-endpoint 'https://<credentials>@localhost/a2a' --install");
+    expect(r.stdout).toContain("--a2a-endpoint '<url>' --install");
     expect(r.stdout).not.toContain("canary");
   });
 
-  it("printed commands quote what zsh would expand and keep an @ in a path", () => {
+  it("printed commands quote what zsh would expand and hide a URL with an @", () => {
     expect(npxCommand(["w2agent", "=dir", "a=b", "https://x.example/@me"])).toBe(
-      "npx w2agent '=dir' a=b https://x.example/@me",
+      "npx w2agent '=dir' a=b '<url>'",
     );
   });
 

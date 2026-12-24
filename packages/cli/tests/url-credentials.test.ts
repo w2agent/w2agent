@@ -7,7 +7,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { argvSecrets, npxCommand, redactArgv, redactMessage } from "../src/agent/output.js";
-import { hideUrlCredentials, normalizeSiteUrl } from "../src/agent/url-credentials.js";
+import { normalizeSiteUrl, printableArg } from "../src/agent/url-credentials.js";
 
 const CLI = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
 const LEAK = /canary|can@ary|can%61ry|can%40ary/i;
@@ -35,6 +35,16 @@ const forms = (host: string): [name: string, url: string][] => [
   ["other scheme", `ftp://user:canary@${host}`],
   ["unknown scheme", `foo:/user:canary@${host}`],
   ["slash in the password", `http://user:x/canary@${host}`],
+  ["dotted username", `https://john.localhost:12/canary@${host}`],
+  ["dotted username, no scheme", `john.localhost:12/canary@${host}`],
+  ["numeric username", `https://127.0.0.1:12?canary@${host}`],
+  ["email username", `https://j.doe@localhost:12#canary@${host}`],
+  ["encoded email username", `https://j.doe%40localhost:12/canary@${host}`],
+  ["@ after a slash in the password", `https://user:12/@canary@${host}`],
+  ["path-like password", `https://john.localhost:12/@canary/@${host}`],
+  ["double @", `https://user:canary@@${host}`],
+  ["double-encoded separator", `https://user:canary%2540${host}`],
+  ["no host after the password", "https://user:canary"],
   ["digits and # in the password", `https://admin:2024#canary@${host}`],
   ["digits and / in the password", `https://admin:2024/canary@${host}`],
   ["digits and ? without a scheme", `admin:2024?canary@${host}`],
@@ -78,11 +88,15 @@ describe("URL credentials in an argv", () => {
     }
   });
 
-  it("keeps the rest of the URL", () => {
-    expect(hideUrlCredentials("https://u:p@localhost/x?y=1#z")).toBe(
-      "https://<credentials>@localhost/x?y=1#z",
+  it("hides the whole URL, never a part of it", () => {
+    expect(printableArg("https://u:p@localhost/x?y=1#z")).toBe("<url>");
+    expect(npxCommand(["w2agent", "integrate", "u:p@localhost", "--install"])).toBe(
+      "npx w2agent integrate '<url>' --install",
     );
-    expect(hideUrlCredentials("u:p@localhost/x")).toBe("<credentials>@localhost/x");
+    const secrets = argvSecrets(["w2agent", "audit", "u:p@localhost"]);
+    expect(redactMessage('Invalid URL: "https://u:p@localhost".', secrets)).toBe(
+      'Invalid URL: "<url>".',
+    );
   });
 
   it.each([
@@ -90,21 +104,68 @@ describe("URL credentials in an argv", () => {
     "w2agent@latest",
     "@w2agent/core",
     "@w2agent/core@0.2.0",
-    "@scope/pkg",
     "example.com",
-    "https://medium.com/@me",
-    "https://a.test/x:y@z",
-    "http://localhost:3000/@me",
-    "https://a.test:8080/@me",
-    `https://a.test/?u=${encodeURIComponent("https://medium.com/@me")}`,
-    "https://a.test/?mail=me@localhost",
-    "https://a.test/@scope/pkg@1.0.0",
+    "example.com:8080/a?b=c#d",
+    "https://a.test/x:y",
+    "http://localhost:3000/me",
+    "http://[::1]:3000/",
+    "not a url",
   ])("leaves %s alone", (value) => {
     expect(redactArgv(["w2agent", "integrate", value])).toEqual(["w2agent", "integrate", value]);
   });
 
-  it("reads a version-shaped host as a host", () => {
-    expect(hideUrlCredentials("canary@127.0.1")).toBe("<credentials>@127.0.1");
+  it("never prints a generated password, in any URL form", () => {
+    let seed = 20261224;
+    const next = (n: number) => {
+      seed = (Math.imul(seed, 1103515245) + 12345) & 0x7fffffff;
+      return (seed >>> 8) % n;
+    };
+    const chars = [
+      ..."aZ019._-~:/?#@!$&'()*+,;=%[]{}|^`\"<> \\\té",
+      "%40",
+      "%2F",
+      "%3A",
+      "//",
+      ".com",
+    ];
+    const text = (max: number) =>
+      Array.from({ length: next(max + 1) }, () => chars[next(chars.length)]).join("");
+    const users = ["user", "john.doe", "10.0.0.1", "j.doe@localhost", "j.doe%40localhost", ""];
+    const starts = [
+      "https://",
+      "http://",
+      "HTTPS://",
+      "",
+      "//",
+      "https:/",
+      "https:",
+      "https:\\\\",
+      " https://",
+      "ftp://",
+    ];
+    for (let i = 0; i < 5000; i++) {
+      const user = next(4) === 0 ? text(6) : users[next(users.length)];
+      const url = `${starts[next(starts.length)]}${user}:${text(6)}canary${text(6)}@site.test${["", "/", ":8443/a?b#c"][next(3)]}`;
+      const argv = [
+        ["w2agent", "integrate", url],
+        ["w2agent", "integrate", "a.test", "--a2a-endpoint", url],
+        ["w2agent", "integrate", "a.test", `--site-url=${url}`],
+        ["w2agent", "integrate", "a.test", "--output", url],
+      ][next(4)];
+      const secrets = argvSecrets(argv);
+      const printed = [url, url.trim(), normalizeSiteUrl(url)];
+      for (const form of [url, normalizeSiteUrl(url)]) {
+        if (!URL.canParse(form)) continue;
+        const parsed = new URL(form);
+        printed.push(parsed.href, `${parsed.origin}${parsed.pathname}${parsed.search}`);
+      }
+      const shown = [npxCommand(argv), JSON.stringify(redactArgv(argv))];
+      for (const message of printed) {
+        shown.push(redactMessage(`x ${message} y`, secrets));
+        shown.push(redactMessage(`x ${JSON.stringify(message)} y`, secrets));
+      }
+      for (const line of shown) expect(line, JSON.stringify(argv)).not.toContain("canary");
+    }
   });
 
   it("stays fast on a long value", () => {
@@ -114,6 +175,11 @@ describe("URL credentials in an argv", () => {
       argvSecrets(["w2agent", "audit", `@${filler.repeat(100_000)}`]);
       expect(performance.now() - start, filler).toBeLessThan(1000);
     }
+  });
+
+  it("leaves the value of an option that takes no URL alone", () => {
+    const argv = ["w2agent", "audit", "a.test", "--format", "a: b", "--depth=1::x"];
+    expect(redactArgv(argv)).toEqual(argv);
   });
 
   it("leaves a path with an @ alone", () => {
@@ -179,11 +245,16 @@ describe("built CLI: URL credentials never reach the output", () => {
     ["deploy"],
     ["guide"],
   ])("%s %s", async (command, ...flags) => {
-    for (const [name, url] of forms(host)) {
-      const out = await run([command, url, ...flags]);
-      expect(out, name).not.toBe("");
-      expect(out, name).not.toMatch(LEAK);
-    }
+    const queue = forms(host);
+    const worker = async () => {
+      for (let form = queue.shift(); form; form = queue.shift()) {
+        const [name, url] = form;
+        const out = await run([command, url, ...flags]);
+        expect(out, name).not.toBe("");
+        expect(out, name).not.toMatch(LEAK);
+      }
+    };
+    await Promise.all([worker(), worker(), worker(), worker()]);
   });
 
   it("a mistyped command, an unknown option and a URL option", async () => {

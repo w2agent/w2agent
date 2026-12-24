@@ -219,7 +219,7 @@ The values of `--api-key` and `--token` (`--flag value` and `--flag=value`) are 
 - Under `--json`, stdout is not text-scrubbed. The emitted document has the values replaced (ignoring case) in its string values only, never in keys, booleans or numbers.
 - A secret flag given where another option expects a value (for example `--output --token=abc`, or `--format '--api-key=abc,def'`) is refused before the command runs: `invalid_argument`, exit 2, a fixed message naming the option, and no directory, file or request. The value is never echoed. Without a `=` (`--output --api-key abc`) the arguments are usually rejected as `too many arguments`, also exit 2.
 
-The username and password in a URL argument or option (`https://user:password@host`, also without a scheme) are redacted in the same places, and in `next`. They become `<credentials>`. A value with an `@` that does not parse as a URL becomes `<url>` as a whole. Replace the placeholder before you run a printed command. Files that you ask for, such as an agent card with `--a2a-endpoint`, hold the value as you gave it.
+A URL argument or option value that could hold a username and password is replaced as a whole with `<url>`, in the same places and in `next`. This applies to every value with an `@` (also as `%40`) or a backslash, and to a value with a `:` that does not parse as a URL. So a harmless URL such as `https://example.com/@name` is hidden too. Replace the placeholder before you run a printed command. The path values of `--output` and `--project-dir` are hidden only when they have both a `:` and an `@`. Files that you ask for, such as an agent card with `--a2a-endpoint`, hold the value as you gave it.
 
 ## Hosted API address (`W2AGENT_API_URL`)
 

@@ -706,6 +706,8 @@ describe("Workflow-command injection", () => {
       "https://user:canary@127.0.0.1:1/",
       "user:canary@127.0.0.1:1",
       "https://user:canary%40127.0.0.1:1",
+      "https://john.doe:12/canary@127.0.0.1:1",
+      "https:\\\\user:canary@127.0.0.1:1",
       "http://127.0.0.1:1/?key=canary",
       "http://127.0.0.1:1/w2wh_canary",
     ]) {
@@ -713,6 +715,12 @@ describe("Workflow-command injection", () => {
       assert.match(r.commands[1], /^::error::w2agent audit failed for the url input\./);
       assert.doesNotMatch(r.out, /canary/);
     }
+  });
+
+  it("Run audit names a plain url input", () => {
+    const url = "https://www.example.com:8443/docs/a-b_c.html";
+    const r = runLive(step("Run audit"), auditEnv({ URL: url }), { path: stubAt("fail", "exit 1") });
+    assert.ok(r.commands[1].startsWith(`::error::w2agent audit failed for ${url}. `), r.out);
   });
 
   it("Parse audit results escapes score and grade in the notice and rejects multi-line values", () => {
@@ -905,7 +913,7 @@ describe("Workflow-command injection", () => {
       assert.equal(r.commands.length, 2, r.out);
       assert.match(
         r.commands[1],
-        /^::error::w2agent audit failed for http:\/\/127\.0\.0\.1:1\/%0A::warning::INJ\./,
+        /^::error::w2agent audit failed for the url input\./,
       );
     });
   });

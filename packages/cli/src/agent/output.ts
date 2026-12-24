@@ -1,5 +1,5 @@
 import chalk from "chalk";
-import { hideUrlCredentials, type Secret, urlCredentialSecrets } from "./url-credentials.js";
+import { type ArgKind, hiddenSpellings, printableArg, URL_PLACEHOLDER } from "./url-credentials.js";
 
 export const EXIT = { ok: 0, operational: 1, usage: 2 } as const;
 
@@ -72,7 +72,27 @@ export function npxCommand(argv: readonly string[]): string {
 }
 
 const SECRET_FLAGS = ["--api-key", "--token"];
-const PATH_FLAGS = ["-o", "--output", "--project-dir"];
+// Options that never take a URL. Every other value is read as one.
+const FLAG_KINDS: Record<string, ArgKind> = {
+  "-o": "path",
+  "--output": "path",
+  "--project-dir": "path",
+  "-c": "text",
+  "--category": "text",
+  "-d": "text",
+  "--depth": "text",
+  "-f": "text",
+  "--format": "text",
+  "-m": "text",
+  "--max-pages": "text",
+  "-p": "text",
+  "--platform": "text",
+  "-s": "text",
+  "--sections": "text",
+  "--self-host": "text",
+  "--threshold": "text",
+  "--timeout": "text",
+};
 const W2AGENT_TOKEN = /w2(?:a|wh)_[A-Za-z0-9_-]{5,}/g;
 
 interface ArgvValue {
@@ -80,8 +100,11 @@ interface ArgvValue {
   prefix: string;
   value: string;
   secret: boolean;
-  /** False for flags and paths, where `name@host` is not a URL. */
-  bareHost: boolean;
+  kind: ArgKind;
+}
+
+function flagKind(flag: string): ArgKind | undefined {
+  return Object.hasOwn(FLAG_KINDS, flag) ? FLAG_KINDS[flag] : undefined;
 }
 
 function argvValues(argv: readonly string[]): ArgvValue[] {
@@ -95,38 +118,43 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
     const joined =
       arg.match(/^(--?[\w.-]+)=([\s\S]*)$/) ??
       arg.match(/^(-[a-z])([^-][\s\S]*)$/i) ??
-      arg.match(/^(--?)(?=[^-])([\s\S]*(?:@|%40)[\s\S]*)$/i);
+      arg.match(/^(--?)(?=[^-])([\s\S]*[@%:\\][\s\S]*)$/);
     if (joined) {
       return {
         prefix: arg.slice(0, arg.length - joined[2].length),
         value: joined[2],
         secret: afterSecret || SECRET_FLAGS.includes(joined[1]),
-        bareHost: ended || !PATH_FLAGS.includes(joined[1]),
+        kind: (!ended && flagKind(joined[1])) || "url",
       };
     }
     if (arg === "--" && previous === "") ended = true;
-    else if (!afterSecret && (SECRET_FLAGS.includes(arg) || (!ended && PATH_FLAGS.includes(arg)))) {
+    else if (!afterSecret && (SECRET_FLAGS.includes(arg) || (!ended && flagKind(arg)))) {
       flag = arg;
     }
     return {
       prefix: "",
       value: arg,
       secret: afterSecret,
-      bareHost: !PATH_FLAGS.includes(previous),
+      kind: flagKind(previous) ?? "url",
     };
   });
 }
 
-/** Replaces API keys, tokens and URL credentials in an argv with placeholders. */
+/** Replaces API keys, tokens and URLs that may hold credentials with placeholders. */
 export function redactArgv(argv: readonly string[]): string[] {
-  return argvValues(argv).map(({ prefix, value, secret, bareHost }) =>
+  return argvValues(argv).map(({ prefix, value, secret, kind }) =>
     secret
       ? `${prefix}${API_KEY_PLACEHOLDER}`
-      : `${prefix}${hideUrlCredentials(value, bareHost).replace(W2AGENT_TOKEN, API_KEY_PLACEHOLDER)}`,
+      : `${prefix}${printableArg(value, kind).replace(W2AGENT_TOKEN, API_KEY_PLACEHOLDER)}`,
   );
 }
 
-/** Every secret in an argv, for the output scrubbers: API keys, tokens and URL credentials. */
+interface Secret {
+  text: string;
+  placeholder: string;
+}
+
+/** Every secret in an argv, for the output scrubbers: API keys, tokens and hidden URLs. */
 export function argvSecrets(argv: readonly string[]): Secret[] {
   const tokens = argvValues(argv).flatMap(({ value }) => value.match(W2AGENT_TOKEN) ?? []);
   return (
@@ -135,8 +163,10 @@ export function argvSecrets(argv: readonly string[]): Secret[] {
         text,
         placeholder: API_KEY_PLACEHOLDER,
       })),
-      ...argvValues(argv).flatMap(({ value, secret, bareHost }) =>
-        secret ? [] : urlCredentialSecrets(value, bareHost),
+      ...argvValues(argv).flatMap(({ value, secret, kind }) =>
+        secret
+          ? []
+          : hiddenSpellings(value, kind).map((text) => ({ text, placeholder: URL_PLACEHOLDER })),
       ),
     ]
       // Some messages quote a value with JSON.stringify.

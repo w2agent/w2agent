@@ -119,9 +119,10 @@ runs:
         echo
         echo "::$TOKEN::"
         if [ "$rc" -ne 0 ]; then
-          # The input may hold credentials: user:password@host, a query, or a w2agent token.
-          TARGET=$URL
-          if [[ "$URL" == *[@?]* || "$URL" == *%40* || "$URL" == *w2a_* || "$URL" == *w2wh_* ]]; then TARGET="the url input"; fi
+          # Print the input only when it cannot hold credentials or a token.
+          SAFE='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'
+          TARGET="the url input"
+          if [[ "$URL" =~ $SAFE && "$URL" != *w2a_* && "$URL" != *w2wh_* ]]; then TARGET=$URL; fi
           echo "::error::w2agent audit failed for $(esc "$TARGET"). Ensure the URL is reachable and w2agent is installed (npm install -g w2agent@0.1.0)."
           exit 1
         fi
@@ -182,6 +183,11 @@ runs:
           const badgeUrl = `https://w2agent.dev/api/sites/${slug}/badge.svg`;
           const leaderboardUrl = `https://w2agent.dev/leaderboard/${domain}`;
 
+          // Print the URL only when it cannot hold credentials or a token (same rule as "Run audit").
+          const safeUrl = /^https?:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~\/-]*)?$/;
+          const shownUrl =
+            safeUrl.test(report.url) && !/w2a_|w2wh_/.test(report.url) ? report.url : 'the url input';
+
           const body = [
             '<!-- w2agent-audit -->',
             `[![w2agent score](${badgeUrl})](${leaderboardUrl})`,
@@ -195,7 +201,7 @@ runs:
             '### Top Issues',
             issues || '_No issues found._',
             '',
-            `_Audited: ${report.url} · ${new Date(report.timestamp).toUTCString()} · [Full report on w2agent.dev](${leaderboardUrl})_`,
+            `_Audited: ${shownUrl} · ${new Date(report.timestamp).toUTCString()} · [Full report on w2agent.dev](${leaderboardUrl})_`,
           ].join('\n');
 
           const { data: comments } = await github.rest.issues.listComments({
