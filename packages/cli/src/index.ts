@@ -3,8 +3,8 @@
 import { readFileSync } from "node:fs";
 import { Command, CommanderError } from "commander";
 import {
-  apiKeyValues,
   argvHasJson,
+  argvSecrets,
   buildErrorEnvelope,
   currentArgv,
   EXIT,
@@ -35,7 +35,7 @@ const jsonRequested = argvHasJson(process.argv.slice(2));
 // stderr is scrubbed there.
 const rawStdoutWrite = process.stdout.write.bind(process.stdout);
 installOutputRedaction(
-  apiKeyValues(currentArgv()),
+  argvSecrets(currentArgv()),
   jsonRequested ? [process.stderr] : [process.stdout, process.stderr],
 );
 
@@ -51,7 +51,7 @@ program
       rawStdoutWrite(str);
     },
     outputError: (str, write) => {
-      if (!jsonRequested) write(redactMessage(str, apiKeyValues(currentArgv())));
+      if (!jsonRequested) write(redactMessage(str, argvSecrets(currentArgv())));
     },
   });
 

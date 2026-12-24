@@ -15,6 +15,7 @@ import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
 import { npxCommand } from "../agent/output.js";
+import { normalizeSiteUrl } from "../agent/url-credentials.js";
 
 export function registerGenerateCommand(program: Command): void {
   program
@@ -46,9 +47,7 @@ export function registerGenerateCommand(program: Command): void {
     .option("--no-platform", "Do not write platform integration files (nextjs/, nuxt/, ...)")
     .option("--from-audit", "Run audit first, then generate fixes for failed checks only")
     .action(async (url: string, opts) => {
-      if (!url.startsWith("http://") && !url.startsWith("https://")) {
-        url = `https://${url}`;
-      }
+      url = normalizeSiteUrl(url);
 
       let formats: GenerateFormat[];
       try {

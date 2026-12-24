@@ -27,6 +27,7 @@ import {
   reasonOfError,
   sanitizeNext,
 } from "../agent/output.js";
+import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { isPlausibleUrl, parsePositiveInt } from "./audit.js";
 import {
   applyArgv,
@@ -103,9 +104,7 @@ export function registerIntegrateCommand(program: Command): void {
         human: string = failure.message,
       ) => failWith(json, failure, argv, chalk.red(human));
 
-      if (!url.startsWith("http://") && !url.startsWith("https://")) {
-        url = `https://${url}`;
-      }
+      url = normalizeSiteUrl(url);
 
       if (!isPlausibleUrl(url)) {
         await fail({

@@ -1,4 +1,5 @@
 import chalk from "chalk";
+import { hideUrlCredentials, type Secret, urlCredentialSecrets } from "./url-credentials.js";
 
 export const EXIT = { ok: 0, operational: 1, usage: 2 } as const;
 
@@ -62,34 +63,77 @@ export function currentArgv(): string[] {
 
 /**
  * A pasteable `npx w2agent ...` line for an argv that starts with "w2agent", quoted for POSIX shells
- * and zsh (which expands a leading "="). URL credentials become a placeholder: output lands in logs.
+ * and zsh (which expands a leading "="). Secrets become placeholders: output lands in logs.
  */
 export function npxCommand(argv: readonly string[]): string {
   const quote = (arg: string) =>
     /^(?!=)[\w./:=@,%+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
-  const hide = (arg: string) => arg.replace(/(:\/\/)[^/?#\s]*@/g, "$1<credentials>@");
-  return ["npx", ...argv.map((arg) => quote(hide(arg)))].join(" ");
+  return ["npx", ...redactArgv(argv).map(quote)].join(" ");
 }
 
-export function redactArgv(argv: readonly string[]): string[] {
-  const out: string[] = [];
-  for (let i = 0; i < argv.length; i++) {
-    const arg = argv[i];
-    if (arg === "--api-key" && i + 1 < argv.length) {
-      out.push(arg, API_KEY_PLACEHOLDER);
-      i++;
-    } else if (arg === "--token" && i + 1 < argv.length) {
-      out.push(arg, API_KEY_PLACEHOLDER);
-      i++;
-    } else if (arg.startsWith("--api-key=")) {
-      out.push(`--api-key=${API_KEY_PLACEHOLDER}`);
-    } else if (arg.startsWith("--token=")) {
-      out.push(`--token=${API_KEY_PLACEHOLDER}`);
-    } else {
-      out.push(arg);
+const SECRET_FLAGS = ["--api-key", "--token"];
+const PATH_FLAGS = ["-o", "--output", "--project-dir"];
+const W2AGENT_TOKEN = /w2(?:a|wh)_[A-Za-z0-9_-]{5,}/g;
+
+interface ArgvValue {
+  /** `--flag=` for a joined value, otherwise "". */
+  prefix: string;
+  value: string;
+  secret: boolean;
+  /** False for flags and paths, where `name@host` is not a URL. */
+  bareHost: boolean;
+}
+
+function argvValues(argv: readonly string[]): ArgvValue[] {
+  let flag = "";
+  let ended = false;
+  return argv.map((arg) => {
+    const previous = flag;
+    flag = "";
+    const afterSecret = SECRET_FLAGS.includes(previous);
+    const joined = arg.match(/^(--[\w-]+)=([\s\S]*)$/);
+    if (joined) {
+      return {
+        prefix: `${joined[1]}=`,
+        value: joined[2],
+        secret: afterSecret || SECRET_FLAGS.includes(joined[1]),
+        bareHost: !PATH_FLAGS.includes(joined[1]),
+      };
     }
-  }
-  return out;
+    if (arg === "--" && previous === "") ended = true;
+    else if (!afterSecret && (SECRET_FLAGS.includes(arg) || (!ended && PATH_FLAGS.includes(arg)))) {
+      flag = arg;
+    }
+    return {
+      prefix: "",
+      value: arg,
+      secret: afterSecret,
+      bareHost: !PATH_FLAGS.includes(previous) && (ended || !arg.startsWith("-")),
+    };
+  });
+}
+
+/** Replaces API keys, tokens and URL credentials in an argv with placeholders. */
+export function redactArgv(argv: readonly string[]): string[] {
+  return argvValues(argv).map(({ prefix, value, secret, bareHost }) =>
+    secret
+      ? `${prefix}${API_KEY_PLACEHOLDER}`
+      : `${prefix}${hideUrlCredentials(value, bareHost).replace(W2AGENT_TOKEN, API_KEY_PLACEHOLDER)}`,
+  );
+}
+
+/** Every secret in an argv, for the output scrubbers: API keys, tokens and URL credentials. */
+export function argvSecrets(argv: readonly string[]): Secret[] {
+  const tokens = argvValues(argv).flatMap(({ value }) => value.match(W2AGENT_TOKEN) ?? []);
+  return [
+    ...[...apiKeyValues(argv), ...tokens].map((text) => ({
+      text,
+      placeholder: API_KEY_PLACEHOLDER,
+    })),
+    ...argvValues(argv).flatMap(({ value, secret, bareHost }) =>
+      secret ? [] : urlCredentialSecrets(value, bareHost),
+    ),
+  ].sort((a, b) => b.text.length - a.text.length);
 }
 
 export function apiKeyValues(argv: readonly string[]): string[] {
@@ -104,18 +148,27 @@ export function apiKeyValues(argv: readonly string[]): string[] {
   return values.filter((v) => v.length >= 5).sort((a, b) => b.length - a.length);
 }
 
-function secretPatterns(secrets: readonly string[]): RegExp[] {
-  return secrets.map((secret) => new RegExp(secret.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"));
+interface SecretPattern {
+  re: RegExp;
+  placeholder: string;
 }
 
-function scrubText(text: string, patterns: readonly RegExp[]): string {
+function secretPatterns(secrets: readonly (string | Secret)[]): SecretPattern[] {
+  return secrets.map((secret) => {
+    const { text, placeholder } =
+      typeof secret === "string" ? { text: secret, placeholder: API_KEY_PLACEHOLDER } : secret;
+    return { re: new RegExp(text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), "gi"), placeholder };
+  });
+}
+
+function scrubText(text: string, patterns: readonly SecretPattern[]): string {
   let out = text;
-  for (const pattern of patterns) out = out.replace(pattern, API_KEY_PLACEHOLDER);
+  for (const { re, placeholder } of patterns) out = out.replace(re, placeholder);
   return out;
 }
 
 /** Replaces secret values (any case) in the string leaves of a document, leaving keys and other types alone. */
-export function redactDocument<T>(doc: T, secrets: readonly string[]): T {
+export function redactDocument<T>(doc: T, secrets: readonly (string | Secret)[]): T {
   if (secrets.length === 0) return doc;
   const patterns = secretPatterns(secrets);
   const walk = (value: unknown): unknown => {
@@ -129,7 +182,7 @@ export function redactDocument<T>(doc: T, secrets: readonly string[]): T {
   return walk(doc) as T;
 }
 
-export function redactMessage(message: string, secrets: readonly string[] = []): string {
+export function redactMessage(message: string, secrets: readonly (string | Secret)[] = []): string {
   const text = scrubText(message, secretPatterns(secrets));
   return text
     .replace(/--(api-key|token)([= ])\S+/g, `--$1$2${API_KEY_PLACEHOLDER}`)
@@ -144,7 +197,7 @@ type WritableLike = { write: (...args: never[]) => boolean };
  * Does nothing when there is no secret.
  */
 export function installOutputRedaction(
-  secrets: readonly string[],
+  secrets: readonly (string | Secret)[],
   streams: readonly WritableLike[] = [process.stdout, process.stderr],
 ): void {
   if (secrets.length === 0) return;
@@ -214,7 +267,7 @@ export function buildErrorEnvelope(
     ok: false,
     error: {
       reason: failure.reason,
-      message: redactMessage(failure.message, apiKeyValues(failingArgv)),
+      message: redactMessage(failure.message, argvSecrets(failingArgv)),
       userActionRequired: info.userActionRequired,
       retryable: info.retryable,
       next: sanitizeNext(failure.next ?? [], failingArgv),
@@ -268,7 +321,7 @@ export function enterJsonMode(target: ConsoleLike = console): JsonMode {
   chalk.level = 0;
   return {
     emit(doc) {
-      const secrets = apiKeyValues(currentArgv());
+      const secrets = argvSecrets(currentArgv());
       let text: string;
       if (typeof doc !== "string") {
         text = JSON.stringify(redactDocument(doc, secrets), null, 2);

@@ -119,7 +119,10 @@ runs:
         echo
         echo "::$TOKEN::"
         if [ "$rc" -ne 0 ]; then
-          echo "::error::w2agent audit failed for $(esc "$URL"). Ensure the URL is reachable and w2agent is installed (npm install -g w2agent@0.1.0)."
+          # The input may hold credentials (user:password@host).
+          TARGET=$URL
+          if [[ "$URL" == *@* ]]; then TARGET="the url input"; fi
+          echo "::error::w2agent audit failed for $(esc "$TARGET"). Ensure the URL is reachable and w2agent is installed (npm install -g w2agent@0.1.0)."
           exit 1
         fi
 

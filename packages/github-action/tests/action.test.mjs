@@ -701,6 +701,14 @@ describe("Workflow-command injection", () => {
     );
   });
 
+  it("Run audit does not print a url input that may hold credentials", () => {
+    for (const url of ["https://user:canary@127.0.0.1:1/", "user:canary@127.0.0.1:1"]) {
+      const r = runLive(step("Run audit"), auditEnv({ URL: url }), { path: stubAt("fail", "exit 1") });
+      assert.match(r.commands[1], /^::error::w2agent audit failed for the url input\./);
+      assert.doesNotMatch(r.out, /canary/);
+    }
+  });
+
   it("Parse audit results escapes score and grade in the notice and rejects multi-line values", () => {
     const s = step("Parse audit results");
     const out = join(tmp, `gh-output-${n}`);

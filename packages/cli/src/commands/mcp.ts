@@ -5,6 +5,7 @@ import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
 import { failWith } from "../agent/output.js";
+import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { apiUrlProblem, getApiUrl, isHeaderSafeToken } from "../auth.js";
 
 export function registerMcpCommand(program: Command): void {
@@ -28,9 +29,7 @@ export function registerMcpCommand(program: Command): void {
       [] as string[],
     )
     .action(async (url: string, opts) => {
-      if (!url.startsWith("http://") && !url.startsWith("https://")) {
-        url = `https://${url}`;
-      }
+      url = normalizeSiteUrl(url);
 
       const selfHost = opts.selfHost as SelfHostPlatform | undefined;
       if (selfHost && !["vercel", "cf"].includes(selfHost)) {

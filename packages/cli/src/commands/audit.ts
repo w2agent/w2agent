@@ -25,6 +25,7 @@ import {
   jsonRequested,
   type Reason,
 } from "../agent/output.js";
+import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { formatJson } from "../output/json.js";
 import { formatReport, formatVerboseReport } from "../output/terminal.js";
 
@@ -161,9 +162,7 @@ export function registerAuditCommand(program: Command): void {
       const argv = currentArgv();
 
       // Ensure URL has protocol
-      if (!url.startsWith("http://") && !url.startsWith("https://")) {
-        url = `https://${url}`;
-      }
+      url = normalizeSiteUrl(url);
 
       if (!isPlausibleUrl(url)) {
         await failWith(

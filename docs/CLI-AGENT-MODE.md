@@ -219,6 +219,8 @@ The values of `--api-key` and `--token` (`--flag value` and `--flag=value`) are 
 - Under `--json`, stdout is not text-scrubbed. The emitted document has the values replaced (ignoring case) in its string values only, never in keys, booleans or numbers.
 - A secret flag given where another option expects a value (for example `--output --token=abc`, or `--format '--api-key=abc,def'`) is refused before the command runs: `invalid_argument`, exit 2, a fixed message naming the option, and no directory, file or request. The value is never echoed. Without a `=` (`--output --api-key abc`) the arguments are usually rejected as `too many arguments`, also exit 2.
 
+The username and password in a URL argument or option (`https://user:password@host`, also without a scheme) are redacted in the same places, and in `next`. They become `<credentials>`. A value with an `@` that does not parse as a URL becomes `<url>` as a whole. Replace the placeholder before you run a printed command. Files that you ask for, such as an agent card with `--a2a-endpoint`, hold the value as you gave it.
+
 ## Hosted API address (`W2AGENT_API_URL`)
 
 `login`, `whoami`, `deploy`, `agentize`, `agent status` and `agent update` talk to `https://w2agent.dev` unless `W2AGENT_API_URL` is set. The value must parse as a URL and use `https`, or use `http` with a loopback host (`localhost`, any `127.x.x.x` address, or `[::1]`). Any other scheme or host is refused before a credential is read or a request is sent: the result is `invalid_argument` (exit 2), and nothing is saved. The message names the variable and, when the value parses, its scheme and host. It never repeats the full value. A trailing slash is ignored; a path prefix is kept.
