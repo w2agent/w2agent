@@ -173,6 +173,17 @@ describe("URL credentials in an argv", () => {
     }
   });
 
+  it("keeps the host of another URL when a hidden value has no @", () => {
+    const argv = [
+      "w2agent",
+      "integrate",
+      "a.test",
+      "--a2a-endpoint",
+      "http://localhost:2025\\rest",
+    ];
+    expect(redactMessage("http://localhost:2024", argvSecrets(argv))).toBe("http://localhost:2024");
+  });
+
   it("stays fast on a long value", () => {
     for (const filler of ["a", "@", ":", ":/", "a:/"]) {
       const start = performance.now();
@@ -191,6 +202,8 @@ describe("URL credentials in an argv", () => {
       "--output",
       "<url>",
     ]);
+    const swallowed = ["w2agent", "integrate", "a.test", "--project-dir", `--site-url=${url}`];
+    expect(npxCommand(swallowed)).not.toContain("canary");
     const format = ["w2agent", "audit", "a.test", "--format", "-xordinary:value"];
     expect(redactArgv(format)).toEqual(format);
   });

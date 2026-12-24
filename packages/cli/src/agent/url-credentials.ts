@@ -27,11 +27,12 @@ export type ArgKind = "url" | "path" | "text";
  *
  * This does not try to find the credentials. `https://john.doe:12/rest@host` parses as a clean URL
  * with the password in its path, so any "@" (also encoded) or backslash hides the value, and so does
- * a URL with a ":" that does not parse. A filesystem path is hidden only with both ":" and "@".
+ * a URL with a ":" that does not parse. A filesystem path is hidden only with an "@" and
+ * a ":", or when it is another option taken as the path.
  */
 export function printableArg(value: string, kind: ArgKind = "url"): string {
   if (OUR_PACKAGE.test(value)) return value;
-  if (kind === "path") return HAS_AT.test(value) && value.includes(":") ? URL_PLACEHOLDER : value;
+  if (kind === "path") return HAS_AT.test(value) && /^-|:/.test(value) ? URL_PLACEHOLDER : value;
   if (MAY_HOLD_USERINFO.test(value)) return URL_PLACEHOLDER;
   if (!value.includes(":") || (kind === "text" && !value.includes("//"))) return value;
   const url = parse(normalizeSiteUrl(value));
@@ -63,7 +64,7 @@ export function hiddenSpellings(value: string, kind: ArgKind = "url"): string[] 
       whole.push(url.href, `${url.protocol}//${url.host}${path}`);
       parts.push(url.username, url.password, path, url.pathname);
       // Without userinfo the host may be the username. "https" comes from a doubled scheme.
-      if (!url.username && !url.password && url.hostname !== "https") {
+      if (HAS_AT.test(text) && !url.username && !url.password && url.hostname !== "https") {
         parts.push(url.host, url.hostname);
       }
     }
