@@ -75,7 +75,7 @@ w2agent integrate <url> [options]
 
 Options:
   -o, --output <dir>       Output directory (default: ./w2agent-output)
-  -p, --platform <name>    Force platform: wordpress, nextjs, shopify, docusaurus
+  -p, --platform <name>    Force platform: wordpress, nextjs, shopify, docusaurus, nuxt, astro
   -m, --max-pages <n>      Max pages to crawl (default: 100)
   --timeout <ms>           Request timeout (default: 10000)
   --install                Install files directly into your project
@@ -126,7 +126,7 @@ W2AGENT_WEBHOOK_TOKEN=<token> w2agent agent update <slug>
 Options:
   --self-host <platform>   Self-host platform: vercel, cf
   -o, --output <dir>       Output directory (default: ./w2agent-output)
-  -m, --max-pages <n>      Max pages to crawl (default: 100)
+  -m, --max-pages <n>      Max pages to crawl (default: 50)
   --timeout <ms>           Request timeout (default: 10000)
 ```
 

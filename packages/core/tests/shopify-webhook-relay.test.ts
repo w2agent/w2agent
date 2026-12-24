@@ -97,7 +97,7 @@ describe("emitted Shopify webhook notes", () => {
     expect(jsBlocks(md)).toHaveLength(1);
     expect(md).toContain("shopify app webhook trigger");
     expect(md).toContain("--client-secret");
-    expect(md).toContain("w2agent agent update YOUR_SLUG");
+    expect(md).toContain("npx w2agent agent update YOUR_SLUG");
     expect(md).toContain("Do not subscribe Shopify webhooks straight to");
     expect(md).not.toMatch(/uri = "https:\/\/w2agent\.dev/);
   });

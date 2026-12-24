@@ -14,6 +14,7 @@ import {
 import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
+import { npxCommand } from "../agent/output.js";
 
 export function registerGenerateCommand(program: Command): void {
   program
@@ -265,7 +266,7 @@ export function registerGenerateCommand(program: Command): void {
             );
             console.log(
               chalk.gray(
-                `    Run ${chalk.cyan(`w2agent integrate ${url}`)} for deployment instructions`,
+                `    Run ${chalk.cyan(npxCommand(["w2agent", "integrate", url, "--platform", p.platform]))} for deployment instructions`,
               ),
             );
           }
@@ -276,10 +277,10 @@ export function registerGenerateCommand(program: Command): void {
             ),
           );
           console.log(
-            `${chalk.gray("  →")} ${chalk.cyan(`w2agent integrate ${url} --platform wordpress`)}`,
+            `${chalk.gray("  →")} ${chalk.cyan(npxCommand(["w2agent", "integrate", url, "--platform", "wordpress"]))}`,
           );
           console.log(
-            `${chalk.gray("  →")} ${chalk.cyan(`w2agent integrate ${url} --platform nextjs`)}`,
+            `${chalk.gray("  →")} ${chalk.cyan(npxCommand(["w2agent", "integrate", url, "--platform", "nextjs"]))}`,
           );
         }
         console.log("");

@@ -8,7 +8,7 @@ Docusaurus build plugin for [w2agent](https://w2agent.dev) — generates `llms.t
 
 Most sites do not need it: `npx w2agent@0.1.0 integrate <url> --install` writes working files into your project.
 
-To use the package, build a tarball from a checkout (Node 20.18.1+ and pnpm 9), then install the tarball in your project:
+To use the package, build a tarball from a checkout (Node 20.18.1+ and pnpm 9), then install the tarball in your project. `<your-project>` is an absolute path:
 
 ```bash
 git clone https://github.com/w2agent/w2agent.git

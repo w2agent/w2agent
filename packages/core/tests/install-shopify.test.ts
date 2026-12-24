@@ -66,7 +66,7 @@ describe("Shopify install resolver", () => {
       "templates/llms.txt.liquid",
     ]);
     for (const a of manual.filter((m) => m.dest !== "W2AGENT-MCP-WEBHOOK.md")) {
-      expect(a.reason).toContain("w2agent integrate <url> --platform shopify --output <dir>");
+      expect(a.reason).toContain("npx w2agent integrate <url> --platform shopify --output <dir>");
     }
     const llms = manual.find((a) => a.dest === "templates/llms.txt.liquid");
     expect(llms?.reason).toMatch(/Optional/);

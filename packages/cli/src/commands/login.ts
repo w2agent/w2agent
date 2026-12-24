@@ -142,7 +142,7 @@ export function registerLoginCommand(program: Command): void {
         }
         console.log(
           chalk.yellow(
-            `Already logged in${who}. Use --force to re-authenticate or run \`w2agent logout\` first.`,
+            `Already logged in${who}. Use --force to re-authenticate or run \`npx w2agent logout\` first.`,
           ),
         );
         return;
@@ -150,7 +150,7 @@ export function registerLoginCommand(program: Command): void {
 
       if (loginRequiresApiKey(process.env, process.stdin.isTTY)) {
         const message =
-          "Browser login needs an interactive terminal. Create an API key at https://w2agent.dev and run: w2agent login --api-key <api-key>";
+          "Browser login needs an interactive terminal. Create an API key at https://w2agent.dev and run: npx w2agent login --api-key <api-key>";
         await failWith(
           json,
           {
@@ -214,7 +214,7 @@ export function runBrowserLogin(deps: BrowserLoginDeps = {}): Promise<void> {
       };
       if (!json) {
         console.error(chalk.red(message));
-        console.log(chalk.yellow("Use --api-key instead: w2agent login --api-key <key>"));
+        console.log(chalk.yellow("Use --api-key instead: npx w2agent login --api-key <key>"));
         done();
         return;
       }
@@ -332,7 +332,7 @@ export function registerWhoamiCommand(program: Command): void {
       }
       const creds = loadCredentials();
       if (!creds) {
-        console.log(chalk.yellow("Not logged in. Run `w2agent login` to authenticate."));
+        console.log(chalk.yellow("Not logged in. Run `npx w2agent login` to authenticate."));
         return;
       }
 
@@ -353,7 +353,9 @@ export function registerWhoamiCommand(program: Command): void {
           console.log(chalk.green("  ✓ Token is valid"));
         } else if (res.status === 401) {
           console.log(
-            chalk.red("  ✗ Token is invalid or expired. Run `w2agent login` to re-authenticate."),
+            chalk.red(
+              "  ✗ Token is invalid or expired. Run `npx w2agent login` to re-authenticate.",
+            ),
           );
         } else {
           console.log(chalk.yellow(`  ⚠ Server returned ${res.status}. Token may still be valid.`));

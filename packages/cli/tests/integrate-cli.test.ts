@@ -691,6 +691,28 @@ describe("built CLI: integrate agent mode", () => {
     }
   });
 
+  it("the printed tip installs when pasted, with a forced platform on an undetected site", async () => {
+    const project = projectDir();
+    const out = join(tmp("out"), "gen dir");
+    const first = await run(
+      ["integrate", plainOrigin, "--platform", "nextjs", "--output", out],
+      project,
+    );
+    const tip = first.stdout.match(/npx w2agent (integrate .*--install)/)?.[1];
+    expect(tip).toBe(`integrate ${plainOrigin} --platform nextjs --install`);
+    const second = await run((tip as string).split(" "), project);
+    expect(second.code).toBe(0);
+    expect(existsSync(join(project, "w2agent-build.mjs"))).toBe(true);
+  });
+
+  it("the printed tip quotes a URL that a shell would split", async () => {
+    const r = await run(
+      ["integrate", `${nextOrigin}/?a=1&b=2`, "--output", join(tmp("out"), "gen")],
+      tmp("cwd"),
+    );
+    expect(r.stdout).toContain(`npx w2agent integrate '${nextOrigin}/?a=1&b=2' --install`);
+  });
+
   it("the human tip keeps --site-url", async () => {
     const out = join(tmp("out"), "gen");
     const r = await run(

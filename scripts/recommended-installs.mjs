@@ -9,26 +9,35 @@ const ROOT = path.join(path.dirname(fileURLToPath(import.meta.url)), "..");
 const readText = (rel) => readFileSync(path.join(ROOT, rel), "utf8");
 
 /** Names of the packages that .github/workflows/publish.yml packs. */
-export function publishedPackages() {
-  const workflow = readText(".github/workflows/publish.yml");
-  const dirs = [...workflow.matchAll(/cd (?:packages\/|\.\.\/)([\w-]+) && pnpm pack\b/g)].map(
+export function publishedPackages(workflow = readText(".github/workflows/publish.yml")) {
+  const active = workflow.replace(/^\s*#.*$/gm, "");
+  const dirs = [...active.matchAll(/cd (?:packages\/|\.\.\/)([\w-]+) && pnpm pack\b/g)].map(
     (m) => m[1],
   );
   return new Set(dirs.map((dir) => JSON.parse(readText(`packages/${dir}/package.json`)).name));
 }
 
-const INSTALL =
-  /\b(?:npm\s+(?:install|i|add)|pnpm\s+(?:add|install|i)|yarn\s+(?:global\s+)?add|bun\s+add|astro\s+add|(?:nuxi|nuxt)(?:@[\w.-]+)?\s+module\s+add)(?![\w-])([^`\n)&|;#]*)/g;
+// Each pattern captures the text that holds the install targets.
+const INSTALLS = [
+  // npm, pnpm, yarn, bun: flags (with a value) may come before the verb.
+  /\b(?:npm|pnpm|yarn|bun)\s+(?:(?:--?[\w-]+(?:[= ](?!(?:install|i|add)\b)[^\s`;&|-][^\s`;&|]*)?|global)\s+)*(?:install|i|add)(?![\w-])([^`\n)&|;#]*)/g,
+  /\b(?:astro(?:@[\w.-]+)?\s+add|(?:nuxi|nuxt)(?:@[\w.-]+)?\s+module\s+add)(?![\w-])([^`\n)&|;#]*)/g,
+  // Run a package directly: only the first non-flag word is the package.
+  /\b(?:npx|bunx|(?:pnpm|yarn)\s+dlx)\s+(?:-[^\s`]*\s+)*([^\s`)&|;#]+)/g,
+];
 
 /** Install commands whose target is a w2agent package or path that is not published. */
 export function installProblems(text, published = publishedPackages()) {
   const problems = [];
-  for (const [command, args] of text.replace(/\\\r?\n/g, " ").matchAll(INSTALL)) {
-    for (const raw of args.split(/\s+/)) {
-      const target = raw.replace(/^["'(]+|["'.,:]+$/g, "");
-      // A tarball the reader packed from a checkout installs without the registry.
-      if (!/w2agent/i.test(target) || target.endsWith(".tgz")) continue;
-      if (!published.has(target.replace(/(?<=.)@[^@/]*$/, ""))) problems.push(command.trim());
+  const joined = text.replace(/\\\r?\n/g, " ");
+  for (const pattern of INSTALLS) {
+    for (const [command, args] of joined.matchAll(pattern)) {
+      for (const raw of args.split(/\s+/)) {
+        const target = raw.replace(/^["'(]+|["'.,:]+$/g, "");
+        // A tarball the reader packed from a checkout installs without the registry.
+        if (!/w2agent/i.test(target) || target.endsWith(".tgz")) continue;
+        if (!published.has(target.replace(/(?<=.)@[^@/]*$/, ""))) problems.push(command.trim());
+      }
     }
   }
   return problems;

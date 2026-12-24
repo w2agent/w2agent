@@ -407,7 +407,7 @@ export function resolveNextjsInstall(files: GeneratedFile[], projectDir: string)
         dest: copy.manualDest,
         reason:
           `Existing ${edgeFn} found, but the w2agent ${edgeFn} was not written (see warnings). ` +
-          "Merge it by hand, for example from `w2agent integrate <url> --output <dir>`.",
+          "Merge it by hand, for example from `npx w2agent integrate <url> --output <dir>`.",
       });
     }
   }
@@ -415,7 +415,7 @@ export function resolveNextjsInstall(files: GeneratedFile[], projectDir: string)
   if (robots) {
     const staged = hasWrittenCopy(guarded.actions, STAGED_ROBOTS)
       ? STAGED_ROBOTS
-      : `the generated AI-crawler rules (${STAGED_ROBOTS} was not written, see warnings; \`w2agent integrate <url> --output <dir>\` writes the file)`;
+      : `the generated AI-crawler rules (${STAGED_ROBOTS} was not written, see warnings; \`npx w2agent integrate <url> --output <dir>\` writes the file)`;
     const publicRobots = "public/robots.txt";
     const metadataRoute = [appPrefix, "app", "src/app"]
       .flatMap((dir) => ["ts", "js", "tsx", "jsx", "txt"].map((e) => `${dir}/robots.${e}`))

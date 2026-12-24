@@ -145,7 +145,7 @@ export function registerMcpCommand(program: Command): void {
     .argument("[slug]", "Deployment slug")
     .action(async (slug?: string) => {
       if (!slug) {
-        console.log(chalk.yellow("Usage: w2agent agent status <slug>"));
+        console.log(chalk.yellow("Usage: npx w2agent agent status <slug>"));
         console.log(chalk.gray("  Check health of a hosted agent deployment"));
         return;
       }
@@ -212,7 +212,7 @@ export function registerMcpCommand(program: Command): void {
     .argument("<slug>", "Deployment slug to update")
     .option(
       "--token <token>",
-      "Webhook token printed by `w2agent deploy` (prefer the W2AGENT_WEBHOOK_TOKEN env var; a flag lands in shell history)",
+      "Webhook token printed by `npx w2agent deploy` (prefer the W2AGENT_WEBHOOK_TOKEN env var; a flag lands in shell history)",
     )
     .action(async (slug: string, opts: { token?: string }) => {
       if (!isValidSlug(slug)) badSlug(slug);
@@ -228,7 +228,7 @@ export function registerMcpCommand(program: Command): void {
         console.error(`  ${chalk.red("✗")} No webhook token.`);
         console.error(
           chalk.gray(
-            "    `w2agent deploy` prints it (`--show-token` shows it in full). Pass --token or set W2AGENT_WEBHOOK_TOKEN.",
+            "    `npx w2agent deploy` prints it (`--show-token` shows it in full). Pass --token or set W2AGENT_WEBHOOK_TOKEN.",
           ),
         );
         process.exit(1);

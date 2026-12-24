@@ -455,7 +455,7 @@ describe("deploy command", () => {
       expect(exitSpy).toHaveBeenCalledWith(1);
       const allError = errorSpy.mock.calls.map((c) => c.join(" ")).join("\n");
       expect(allError).toContain("saved credentials were rejected");
-      expect(allError).toContain("w2agent login --force");
+      expect(allError).toContain("npx w2agent login --force");
     });
 
     it("401 when anonymous keeps the login advice", async () => {
@@ -466,7 +466,7 @@ describe("deploy command", () => {
       ).rejects.toThrow("process.exit");
 
       const allError = errorSpy.mock.calls.map((c) => c.join(" ")).join("\n");
-      expect(allError).toContain("Run `w2agent login` to authenticate");
+      expect(allError).toContain("Run `npx w2agent login` to authenticate");
     });
 
     it("handles 403 with server error message", async () => {

@@ -33,7 +33,7 @@ export function planInstall(
       type: "manual",
       dest: "robots.txt",
       reason:
-        "AI-crawler rules were generated but not installed. Review them and merge them into your site's robots.txt; `w2agent integrate <url> --output <dir>` writes the generated file.",
+        "AI-crawler rules were generated but not installed. Review them and merge them into your site's robots.txt; `npx w2agent integrate <url> --output <dir>` writes the generated file.",
     });
   }
   return {

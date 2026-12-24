@@ -190,7 +190,7 @@ describe("deploy against a hosted-API mock (DEP-5)", () => {
     expect(saved.stderr).toContain("login --force");
 
     const anon = await run(["deploy", "https://example.com"], apiUrl);
-    expect(anon.stderr).toContain("Run `w2agent login` to authenticate");
+    expect(anon.stderr).toContain("Run `npx w2agent login` to authenticate");
   });
 });
 

@@ -147,7 +147,7 @@ try {
 This integration uses **Nitro cached event handlers**. A small local module
 (\`modules/w2agent.ts\`) inlines \`public/llms.txt\` and \`public/llms-full.txt\` into the server
 bundle at build time. The agent card route serves the JSON embedded at generation time by
-\`w2agent generate\`; regenerate to change it. Content is cached for 1 hour with SWR.
+\`npx w2agent generate\`; regenerate to change it. Content is cached for 1 hour with SWR.
 
 On Nuxt 3.0 to 3.2 Nuxt does not auto-register \`modules/\`: add
 \`modules: ['./modules/w2agent']\` to \`nuxt.config.ts\`, or \`/index.md\` returns 404. Nuxt 3.3 and
@@ -163,7 +163,7 @@ Request for /llms.txt
 \`\`\`
 
 The routes serve the \`public/\` files as they were when you built. Run the build script (or
-\`w2agent generate\`) before \`nuxi build\`; a file generated afterwards is not served until the next build.
+\`npx w2agent generate\`) before \`nuxi build\`; a file generated afterwards is not served until the next build.
 
 ## Setup
 

@@ -155,7 +155,7 @@ ${productSchemaNote(productSchema)}
 
 ## Regenerating
 
-Run \`w2agent generate ${siteUrl}\` again and update the snippets and the template.
+Run \`npx w2agent generate ${siteUrl}\` again and update the snippets and the template.
 `;
 
   files.push(makeFile("shopify/snippets/w2agent-head.liquid", headSnippet));

@@ -289,7 +289,7 @@ export function resolveWordPressInstall(files: GeneratedFile[], projectDir: stri
       dest: "wp-config.php",
       reason:
         "WP_PLUGIN_DIR could not be read reliably, so the plugin was not installed. " +
-        "Copy the plugin into your plugin directory by hand, for example from `w2agent integrate <url> --output <dir>`.",
+        "Copy the plugin into your plugin directory by hand, for example from `npx w2agent integrate <url> --output <dir>`.",
     });
     return { platform: "wordpress", actions, warnings, postInstallSteps };
   }
@@ -300,7 +300,7 @@ export function resolveWordPressInstall(files: GeneratedFile[], projectDir: stri
       dest: "wp-config.php",
       reason:
         "WP_PLUGIN_DIR points outside the project directory, so the plugin was not installed. " +
-        "Copy the plugin there by hand, for example from `w2agent integrate <url> --output <dir>`.",
+        "Copy the plugin there by hand, for example from `npx w2agent integrate <url> --output <dir>`.",
     });
     return { platform: "wordpress", actions, warnings, postInstallSteps };
   }
@@ -352,7 +352,7 @@ export function resolveWordPressInstall(files: GeneratedFile[], projectDir: stri
         dest: "robots.txt",
         reason:
           "This site has a physical robots.txt. The web server serves that file, so the plugin's robots.txt filter never runs. " +
-          "Merge the AI-agent groups from the generated robots.txt into it by hand; `w2agent integrate <url> --output <dir>` writes the generated file.",
+          "Merge the AI-agent groups from the generated robots.txt into it by hand; `npx w2agent integrate <url> --output <dir>` writes the generated file.",
       });
     }
   }

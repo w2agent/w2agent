@@ -290,7 +290,7 @@ describe("agent status (DEP-4)", () => {
   it.skipIf(skip)("no slug prints usage and exits 0", async () => {
     const { code, out } = await run(["agent", "status"]);
     expect(code).toBe(0);
-    expect(out).toContain("Usage: w2agent agent status <slug>");
+    expect(out).toContain("Usage: npx w2agent agent status <slug>");
     expect(seen).toEqual([]);
   });
 });

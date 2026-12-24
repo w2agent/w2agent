@@ -48,7 +48,7 @@ async function handleDeployAction(
     }
     console.error(
       chalk.red(
-        "✗ The saved credentials are not valid. Run `w2agent login --force` to log in again.",
+        "✗ The saved credentials are not valid. Run `npx w2agent login --force` to log in again.",
       ),
     );
     process.exit(1);
@@ -57,7 +57,7 @@ async function handleDeployAction(
   if (Object.keys(authHeaders).length === 0) {
     console.log(
       chalk.yellow(
-        "⚠ Not logged in. Deploying anonymously — run `w2agent login` to claim ownership.",
+        "⚠ Not logged in. Deploying anonymously — run `npx w2agent login` to claim ownership.",
       ),
     );
   }
@@ -92,8 +92,8 @@ async function handleDeployAction(
       const hint = opts.apiKey
         ? "The API key passed with --api-key was rejected."
         : Object.keys(authHeaders).length > 0
-          ? "The saved credentials were rejected. Run `w2agent login --force` to log in again."
-          : "Authentication failed. Run `w2agent login` to authenticate.";
+          ? "The saved credentials were rejected. Run `npx w2agent login --force` to log in again."
+          : "Authentication failed. Run `npx w2agent login` to authenticate.";
       console.error(chalk.red(`✗ ${hint}`));
     } else if (response.status === 403) {
       console.error(chalk.red(`✗ ${errMsg}`));

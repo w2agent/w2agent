@@ -8,12 +8,13 @@ interface ShopifyLayout {
   isThemeDir: boolean;
 }
 
-const OUTPUT_HINT = "`w2agent integrate <url> --platform shopify --output <dir>` writes the file";
+const OUTPUT_HINT =
+  "`npx w2agent integrate <url> --platform shopify --output <dir>` writes the file";
 
 const MANUAL_REASONS: Record<string, string> = {
   "templates/llms.txt.liquid": `Optional. Shopify already serves /llms.txt. This template would replace the managed content at /llms.txt only (not /agents.md); add it as templates/llms.txt.liquid in your theme only if you want it. ${OUTPUT_HINT}.`,
   "data/robots-txt-additions.txt": `Not a theme file. Paste its groups at the end of your theme's existing templates/robots.txt.liquid (after the robots.default_groups loop and your own rules). If the theme has no robots.txt.liquid, do not create one from these groups alone. ${OUTPUT_HINT}.`,
-  "W2AGENT-MCP-WEBHOOK.md": `Not a theme file. It holds webhook notes for the MCP server. \`w2agent generate <url> --format mcp-server --output <dir>\` writes it as shopify/W2AGENT-MCP-WEBHOOK.md when the site is detected as Shopify.`,
+  "W2AGENT-MCP-WEBHOOK.md": `Not a theme file. It holds webhook notes for the MCP server. \`npx w2agent generate <url> --format mcp-server --output <dir>\` writes it as shopify/W2AGENT-MCP-WEBHOOK.md when the site is detected as Shopify.`,
 };
 
 export function detectShopifyLayout(projectDir: string): ShopifyLayout {

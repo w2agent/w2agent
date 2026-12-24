@@ -511,19 +511,19 @@ function w2agent_site_settings_page() {
 
 ## Quick Install
 
-1. Upload the \`wordpress/\` folder to \`/wp-content/plugins/w2agent-site/\` (\`w2agent integrate --install\` does this for you)
+1. Upload the \`wordpress/\` folder to \`/wp-content/plugins/w2agent-site/\` (\`npx w2agent integrate <url> --install\` does this for you)
 2. Activate the plugin in **Plugins → Installed Plugins**
 3. Verify: visit \`${siteUrl}/llms.txt\`
 
 ## What It Does
 
 - **\`/llms.txt\`** — **Dynamically generated** from your published, public pages, posts, and searchable custom post types
-- **\`/llms-full.txt\`** — Served from \`data/llms-full.txt\`, the anonymous crawl snapshot from the last \`w2agent integrate\` run (see "Refreshing the Crawl Snapshot" below). It is never built from post content, so gated content cannot leak; the path 404s when the file is absent
-- **\`/.well-known/agent-card.json\`** — Served from \`data/agent-card.json\` only if present. Generate it with \`w2agent generate ${siteUrl} --format agent-card --a2a-endpoint <url>\` when your site runs an A2A agent
+- **\`/llms-full.txt\`** — Served from \`data/llms-full.txt\`, the anonymous crawl snapshot from the last \`npx w2agent integrate\` run (see "Refreshing the Crawl Snapshot" below). It is never built from post content, so gated content cannot leak; the path 404s when the file is absent
+- **\`/.well-known/agent-card.json\`** — Served from \`data/agent-card.json\` only if present. Generate it with \`npx w2agent generate ${siteUrl} --format agent-card --a2a-endpoint <url>\` when your site runs an A2A agent
 - **\`<link>\` tag** — Adds AI discovery link to all pages
 - **WebMCP** — When \`w2agent-webmcp.php\` is present in this folder, the plugin loads it and the WebMCP tool script is added to the page footer. No other step is needed
 - **Webhook** — When \`w2agent-mcp-webhook.php\` is present, set your site slug and webhook token in it (replace \`YOUR_SLUG\` and \`YOUR_WEBHOOK_TOKEN\`). The plugin loads the file, and it sends nothing while the placeholders remain. It notifies w2agent when a published page, post, or other type listed in llms.txt is published, updated, unpublished, trashed, or deleted
-- **robots.txt** — A WordPress filter reads the robots.txt WordPress serves at request time. If \`User-agent: *\` blocks the whole site, it appends one group that allows the AI user and search agents (such as ChatGPT-User, Claude-User, OAI-SearchBot) with \`Allow: /\`. It skips any agent your robots.txt names, never changes or removes an existing line, adds no \`Sitemap:\` line, and does nothing when "Discourage search engines" is on. It cannot run when a physical \`robots.txt\` file exists in the web root, because the web server serves that file; merge the groups from the generated \`robots.txt\` (\`w2agent integrate ${siteUrl} --output <dir>\`) by hand instead
+- **robots.txt** — A WordPress filter reads the robots.txt WordPress serves at request time. If \`User-agent: *\` blocks the whole site, it appends one group that allows the AI user and search agents (such as ChatGPT-User, Claude-User, OAI-SearchBot) with \`Allow: /\`. It skips any agent your robots.txt names, never changes or removes an existing line, adds no \`Sitemap:\` line, and does nothing when "Discourage search engines" is on. It cannot run when a physical \`robots.txt\` file exists in the web root, because the web server serves that file; merge the groups from the generated \`robots.txt\` (\`npx w2agent integrate ${siteUrl} --output <dir>\`) by hand instead
 
 ## How Content Generation Works
 
@@ -572,7 +572,7 @@ w2agent-site/
 
 ## Refreshing the Crawl Snapshot
 
-\`w2agent integrate --install\` skips everything once \`w2agent-site/\` exists, and deleting that folder would lose the slug and token you set in \`w2agent-mcp-webhook.php\`. To refresh the \`data/\` files, run \`w2agent integrate ${siteUrl}\` again without \`--install\` and copy the new \`data/\` folder over \`w2agent-site/data/\`. Since the plugin generates llms.txt dynamically, you typically don't need to.
+\`npx w2agent integrate <url> --install\` skips everything once \`w2agent-site/\` exists, and deleting that folder would lose the slug and token you set in \`w2agent-mcp-webhook.php\`. To refresh the \`data/\` files, run \`npx w2agent integrate ${siteUrl}\` again without \`--install\` and copy the new \`data/\` folder over \`w2agent-site/data/\`. Since the plugin generates llms.txt dynamically, you typically don't need to.
 `;
 
   files.push(makeFile("wordpress/w2agent-plugin.php", pluginPhp));

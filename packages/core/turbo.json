@@ -10,6 +10,9 @@
         "$TURBO_DEFAULT$",
         "$TURBO_ROOT$/packages/nuxt/src/runtime/server/middleware/content-negotiation.ts",
         "$TURBO_ROOT$/.github/workflows/integration-tests.yml",
+        "$TURBO_ROOT$/.github/workflows/publish.yml",
+        "$TURBO_ROOT$/scripts/recommended-installs.mjs",
+        "$TURBO_ROOT$/packages/cli/package.json",
         "$TURBO_ROOT$/skills/w2agent/references/checks/*.md"
       ]
     }

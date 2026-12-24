@@ -74,6 +74,8 @@ describe("recommended installs", () => {
 
   it("reads the published set from the publish workflow", () => {
     expect([...published].sort()).toEqual(["@w2agent/core", "w2agent"]);
+    const commented = "  cd packages/core && pnpm pack\n  # cd ../astro && pnpm pack\n";
+    expect([...publishedPackages(commented)]).toEqual(["@w2agent/core"]);
   });
 
   it("flags unpublished targets and accepts published ones", () => {
@@ -84,10 +86,25 @@ describe("recommended installs", () => {
       "npx nuxi module add @w2agent/nuxt",
       "yarn add w2agent @w2agent/docusaurus",
       "run npm install -D <path-to-w2agent>/packages/cli) ",
+      "npx astro@latest add @w2agent/astro",
+      "bun install @w2agent/nuxt",
+      "pnpm --filter web add @w2agent/astro",
+      "npm --prefix site install @w2agent/docusaurus",
+      "npx @w2agent/astro",
+      "pnpm dlx @w2agent/nuxt",
     ]) {
       expect(installProblems(bad), bad).not.toEqual([]);
     }
-    expect(installProblems("npm install -D w2agent@0.1.0 && npm i @w2agent/core.")).toEqual([]);
+    for (const fine of [
+      "npm install -D w2agent@0.1.0 && npm i @w2agent/core.",
+      "pnpm --filter @w2agent/astro build",
+      "pnpm --filter @w2agent/core add zod",
+      "npx --no -- w2agent generate https://example.com",
+      "npx w2agent@0.1.0 audit https://example.com",
+      "npm install ./vendor/w2agent-astro-0.1.0.tgz",
+    ]) {
+      expect(installProblems(fine), fine).toEqual([]);
+    }
     expect(outputProblems('(it is not published on " +\n    "npm yet)')).not.toEqual([]);
     expect(outputProblems(" * It is not published on npm\n * yet")).not.toEqual([]);
     expect(outputProblems("modules: ['@w2agent/nuxt']")).not.toEqual([]);

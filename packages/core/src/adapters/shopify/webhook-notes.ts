@@ -133,7 +133,7 @@ The supported path is a small relay that you run. It checks the Shopify signatur
 ## 1. Get the webhook URL and token
 
 \`\`\`bash
-w2agent deploy https://your-store.example --show-token
+npx w2agent deploy https://your-store.example --show-token
 \`\`\`
 
 This prints the webhook URL (\`https://w2agent.dev/api/agent/webhook/YOUR_SLUG\`) and the webhook token. Without \`--show-token\` the token is masked.
@@ -177,6 +177,6 @@ Passing \`--client-secret\` makes the command sign the request with the HMAC hea
 
 ## Online Store content
 
-Online Store pages and blog posts have no webhook topic. After you edit them, run \`w2agent agent update YOUR_SLUG\` to re-crawl the hosted deployment.
+Online Store pages and blog posts have no webhook topic. After you edit them, run \`npx w2agent agent update YOUR_SLUG\` to re-crawl the hosted deployment.
 `;
 }

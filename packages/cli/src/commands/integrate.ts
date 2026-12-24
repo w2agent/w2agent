@@ -21,6 +21,7 @@ import {
   insertFlags,
   type JsonMode,
   jsonRequested,
+  npxCommand,
   REASONS,
   type Reason,
   reasonOfError,
@@ -237,7 +238,7 @@ export function registerIntegrateCommand(program: Command): void {
           console.log("");
           console.log("  Specify manually with --platform:");
           for (const id of VALID_PLATFORMS) {
-            console.log(`    ${chalk.cyan(`w2agent integrate ${url} --platform ${id}`)}`);
+            console.log(`    ${chalk.cyan(npxCommand(insertFlags(argv, ["--platform", id])))}`);
           }
           console.log("");
 
@@ -415,10 +416,9 @@ export function registerIntegrateCommand(program: Command): void {
               `  Tip: Use ${chalk.cyan("--install")} to copy files directly into your project:`,
             ),
           );
-          const siteFlag = siteOrigin ? ` --site-url ${siteOrigin}` : "";
-          console.log(
-            chalk.gray(`    ${chalk.cyan(`w2agent integrate ${url}${siteFlag} --install`)}`),
-          );
+          // The same command as typed, so --platform, --site-url and the rest are kept.
+          const install = applyArgv(dryRunArgv(argv));
+          console.log(chalk.gray(`    ${chalk.cyan(npxCommand(install))}`));
           console.log("");
 
           const installFile = platformFiles.find((f) => f.filename.endsWith("INSTALL.md"));
