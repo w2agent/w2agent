@@ -593,8 +593,8 @@ describe.each(VARIANTS)("outbound fetch: %s", (variant) => {
       const r = await callTool(rpc, "exact-cap");
       expect(r.isError).toBe(false);
       expect(r.text).toContain("Status: 200");
+      // No time bound: waiting for more bytes ends in the abort, which makes this an error.
       expect(r.text).toContain("truncated");
-      expect(r.ms).toBeLessThan(SHRUNK_TIMEOUT_MS * 0.8);
     });
   });
 
