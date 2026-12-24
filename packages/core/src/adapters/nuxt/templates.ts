@@ -114,9 +114,8 @@ export default defineEventHandler((event) => {
  * It must run before the build: Nuxt copies public/ into .output/public during
  * the build, so a postbuild refresh would not reach the deployed output.
  *
- * Requires the w2agent CLI installed in this project. It is not published on npm
- * yet: build it from the w2agent repo, then run
- *   npm install -D <path-to-w2agent>/packages/cli
+ * Requires the w2agent CLI installed in this project:
+ *   npm install -D w2agent
  * (npx runs with --no, so it never downloads a package.)
  */
 import { execFileSync } from "node:child_process";
@@ -135,36 +134,13 @@ try {
 } catch (err) {
   console.warn(
     "[w2agent] Generation failed: " + (err && err.message ? err.message : String(err)) + "\\n" +
-    "[w2agent] Either the w2agent CLI is not installed in this project (it is not published on npm yet: " +
-    "build it from the w2agent repo, then run npm install -D <path-to-w2agent>/packages/cli) " +
+    "[w2agent] Either the w2agent CLI is not installed in this project (run npm install -D w2agent) " +
     "or the crawl of " + SITE_URL + " failed. Nitro routes serve the public/ files as of the last build and return 404 while public/llms.txt is missing."
   );
 }
 `;
 
   const installMd = `# w2agent Nuxt Integration — Installation
-
-## Recommended: npm package
-
-The easiest way to add w2agent to your Nuxt app is the npm module:
-
-\`\`\`bash
-npm install @w2agent/nuxt
-\`\`\`
-
-Then add to \`nuxt.config.ts\`:
-\`\`\`ts
-export default defineNuxtConfig({
-  modules: ['@w2agent/nuxt'],
-  w2agent: { siteUrl: '${siteUrl}' },
-})
-\`\`\`
-
-The module auto-registers all Nitro routes. No manual file copying needed.
-
----
-
-## Alternative: Manual file setup (below)
 
 ## Architecture
 
@@ -175,7 +151,7 @@ bundle at build time. The agent card route serves the JSON embedded at generatio
 
 On Nuxt 3.0 to 3.2 Nuxt does not auto-register \`modules/\`: add
 \`modules: ['./modules/w2agent']\` to \`nuxt.config.ts\`, or \`/index.md\` returns 404. Nuxt 3.3 and
-later register it on their own. If you also install \`@w2agent/nuxt\`, only one \`w2agent\` asset is mounted.
+later register it on their own.
 
 \`\`\`
 nuxi build
@@ -218,8 +194,7 @@ Then add to \`package.json\`:
 \`\`\`
 
 It runs as \`prebuild\` so the files land in \`public/\` before Nuxt copies it into the build output.
-It needs the w2agent CLI installed in your project. The CLI is not published on npm yet: build it
-from the w2agent repo, then run \`npm install -D <path-to-w2agent>/packages/cli\`.
+It needs the w2agent CLI installed in your project: \`npm install -D w2agent\`.
 
 ## File Structure
 

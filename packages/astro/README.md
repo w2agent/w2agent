@@ -4,15 +4,25 @@ Astro integration for [w2agent](https://w2agent.dev) — generates an `llms.txt`
 
 ## Install
 
+`@w2agent/astro` is not on npm. Use it from this repo.
+
+Most sites do not need it: `npx w2agent@0.1.0 integrate <url> --install` writes working files into your project.
+
+To use the package, build a tarball from a checkout (Node 20.18.1+ and pnpm 9), then install the tarball in your project:
+
 ```bash
-npx astro add @w2agent/astro
+git clone https://github.com/w2agent/w2agent.git
+cd w2agent
+pnpm install
+pnpm --filter @w2agent/astro build
+cd packages/astro
+pnpm pack --pack-destination <your-project>/vendor
+
+cd <your-project>
+npm install ./vendor/w2agent-astro-0.1.0.tgz
 ```
 
-Or manually:
-
-```bash
-npm install @w2agent/astro
-```
+Commit `vendor/` with your project, so that CI finds the tarball. Then add the integration to your config:
 
 ```ts
 // astro.config.mjs
@@ -58,16 +68,14 @@ w2agent({
 
 ## Generate agent files
 
-> `w2agent` is not published on npm yet. Build it from this repo (see [Development](../../README.md#development)), then run `npm install -D <path-to-w2agent>/packages/cli` in your project so `npx w2agent` resolves.
-
 Generate `llms.txt` and `llms-full.txt` from a live site:
 
 ```bash
-npx w2agent generate https://your-site.com --format llms-txt,full --no-platform --output ./public/
+npx w2agent@0.1.0 generate https://your-site.com --format llms-txt,full --no-platform --output ./public/
 ```
 
 Only if your site runs an A2A agent, generate `agent-card.json` pointing at that agent's endpoint:
 
 ```bash
-npx w2agent generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./public/.well-known/
+npx w2agent@0.1.0 generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./public/.well-known/
 ```

@@ -153,7 +153,7 @@ export function resolveAstroInstall(files: GeneratedFile[], projectDir: string):
         ? ` The flag lets each run refresh the w2agent ${plural ? "seeds" : "seed"} in public/; the script keeps any other file already there.`
         : " The script keeps files already in public/ and writes only the missing ones.";
     postInstallSteps.push(
-      `Add \`"prebuild": "node w2agent-build.mjs${flag}"\` to your package.json scripts (it must run before the build so files land in public/).${refresh}${alternative} Needs the w2agent CLI installed in this project: it is not published on npm yet, so build it from the w2agent repo and run \`npm install -D <path-to-w2agent>/packages/cli\`.`,
+      `Add \`"prebuild": "node w2agent-build.mjs${flag}"\` to your package.json scripts (it must run before the build so files land in public/).${refresh}${alternative} Needs the w2agent CLI installed in this project: run \`npm install -D w2agent\`.`,
     );
   }
   if (willWrite(guarded.actions, "src/components/WebMcpScript.astro")) {

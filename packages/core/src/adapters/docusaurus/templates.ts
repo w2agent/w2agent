@@ -148,23 +148,6 @@ export function generateDocusaurusIntegration(
 
   const installMd = `# w2agent Docusaurus Integration — Installation
 
-## Recommended: npm plugin
-
-\`\`\`bash
-npm install @w2agent/docusaurus
-\`\`\`
-
-Then add to \`docusaurus.config.js\`:
-\`\`\`js
-plugins: ['@w2agent/docusaurus'],
-// to replace an existing static/llms.txt with the generated one:
-// plugins: [['@w2agent/docusaurus', { overwrite: true }]],
-\`\`\`
-
----
-
-## Alternative: Manual file setup (below)
-
 ## How It Works
 
 The build plugin **generates llms.txt from the docs Docusaurus loaded** at build time:
@@ -245,8 +228,7 @@ npx --no -- w2agent generate ${siteUrl} --format llms-txt --no-platform --output
 \`\`\`
 
 Run it from your Docusaurus project root. It needs the w2agent CLI installed in your project:
-the CLI is not published on npm yet, so build it from the w2agent repo and run
-\`npm install -D <path-to-w2agent>/packages/cli\`.
+\`npm install -D w2agent\`.
 `;
 
   files.push(makeFile("docusaurus/w2agent-plugin.js", PLUGIN_JS));

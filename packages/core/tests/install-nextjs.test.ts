@@ -57,7 +57,7 @@ describe("Next.js install resolver", () => {
     expect(plan.warnings.length).toBe(0);
     expect(plan.postInstallSteps.length).toBeGreaterThan(0);
     expect(plan.postInstallSteps[0]).toContain("prebuild");
-    expect(plan.postInstallSteps[0]).toContain("npm install -D <path-to-w2agent>/packages/cli");
+    expect(plan.postInstallSteps[0]).toContain("npm install -D w2agent");
   });
 
   it("adjusts paths for src/app/ layout", () => {

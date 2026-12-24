@@ -4,6 +4,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import path from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
+import { installProblems, publishedPackages } from "./recommended-installs.mjs";
 
 const ROOT = path.resolve(
   process.env.AGENT_SURFACES_ROOT ?? path.join(path.dirname(fileURLToPath(import.meta.url)), ".."),
@@ -22,6 +23,9 @@ const DOCS = [
   "docs/AGENT-PLAYBOOK.md",
   "skills/w2agent/SKILL.md",
   "packages/cli/README.md",
+  "packages/astro/README.md",
+  "packages/nuxt/README.md",
+  "packages/docusaurus/README.md",
 ];
 
 function parseFrontmatter(text) {
@@ -209,7 +213,7 @@ function invocations(code) {
     const tokens = part.trim().split(/\s+/).map(stripToken).filter(Boolean);
     for (let i = 0; i < tokens.length; i++) {
       const t = tokens[i];
-      if (t === "w2agent") {
+      if (t === "w2agent" && tokens[i - 1] !== "import") {
         found.push(tokens.slice(i + 1));
       } else if (t === "npx") {
         let j = i + 1;
@@ -448,4 +452,24 @@ test("guide map, guide files and the audit registry agree", async () => {
     guides.map((g) => ({ id: g.id, checks: g.checks, fixBy: g.fixBy })),
     "built core bundles guides that differ from the files; run pnpm build",
   );
+});
+
+test("docs recommend installing only published w2agent packages", () => {
+  const published = publishedPackages();
+  assert.ok(published.has("w2agent"), "publish.yml packs no w2agent package");
+  const markdown = (dir) =>
+    readdirSync(path.join(ROOT, dir), { recursive: true })
+      .filter((f) => f.endsWith(".md"))
+      .map((f) => path.join(dir, f));
+  const files = [
+    ...readdirSync(ROOT).filter((f) => f.endsWith(".md")),
+    ...["docs", "skills", "sites"].flatMap(markdown),
+    ...readdirSync(path.join(ROOT, "packages"))
+      .map((name) => path.join("packages", name, "README.md"))
+      .filter((f) => existsSync(path.join(ROOT, f))),
+  ];
+  const problems = files.flatMap((rel) =>
+    installProblems(read(rel), published).map((p) => `${rel}: ${p}`),
+  );
+  assert.deepEqual(problems, []);
 });

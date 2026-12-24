@@ -317,7 +317,7 @@ describe("generated build scripts refresh llms.txt (NX-5, GEN-5)", () => {
         expect(code).toBe(0);
         expect(Date.now() - started).toBeLessThan(15000);
         expect(out).toContain("Generation failed");
-        expect(out).toContain("npm install -D <path-to-w2agent>/packages/cli");
+        expect(out).toContain("npm install -D w2agent");
         expect(out).not.toContain("Done. Files written");
         expect(readFileSync(join(project, c.target, "llms.txt"), "utf-8")).toBe(STALE);
         expect(listFiles(project)).toEqual(before);

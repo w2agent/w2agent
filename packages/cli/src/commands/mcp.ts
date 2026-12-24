@@ -12,7 +12,7 @@ export function registerMcpCommand(program: Command): void {
     .command("agent")
     .description("Generate self-hosted agent servers for any website");
 
-  // --- mcp deploy ---
+  // --- agent deploy ---
   mcp
     .command("deploy")
     .description("Generate a self-hosted agent server for a website")

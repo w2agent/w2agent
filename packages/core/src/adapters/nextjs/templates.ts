@@ -242,9 +242,8 @@ ${ROUTE_REVALIDATE_SEGMENT}export async function GET() {
  * (the home page as markdown), so the next build serves what the live site showed
  * (the previous deploy).
  *
- * Requires the w2agent CLI installed in this project. It is not published on npm
- * yet: build it from the w2agent repo, then run
- *   npm install -D <path-to-w2agent>/packages/cli
+ * Requires the w2agent CLI installed in this project:
+ *   npm install -D w2agent
  * (npx runs with --no, so it never downloads a package.)
  */
 import { execFileSync } from "node:child_process";
@@ -297,8 +296,7 @@ try {
   // Non-fatal: the route handlers have fallback logic
   console.warn(
     "[w2agent] Generation failed: " + (err && err.message ? err.message : String(err)) + "\\n" +
-    "[w2agent] Either the w2agent CLI is not installed in this project (it is not published on npm yet: " +
-    "build it from the w2agent repo, then run npm install -D <path-to-w2agent>/packages/cli) " +
+    "[w2agent] Either the w2agent CLI is not installed in this project (run npm install -D w2agent) " +
     "or the crawl of " + SITE_URL + " failed. Route handlers will use fallback content."
   );
 }
@@ -406,8 +404,7 @@ npx --no -- w2agent generate ${siteUrl} --format llms-txt,full,markdown --no-pla
 # Or just build — the prebuild script handles it (the crawl sees the live site, so the previous deploy)
 \`\`\`
 
-The CLI is not published on npm yet. Build it from the w2agent repo, then run
-\`npm install -D <path-to-w2agent>/packages/cli\` in your app.
+Install the CLI in your app with \`npm install -D w2agent\`.
 `;
 
   files.push(makeFile("nextjs/middleware.ts", middlewareTs));

@@ -155,7 +155,7 @@ cd w2agent-output/mcp-server && npm install
 
 ## 托管版 vs 自托管版
 
-| | 托管版（`agentize`） | 自托管版（`mcp deploy`） |
+| | 托管版（`agentize`） | 自托管版（`agent deploy`） |
 |---|---|---|
 | **部署方式** | `npx w2agent@0.1.0 login` + 一条命令 | 生成后部署到自有基础设施 |
 | **域名** | `<slug>.agent.w2agent.dev` | 自定义域名 |
@@ -378,7 +378,7 @@ w2agent agent deploy <url> [options]
 ```
 packages/core     审计引擎、生成器、MCP 服务器构建器、平台适配器
                   （发布为 @w2agent/core）
-packages/cli      CLI 工具——audit、generate、integrate、guide、agentize、mcp
+packages/cli      CLI 工具——audit、generate、integrate、guide、agentize、agent
                   （发布为 w2agent）
 ```
 
@@ -403,7 +403,7 @@ pnpm --filter @w2agent/core test:integration
 steps:
   - uses: actions/setup-node@v4
     with:
-      node-version: 18
+      node-version: 22
   - run: npx w2agent@0.1.0 audit ${{ vars.SITE_URL }} --ci --threshold 80
 ```
 

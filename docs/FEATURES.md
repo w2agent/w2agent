@@ -172,7 +172,7 @@ Agents use 5 discovery mechanisms: search APIs, .well-known endpoints, MCP regis
 
 | # | Feature | Description |
 |---|---------|-------------|
-| 10.1 | **CLI tool** | `w2agent init`, `w2agent generate`, `w2agent serve`, `w2agent audit`, `w2agent integrate` | ✅ audit + generate + integrate shipped |
+| 10.1 | **CLI tool** | `w2agent generate`, `w2agent audit`, `w2agent integrate`; planned, not in the CLI: `init` and `serve` | ✅ audit + generate + integrate shipped |
 | 10.2 | **Config file** | `w2agent.config.yaml` — define site type, modules, credentials, customization |
 | 10.3 | **Plugin system** | Extensible architecture for custom site types, output formats, integrations |
 | 10.4 | **CI/CD integration** | GitHub Actions / GitLab CI to regenerate agent assets on deploy |
@@ -308,7 +308,7 @@ See [CONTRIBUTING.md](../CONTRIBUTING.md) for details on running and extending i
 
 ### MVP — "Lighthouse for AI + llms.txt Generator"
 
-1. CLI tool (`w2agent init`, `w2agent generate`, `w2agent audit`)
+1. CLI tool (`w2agent generate`, `w2agent audit`; `init` is not in the CLI)
 2. HTML → clean markdown conversion (heuristic boilerplate removal)
 3. llms.txt + llms-full.txt generation (from crawled content)
 4. AI readiness audit ("Lighthouse for AI" scoring)

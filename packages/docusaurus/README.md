@@ -4,9 +4,25 @@ Docusaurus build plugin for [w2agent](https://w2agent.dev) — generates `llms.t
 
 ## Install
 
+`@w2agent/docusaurus` is not on npm. Use it from this repo.
+
+Most sites do not need it: `npx w2agent@0.1.0 integrate <url> --install` writes working files into your project.
+
+To use the package, build a tarball from a checkout (Node 20.18.1+ and pnpm 9), then install the tarball in your project:
+
 ```bash
-npm install @w2agent/docusaurus
+git clone https://github.com/w2agent/w2agent.git
+cd w2agent
+pnpm install
+pnpm --filter @w2agent/docusaurus build
+cd packages/docusaurus
+pnpm pack --pack-destination <your-project>/vendor
+
+cd <your-project>
+npm install ./vendor/w2agent-docusaurus-0.1.0.tgz
 ```
+
+Commit `vendor/` with your project, so that CI finds the tarball. Then register the plugin as shown below.
 
 ## Setup
 
@@ -21,18 +37,16 @@ module.exports = {
 
 ## Generate content files
 
-> `w2agent` is not published on npm yet. Build it from this repo (see [Development](../../README.md#development)), then run `npm install -D <path-to-w2agent>/packages/cli` in your project so `npx w2agent` resolves.
-
 Run this once to seed `static/llms.txt` (the build then serves that file as is; see [How it works](#how-it-works)):
 
 ```bash
-npx w2agent generate https://your-site.com --format llms-txt --no-platform --output ./static/
+npx w2agent@0.1.0 generate https://your-site.com --format llms-txt --no-platform --output ./static/
 ```
 
 This populates `static/llms.txt`. Only if your site runs an A2A agent, generate `static/.well-known/agent-card.json`:
 
 ```bash
-npx w2agent generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./static/.well-known/
+npx w2agent@0.1.0 generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./static/.well-known/
 ```
 
 ## How it works

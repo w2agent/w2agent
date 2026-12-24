@@ -6,11 +6,25 @@ Works with Nuxt 3 and Nuxt 4.
 
 ## Install
 
+`@w2agent/nuxt` is not on npm. Use it from this repo.
+
+Most sites do not need it: `npx w2agent@0.1.0 integrate <url> --install` writes working files into your project.
+
+To use the package, build a tarball from a checkout (Node 20.18.1+ and pnpm 9), then install the tarball in your project:
+
 ```bash
-npx nuxi module add @w2agent/nuxt
-# or
-npm install @w2agent/nuxt
+git clone https://github.com/w2agent/w2agent.git
+cd w2agent
+pnpm install
+pnpm --filter @w2agent/nuxt build
+cd packages/nuxt
+pnpm pack --pack-destination <your-project>/vendor
+
+cd <your-project>
+npm install ./vendor/w2agent-nuxt-0.1.0.tgz
 ```
+
+Commit `vendor/` with your project, so that CI finds the tarball. Then register the module as shown below.
 
 ## Setup
 
@@ -27,16 +41,14 @@ export default defineNuxtConfig({
 
 ## Generate content files
 
-> `w2agent` is not published on npm yet. Build it from this repo (see [Development](../../README.md#development)), then run `npm install -D <path-to-w2agent>/packages/cli` in your project so `npx w2agent` resolves.
-
 ```bash
-npx w2agent generate https://your-site.com --format llms-txt,full --no-platform --output ./public/
+npx w2agent@0.1.0 generate https://your-site.com --format llms-txt,full --no-platform --output ./public/
 ```
 
 This populates `public/llms.txt` and `public/llms-full.txt`. Only if your site runs an A2A agent, add `public/.well-known/agent-card.json`:
 
 ```bash
-npx w2agent generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./public/.well-known/
+npx w2agent@0.1.0 generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./public/.well-known/
 ```
 
 ## Routes registered

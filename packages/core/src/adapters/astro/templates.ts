@@ -60,9 +60,8 @@ export const GET: APIRoute = async () => {
  * To regenerate files that exist in public/: w2agent({ overwrite: true }) for both,
  * or w2agent({ overwrite: ["llms-full.txt"] }) for the listed ones.
  *
- * Requires the w2agent CLI installed in this project. It is not published on npm
- * yet: build it from the w2agent repo, then run
- *   npm install -D <path-to-w2agent>/packages/cli
+ * Requires the w2agent CLI installed in this project:
+ *   npm install -D w2agent
  * (npx runs with --no, so it never downloads a package.)
  */
 import { execFileSync } from "node:child_process";
@@ -118,8 +117,7 @@ export default function w2agentIntegration(options = {}) {
         } catch (err) {
           logger.warn(
             "Generation failed: " + (err && err.message ? err.message : String(err)) + "\\n" +
-            "Either the w2agent CLI is not installed in this project (it is not published on npm yet: " +
-            "build it from the w2agent repo, then run npm install -D <path-to-w2agent>/packages/cli) " +
+            "Either the w2agent CLI is not installed in this project (run npm install -D w2agent) " +
             "or the crawl of " + siteUrl + " failed. Static fallback files will be used."
           );
         }
@@ -146,9 +144,8 @@ export default function w2agentIntegration(options = {}) {
  * It must run before the build: Astro copies public/ into dist/ during the
  * build, so a postbuild refresh would not reach the deployed output.
  *
- * Requires the w2agent CLI installed in this project. It is not published on npm
- * yet: build it from the w2agent repo, then run
- *   npm install -D <path-to-w2agent>/packages/cli
+ * Requires the w2agent CLI installed in this project:
+ *   npm install -D w2agent
  * (npx runs with --no, so it never downloads a package.)
  */
 import { execFileSync } from "node:child_process";
@@ -194,34 +191,13 @@ try {
 } catch (err) {
   console.warn(
     "[w2agent] Generation failed: " + (err && err.message ? err.message : String(err)) + "\\n" +
-    "[w2agent] Either the w2agent CLI is not installed in this project (it is not published on npm yet: " +
-    "build it from the w2agent repo, then run npm install -D <path-to-w2agent>/packages/cli) " +
+    "[w2agent] Either the w2agent CLI is not installed in this project (run npm install -D w2agent) " +
     "or the crawl of " + SITE_URL + " failed. Static files will be used as fallback."
   );
 }
 `;
 
   const installMd = `# w2agent Astro Integration — Installation
-
-## Recommended: npm integration
-
-\`\`\`bash
-npx astro add @w2agent/astro
-\`\`\`
-
-Then configure in \`astro.config.mjs\`:
-\`\`\`js
-import w2agent from '@w2agent/astro';
-export default defineConfig({
-  integrations: [w2agent()],
-});
-\`\`\`
-
-In a static build the package lists the built pages in \`llms.txt\`. An existing \`public/llms.txt\` is kept as is; pass \`w2agent({ overwrite: true })\` to replace it with the generated index. \`llms-full.txt\` is only produced by \`w2agent generate\`.
-
----
-
-## Alternative: Manual file setup (below)
 
 ## Architecture
 
@@ -307,8 +283,7 @@ npx --no -- w2agent generate ${siteUrl} --format llms-txt,full --no-platform --o
 # Or just deploy — the build integration handles it
 \`\`\`
 
-The CLI is not published on npm yet. Build it from the w2agent repo, then run
-\`npm install -D <path-to-w2agent>/packages/cli\` in your app.
+Install the CLI in your app with \`npm install -D w2agent\`.
 `;
 
   // Static files first (Astro's strength)

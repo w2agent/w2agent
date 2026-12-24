@@ -155,7 +155,7 @@ cd w2agent-output/mcp-server && npm install
 
 ## Hosted vs Self-hosted
 
-| | Hosted (`agentize`) | Self-hosted (`mcp deploy`) |
+| | Hosted (`agentize`) | Self-hosted (`agent deploy`) |
 |---|---|---|
 | **Setup** | `npx w2agent@0.1.0 login` + one command | Generate + deploy to your infra |
 | **Domain** | `<slug>.agent.w2agent.dev` | Your domain |
@@ -382,12 +382,12 @@ See [docs/GENERATE.md](docs/GENERATE.md) for detailed generation reference.
 ```
 packages/core     Audit engine, generators, MCP server builder, platform adapters
                   (published as @w2agent/core)
-packages/cli      CLI tool — audit, generate, integrate, guide, agentize, mcp
+packages/cli      CLI tool — audit, generate, integrate, guide, agentize, agent
                   (published as w2agent)
 packages/nuxt      Installable Nuxt module — auto-serves llms.txt, agent-card.json, webhook
-                   (published as @w2agent/nuxt)
+                   (not on npm; see packages/nuxt/README.md)
 packages/docusaurus  Installable Docusaurus plugin — generates llms.txt at build time from the built docs content
-                     (published as @w2agent/docusaurus)
+                     (not on npm; see packages/docusaurus/README.md)
 ```
 
 ## Development
@@ -411,7 +411,7 @@ See [CONTRIBUTING.md](CONTRIBUTING.md) for the full developer guide, testing arc
 steps:
   - uses: actions/setup-node@v4
     with:
-      node-version: 18
+      node-version: 22
   - run: npx w2agent@0.1.0 audit ${{ vars.SITE_URL }} --ci --threshold 80
 ```
 
