@@ -167,7 +167,12 @@ describe("the WordPress admin page", () => {
   it("accepts the same URLs as commandUrl", () => {
     const pattern = new RegExp(plugin.match(/\$safe = '#(.*)#D';/)?.[1] as string);
     for (const url of HOSTILE_URLS) expect(pattern.test(url), url).toBe(false);
-    for (const url of ["https://u:p@localhost", "https://a.test/?a&b", "ftp://a.test", "a.test\n"]) {
+    for (const url of [
+      "https://u:p@localhost",
+      "https://a.test/?a&b",
+      "ftp://a.test",
+      "a.test\n",
+    ]) {
       expect(pattern.test(url), url).toBe(false);
     }
     for (const url of ["https://example.com", "http://localhost:8080/blog", "https://a_b.test/"]) {
