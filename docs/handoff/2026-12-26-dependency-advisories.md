@@ -90,3 +90,33 @@ The last two came from the search for the same patterns in other places.
 - Only the first label of an id, or only the outermost match: both change the result for ordinary pages.
 
 Touches: `packages/core/src/shared/dom.ts`, `packages/core/src/generate/html-to-markdown.ts`, their tests.
+
+## Task 2: hosts and URLs in shell commands
+
+A host may legally hold `&`, `'`, `"`, `$`, `;`, `(` or a backtick. The crawled URL went unchanged into commands in the generated install notes and the Next.js fallback route, and the WordPress admin page printed `home_url()` in a command. In a test, `sh` ran part of such a host as a command. The CLI quoted its commands for POSIX shells only; `cmd.exe` does not read `'…'` as quotes.
+
+### Decisions
+
+- **One function, `commandUrl` in `packages/core/src/shared/command-url.ts`.** It returns the URL when it starts with http(s) and has only letters, digits, `_ . - /` and a port. Otherwise it returns `https://your-site.example`. A URL with `@`, an encoded `@` or a backslash is always replaced, because it can hold credentials. An international domain name is written in its ASCII form.
+- **A placeholder, not the origin.** A shorter URL would look correct and point at a different page.
+- **The CLI's `npxCommand` no longer quotes.** Site URLs go through `commandUrl`. Other values that are not safe become `./your-folder`, `your-site.example`, `YOUR_VALUE` or `YOUR_API_KEY`. The `next` arrays in JSON output are not shell text and did not change.
+- **The WordPress plugin has the same filter in PHP**, followed by `esc_html`.
+- **The Next.js routes escape the URL inside their string literals.** A host with a double quote could end the literal and add code to the generated route. This was not in the request, but it is the same input in the same files.
+
+### Known differences
+
+- A printed command for a URL with a query, for example `/?a=1&b=2`, now shows the placeholder. It was quoted before.
+
+### Checked and not changed
+
+- The generated build scripts call `execFileSync` with an argument list, without a shell, and write the URL with `JSON.stringify`.
+- `setup.sh` for the Cloudflare server uses fixed names only.
+- `packages/wordpress` and `packages/shopify-app` print no command with a variable.
+
+### Verification
+
+- Every generated note and script for 12 hostile hosts: no part of the host in a command, valid TypeScript and JavaScript syntax. `sh`, `bash` and `zsh` run the commands against a stand-in `npx` and pass one plain URL.
+- PHP 7.4 and 8.3: `php -l` passes for the plugin, and its filter gives the expected result for nine URLs.
+- `cmd.exe` and PowerShell were not run. The allowed characters have no meaning there.
+
+Touches: `packages/core/src/shared/command-url.ts`, the adapter templates, `packages/cli/src/agent/output.ts`, their tests.

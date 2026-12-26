@@ -96,7 +96,7 @@ describe("URL credentials in an argv", () => {
   it("hides the whole URL, never a part of it", () => {
     expect(printableArg("https://u:p@localhost/x?y=1#z")).toBe("<url>");
     expect(npxCommand(["w2agent", "integrate", "u:p@localhost", "--install"])).toBe(
-      "npx w2agent integrate '<url>' --install",
+      "npx w2agent integrate https://your-site.example --install",
     );
     const secrets = argvSecrets(["w2agent", "audit", "u:p@localhost"]);
     expect(redactMessage('Invalid URL: "https://u:p@localhost".', secrets)).toBe(
@@ -230,7 +230,7 @@ describe("URL credentials in an argv", () => {
       ["w2agent", "integrate", "a.test", "--w2wh_canary=1"],
     ]) {
       expect(npxCommand(argv)).not.toContain("canary");
-      expect(npxCommand(argv)).toContain("<api-key>");
+      expect(npxCommand(argv)).toContain("YOUR_API_KEY");
     }
   });
 });

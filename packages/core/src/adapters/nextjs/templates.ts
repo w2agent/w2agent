@@ -1,4 +1,5 @@
 import type { GeneratedFile } from "../../generate/types.js";
+import { commandUrl } from "../../shared/command-url.js";
 import { homeVariantSource, type SourceLang } from "../shared/accept-negotiation.js";
 
 export type { SourceLang };
@@ -104,6 +105,8 @@ export function generateNextjsIntegration(
   siteUrl: string,
   homeMarkdownContent?: string,
 ): GeneratedFile[] {
+  // A host may hold a double quote, which would end the string literals in the generated routes.
+  const siteUrlInString = JSON.stringify(siteUrl).slice(1, -1);
   const files: GeneratedFile[] = [];
 
   const middlewareTs = nextjsMiddlewareSource({ lang: "ts", fn: "middleware" });
@@ -144,9 +147,9 @@ function generateLlmsTxtFromPages() {
   //   - Read from a CMS API
   //   - Scan app/ directory for page.tsx files
   //   - Query your database
-  const host = "${siteUrl}".replace(/^https?:\\/\\//, "");
+  const host = "${siteUrlInString}".replace(/^https?:\\/\\//, "");
   return "# " + host + "\\n\\n> AI-ready content index\\n\\n" +
-    "## Pages\\n\\n- [Home](${siteUrl}): Main page\\n";
+    "## Pages\\n\\n- [Home](${siteUrlInString}): Main page\\n";
 }
 `;
 
@@ -161,13 +164,13 @@ ${ROUTE_REVALIDATE_SEGMENT}export async function GET() {
   const dir = path.join(process.cwd(), ".w2agent");
   const homePath = path.join(dir, "index.md");
   const llmsPath = path.join(dir, "llms.txt");
-  const host = "${siteUrl}".replace(/^https?:\\/\\//, "");
+  const host = "${siteUrlInString}".replace(/^https?:\\/\\//, "");
   const content = fs.existsSync(homePath)
     ? fs.readFileSync(homePath, "utf-8")
     : fs.existsSync(llmsPath)
       ? fs.readFileSync(llmsPath, "utf-8")
       : "# " + host + "\\n\\n> AI-ready content index\\n\\n" +
-        "## Pages\\n\\n- [Home](${siteUrl}): Main page\\n";
+        "## Pages\\n\\n- [Home](${siteUrlInString}): Main page\\n";
   return new NextResponse(content, {
     headers: {
       "Content-Type": "text/markdown; charset=utf-8",
@@ -196,7 +199,7 @@ ${ROUTE_REVALIDATE_SEGMENT}export async function GET() {
     });
   }
 
-  return new NextResponse("# No content generated yet\\n\\nRun: npx --no -- w2agent generate ${siteUrl} --format llms-txt,full --no-platform --output ./.w2agent/\\n", {
+  return new NextResponse("# No content generated yet\\n\\nRun: npx --no -- w2agent generate ${commandUrl(siteUrl)} --format llms-txt,full --no-platform --output ./.w2agent/\\n", {
     status: 404,
     headers: { "Content-Type": "text/plain; charset=utf-8" },
   });
@@ -398,7 +401,7 @@ For example, read from your CMS, scan your \`app/\` directory, or query a databa
 
 \`\`\`bash
 # Manual regeneration (needs the w2agent CLI installed in this project)
-npx --no -- w2agent generate ${siteUrl} --format llms-txt,full,markdown --no-platform --output ./.w2agent/
+npx --no -- w2agent generate ${commandUrl(siteUrl)} --format llms-txt,full,markdown --no-platform --output ./.w2agent/
 # then copy ./.w2agent/markdown/index.md to ./.w2agent/index.md without its front matter, and delete ./.w2agent/markdown/
 
 # Or just build — the prebuild script handles it (the crawl sees the live site, so the previous deploy)
