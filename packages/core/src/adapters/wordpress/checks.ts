@@ -1,5 +1,6 @@
 import { findBlockedTokens } from "../../audit/shared/robots-fix.js";
 import type { Check, FetchedPage, SiteMetadata } from "../../audit/types.js";
+import { replaceTags } from "../../shared/html-scan.js";
 
 export const wpRestApiCheck: Check = {
   id: "wp-rest-api-accessible",
@@ -127,7 +128,7 @@ export const wpPageBuilderSoupCheck: Check = {
 
     const divHeavy = pages.some((p) => {
       const divCount = (p.html.match(/<div/gi) || []).length;
-      const textLength = p.html.replace(/<[^>]+>/g, "").length;
+      const textLength = replaceTags(p.html, "").length;
       return divCount > 0 && textLength / divCount < 20;
     });
 

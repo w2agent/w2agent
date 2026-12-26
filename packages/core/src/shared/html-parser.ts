@@ -1,8 +1,7 @@
-import type { CheerioAPI } from "cheerio";
-import * as cheerio from "cheerio";
+import { type HtmlQuery, loadHtml, type ParseBudget } from "./dom.js";
 
 export interface ParsedPage {
-  $: CheerioAPI;
+  $: HtmlQuery;
   title: string;
   metaDescription: string;
   h1: string[];
@@ -24,6 +23,8 @@ export interface ParsedPage {
   charset?: string;
   viewport?: string;
   alternateLinks: { type: string; href: string }[];
+  /** True when the page is over a parse limit and only a part of it was read. */
+  truncated: boolean;
 }
 
 const JS_SCRIPT_TYPE =
@@ -32,14 +33,14 @@ const NEXT_FLIGHT_PAYLOAD = /^\s*self\.__next_f\.push\(/;
 
 const NON_RENDERED_TAGS = new Set(["script", "style", "noscript", "template"]);
 
-interface TextWalkNode {
+export interface TextWalkNode {
   type: string;
   name?: string;
   data?: string;
   children?: TextWalkNode[];
 }
 
-function collectText(
+export function collectText(
   root: unknown,
   skip: (node: TextWalkNode) => boolean,
   onSkip?: (n: TextWalkNode) => void,
@@ -62,17 +63,31 @@ function collectText(
 
 const isNonRendered = (node: TextWalkNode) => !!node.name && NON_RENDERED_TAGS.has(node.name);
 
-function visibleText(root: unknown): { text: string; noscriptText: string } {
+function visibleText(
+  root: unknown,
+  budget: ParseBudget,
+): { text: string; noscriptText: string; truncated: boolean } {
   const noscriptParts: string[] = [];
+  let truncated = false;
   const text = collectText(root, isNonRendered, (node) => {
     if (node.name !== "noscript") return;
-    // cheerio keeps noscript content as raw text: re-parse it as a fragment so entities
+    // The parser keeps noscript content as raw text: re-parse it as a fragment so entities
     // decode and template/script/style are skipped like in the main walk
     const raw = collectText(node, () => false);
-    const fragment = cheerio.load(raw, null, false);
-    noscriptParts.push(collectText(fragment.root().get(0), isNonRendered, undefined, " "));
+    const fragment = loadHtml(raw, { fragment: true, budget });
+    truncated ||= fragment.truncated;
+    noscriptParts.push(collectText(fragment.$.root().get(0), isNonRendered, undefined, " "));
   });
-  return { text, noscriptText: noscriptParts.join(" ") };
+  return { text, noscriptText: noscriptParts.join(" "), truncated };
+}
+
+/** `String(value)` for JSON from a page, where `{"toString": 1}` or deep nesting makes it throw. */
+export function jsonText(value: unknown): string {
+  try {
+    return String(value ?? "");
+  } catch {
+    return "";
+  }
 }
 
 export function isCodeScript(type: string | undefined, content: string): boolean {
@@ -85,7 +100,7 @@ export function isCodeScript(type: string | undefined, content: string): boolean
 }
 
 export function parseHTML(html: string): ParsedPage {
-  const $ = cheerio.load(html);
+  const { $, budget, truncated } = loadHtml(html);
 
   const title = $("title").first().text().trim();
   const metaDescription = $('meta[name="description"]').attr("content") || "";
@@ -106,7 +121,8 @@ export function parseHTML(html: string): ParsedPage {
   const jsonLd: unknown[] = [];
   $('script[type="application/ld+json"]').each((_, el) => {
     try {
-      jsonLd.push(JSON.parse($(el).html() || ""));
+      const value: unknown = JSON.parse($(el).html() || "");
+      if (value !== null) jsonLd.push(value);
     } catch {}
   });
 
@@ -125,7 +141,7 @@ export function parseHTML(html: string): ParsedPage {
     });
   });
 
-  const visible = visibleText($("body").get(0));
+  const visible = visibleText($("body").get(0), budget);
   const text = visible.text.replace(/\s+/g, " ").trim();
   const wordCount = text.split(/\s+/).filter(Boolean).length;
   const noscriptWordCount = visible.noscriptText.split(/\s+/).filter(Boolean).length;
@@ -190,5 +206,18 @@ export function parseHTML(html: string): ParsedPage {
     charset,
     viewport,
     alternateLinks,
+    truncated: truncated || visible.truncated,
   };
+}
+
+const parsedPages = new WeakMap<{ html: string }, { html: string; parsed: ParsedPage }>();
+
+/** `parseHTML` once per page object. The result is shared: callers must not change `$`. */
+export function parsePage(page: { html: string }): ParsedPage {
+  const html = page.html ?? "";
+  const cached = parsedPages.get(page);
+  if (cached?.html === html) return cached.parsed;
+  const parsed = parseHTML(html);
+  parsedPages.set(page, { html, parsed });
+  return parsed;
 }

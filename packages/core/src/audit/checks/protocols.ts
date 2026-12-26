@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
-import type { CheerioAPI } from "cheerio";
+import type { HtmlQuery, HtmlSelection } from "../../shared/dom.js";
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
-import { isCodeScript, parseHTML } from "../../shared/html-parser.js";
+import { isCodeScript, parsePage } from "../../shared/html-parser.js";
 import { parseJsonObject } from "../shared/json.js";
 import type { Check } from "../types.js";
 
@@ -74,7 +74,7 @@ export const apiEndpoints: Check = {
     const apiTextPattern =
       /\b(rest|graphql)\s+api\b|\bapi\s+(reference|docs?|documentation|explorer)\b/i;
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       for (const link of parsed.links) {
         if (
           link.href.includes("openapi") ||
@@ -90,7 +90,7 @@ export const apiEndpoints: Check = {
 
     // Check for common API meta tags
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.$('link[rel="api"]').length > 0) {
         indicators.push("link[rel=api]");
       }
@@ -126,8 +126,14 @@ export const formsStructured: Check = {
     let wellStructuredForms = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const forms = parsed.$("form");
+      const labelled = new Set(
+        parsed
+          .$("label[for]")
+          .toArray()
+          .map((label) => parsed.$(label).attr("for")),
+      );
       totalForms += forms.length;
 
       forms.each((_, form) => {
@@ -143,9 +149,7 @@ export const formsStructured: Check = {
 
           if (!$input.attr("name")) hasNames = false;
           const id = $input.attr("id");
-          const hasLabel = id
-            ? parsed.$(`label[for="${id}"]`).length > 0
-            : $input.closest("label").length > 0;
+          const hasLabel = id ? labelled.has(id) : $input.closest("label").length > 0;
           const hasAria = $input.attr("aria-label") || $input.attr("aria-labelledby");
           if (!hasLabel && !hasAria) hasLabels = false;
         });
@@ -248,7 +252,7 @@ export const actionSchemas: Check = {
     let pagesWithActions = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const hasActionSchema = parsed.jsonLd.some((ld) => {
         const obj = ld as Record<string, unknown>;
         return (
@@ -280,23 +284,21 @@ export const actionSchemas: Check = {
   },
 };
 
-type CheerioNode = ReturnType<CheerioAPI>;
-
 const NON_FIELD_INPUT_TYPES = new Set(["hidden", "submit", "button", "reset", "image"]);
 const SEARCH_FIELD_NAMES = new Set(["q", "query", "s"]);
 
 type FormKind = "task" | "search" | "login" | "newsletter";
 
-function lowerAttr($el: CheerioNode, name: string, fallback = ""): string {
+function lowerAttr($el: HtmlSelection, name: string, fallback = ""): string {
   return ($el.attr(name) ?? fallback).trim().toLowerCase();
 }
 
-function classifyForm($: CheerioAPI, $form: CheerioNode): FormKind {
+function classifyForm($: HtmlQuery, $form: HtmlSelection): FormKind {
   const inputs = $form
     .find("input")
     .toArray()
     .map((el) => $(el));
-  const inputType = ($input: CheerioNode) => lowerAttr($input, "type", "text") || "text";
+  const inputType = ($input: HtmlSelection) => lowerAttr($input, "type", "text") || "text";
 
   if (
     lowerAttr($form, "role") === "search" ||
@@ -328,7 +330,7 @@ export const webmcpDeclarative: Check = {
     const webmcpDetails: string[] = [];
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       parsed.$("form").each((_, form) => {
         const $form = parsed.$(form);
         const toolname = $form.attr("toolname");
@@ -459,7 +461,7 @@ export const webmcpImperative: Check = {
     } catch {}
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const inline = parsed
         .$("script:not([src])")
         .toArray()

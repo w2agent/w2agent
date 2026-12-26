@@ -1,5 +1,5 @@
-import * as cheerio from "cheerio";
 import type { FetchedPage } from "../../audit/types.js";
+import { loadHtml } from "../../shared/dom.js";
 
 export type ProductSchemaState = "present" | "absent" | "unknown";
 
@@ -37,7 +37,7 @@ function jsonHasProductType(root: unknown): boolean {
 }
 
 export function pageHasProductSchema(html: string): boolean {
-  const $ = cheerio.load(html);
+  const { $ } = loadHtml(html);
   let found = false;
   $("script[type]").each((_, el) => {
     const type = ($(el).attr("type") ?? "").split(";")[0].trim().toLowerCase();

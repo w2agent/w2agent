@@ -1,5 +1,6 @@
 import type { FetchedPage, SiteMetadata } from "../audit/types.js";
-import { parseHTML } from "../shared/html-parser.js";
+import { parsePage } from "../shared/html-parser.js";
+import { removeElements } from "../shared/html-scan.js";
 import type { SiteTypeDetectionResult, SiteTypeDetector } from "./types.js";
 
 const LOCAL_BUSINESS_TYPES = new Set([
@@ -42,6 +43,10 @@ function isLocalBusinessType(type: unknown): boolean {
   return type === "LocalBusiness" || LOCAL_BUSINESS_TYPES.has(type);
 }
 
+const LINE_BREAK = /[\n\r\u2028\u2029]/;
+const WEEKDAY = /\b(?:mon|tue|wed|thu|fri|sat|sun)\b/i;
+const CLOCK_TIME = /\d:\d{2}/;
+
 function detectLocalBusiness(
   pages: FetchedPage[],
   _metadata: SiteMetadata,
@@ -51,7 +56,7 @@ function detectLocalBusiness(
   for (const page of pages) {
     const html = page.html ?? "";
     const url = page.url ?? "";
-    const parsed = parseHTML(html);
+    const parsed = parsePage(page);
     const { $, jsonLd, links } = parsed;
 
     // @graph flattening (WordPress/Yoast wraps JSON-LD in @graph arrays)
@@ -59,7 +64,7 @@ function detectLocalBusiness(
     for (const item of jsonLd) {
       allJsonLd.push(item);
       const graph = (item as Record<string, unknown>)["@graph"];
-      if (Array.isArray(graph)) allJsonLd.push(...graph);
+      if (Array.isArray(graph)) for (const node of graph) allJsonLd.push(node);
     }
 
     // Signal 1: LocalBusiness JSON-LD schema (0.8)
@@ -117,9 +122,12 @@ function detectLocalBusiness(
     }
 
     // Signal 5: Business hours (0.5)
-    const markupOnly = html.replace(/<(script|style)\b[\s\S]*?<\/\1>/gi, "");
+    const markupOnly = removeElements(html, ["script", "style"], { wholeName: true });
     const hasHoursItemprop = $('[itemprop="openingHours"]').length > 0;
-    const hasHoursText = /\b(mon|tue|wed|thu|fri|sat|sun)\b.*\d{1,2}:\d{2}/i.test(markupOnly);
+    const hasHoursText = markupOnly.split(LINE_BREAK).some((line) => {
+      const day = WEEKDAY.exec(line);
+      return day !== null && CLOCK_TIME.test(line.slice(day.index + day[0].length));
+    });
     if (
       (hasHoursItemprop || hasHoursText) &&
       !matchedSignals.find((s) => s.label === "Business hours")

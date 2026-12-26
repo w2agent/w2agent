@@ -1,4 +1,5 @@
 import { parseHTML } from "../shared/html-parser.js";
+import { elementRanges } from "../shared/html-scan.js";
 
 export interface DiscoveredPage {
   url: string;
@@ -10,18 +11,23 @@ export interface DiscoveredPage {
   queritRank?: number;
 }
 
+function singleLineText(xml: string, tag: string): string | undefined {
+  for (const { contentStart, contentEnd } of elementRanges(xml, [tag], { bare: true })) {
+    const text = xml.slice(contentStart, contentEnd).trim();
+    if (!/[\n\r]/.test(text)) return text;
+  }
+  return undefined;
+}
+
 export function parseSitemapWithMetadata(xml: string, baseUrl: string): DiscoveredPage[] {
   const pages: DiscoveredPage[] = [];
   const origin = new URL(baseUrl).origin;
-  const urlBlockRegex = /<url>([\s\S]*?)<\/url>/gi;
-  let block: RegExpExecArray | null = null;
 
-  while ((block = urlBlockRegex.exec(xml)) !== null) {
-    const content = block[1];
-    const locMatch = /<loc>\s*(.*?)\s*<\/loc>/i.exec(content);
-    if (!locMatch) continue;
+  for (const block of elementRanges(xml, ["url"], { bare: true })) {
+    const content = xml.slice(block.contentStart, block.contentEnd);
+    const loc = singleLineText(content, "loc");
+    if (loc === undefined) continue;
 
-    const loc = locMatch[1].trim();
     let parsed: URL;
     try {
       parsed = new URL(loc);
@@ -31,13 +37,12 @@ export function parseSitemapWithMetadata(xml: string, baseUrl: string): Discover
     if (parsed.origin !== origin) continue;
 
     const priorityMatch = /<priority>\s*([\d.]+)\s*<\/priority>/i.exec(content);
-    const lastmodMatch = /<lastmod>\s*(.*?)\s*<\/lastmod>/i.exec(content);
 
     pages.push({
       url: loc,
       source: "sitemap",
       sitemapPriority: priorityMatch ? parseFloat(priorityMatch[1]) : undefined,
-      sitemapLastmod: lastmodMatch ? lastmodMatch[1].trim() : undefined,
+      sitemapLastmod: singleLineText(content, "lastmod"),
       internalLinkCount: 0,
       depth: parsed.pathname.split("/").filter(Boolean).length,
     });

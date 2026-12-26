@@ -1,5 +1,5 @@
-import type { CheerioAPI } from "cheerio";
-import { parseHTML } from "../shared/html-parser.js";
+import type { HtmlQuery } from "../shared/dom.js";
+import { jsonText, parseHTML } from "../shared/html-parser.js";
 import type { GenerateContext } from "./types.js";
 
 export interface ExtractedProduct {
@@ -84,7 +84,7 @@ export function extractFromJsonLd(
       const offersRaw = Array.isArray(obj.offers) ? obj.offers[0] : obj.offers;
       if (offersRaw && typeof offersRaw === "object") {
         const offer = offersRaw as Record<string, unknown>;
-        if (offer.price !== undefined) price = parsePrice(String(offer.price));
+        if (offer.price !== undefined) price = parsePrice(jsonText(offer.price));
         if (typeof offer.priceCurrency === "string") currency = offer.priceCurrency;
         if (typeof offer.availability === "string")
           availability = normalizeAvailability(offer.availability);
@@ -96,9 +96,9 @@ export function extractFromJsonLd(
     let bestRating: number | undefined;
     if (obj.aggregateRating && typeof obj.aggregateRating === "object") {
       const ar = obj.aggregateRating as Record<string, unknown>;
-      const rv = parseFloat(String(ar.ratingValue ?? ""));
-      const rc = parseInt(String(ar.reviewCount ?? ""), 10);
-      const br = parseFloat(String(ar.bestRating ?? ""));
+      const rv = parseFloat(jsonText(ar.ratingValue));
+      const rc = parseInt(jsonText(ar.reviewCount), 10);
+      const br = parseFloat(jsonText(ar.bestRating));
       if (!Number.isNaN(rv)) rating = rv;
       if (!Number.isNaN(rc)) reviewCount = rc;
       if (!Number.isNaN(br)) bestRating = br;
@@ -137,7 +137,7 @@ export function extractFromJsonLd(
 }
 
 export function extractFromMicrodata(
-  $: CheerioAPI,
+  $: HtmlQuery,
   url: string,
   canonical?: string,
 ): ExtractedProduct | null {

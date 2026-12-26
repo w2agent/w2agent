@@ -1,10 +1,13 @@
-import { parseHTML } from "../shared/html-parser.js";
+import { collectText, parseHTML, type TextWalkNode } from "../shared/html-parser.js";
 import type { GenerateContext } from "./types.js";
 
 export interface FaqEntry {
   question: string;
   answer: string;
 }
+
+/** Nested <details> each repeat the text inside them: this bounds the total for one page. */
+const MAX_DETAILS_TEXT = 4_000_000;
 
 interface FaqPageSchema {
   "@context": "https://schema.org";
@@ -68,14 +71,21 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 2: <details>/<summary> elements
   const fromDetails: FaqEntry[] = [];
+  let textLeft = MAX_DETAILS_TEXT;
   $("details").each((_, el) => {
-    const details = $(el).clone();
-    const summary = details.find("summary").first();
-    const question = collapse(summary.text());
-    summary.remove();
-    const answer = collapse(details.text());
-    if (question && answer) {
-      fromDetails.push({ question, answer });
+    textLeft -= $(el).text().length;
+    if (textLeft < 0) return false;
+    let summary: TextWalkNode | undefined;
+    const answer = collectText(
+      el,
+      (node) => !summary && node.name === "summary",
+      (node) => {
+        summary = node;
+      },
+    );
+    const question = collapse(collectText(summary, () => false));
+    if (question && answer.trim()) {
+      fromDetails.push({ question, answer: collapse(answer) });
     }
   });
   if (fromDetails.length > 0) return fromDetails;

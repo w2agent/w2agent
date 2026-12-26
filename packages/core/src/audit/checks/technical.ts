@@ -1,4 +1,5 @@
-import { parseHTML } from "../../shared/html-parser.js";
+import { parsePage } from "../../shared/html-parser.js";
+import { elementRanges, openTags } from "../../shared/html-scan.js";
 import type { Check } from "../types.js";
 
 const JS_FRAMEWORK_MARKERS: { marker: string; name: string }[] = [
@@ -100,7 +101,7 @@ export const canonicalUrls: Check = {
     let pagesWithCanonical = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.canonical) pagesWithCanonical++;
     }
 
@@ -134,7 +135,7 @@ export const mobileViewport: Check = {
     let pagesWithViewport = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.viewport) pagesWithViewport++;
     }
 
@@ -164,7 +165,7 @@ export const charsetUtf8: Check = {
     let pagesWithCharset = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const hasCharsetMeta = parsed.charset?.toLowerCase() === "utf-8";
       const hasCharsetHeader = page.headers["content-type"]?.toLowerCase().includes("utf-8");
       if (hasCharsetMeta || hasCharsetHeader) pagesWithCharset++;
@@ -189,8 +190,16 @@ export const charsetUtf8: Check = {
 // Empty mount points used by SPA frameworks. The trailing `\s*</div>` requires
 // an empty div in the source, so SSR pages that pre-hydrate content into the
 // root are NOT classified as shells (they have content the agent can read).
-const ROOT_MOUNT_RE = /<div[^>]*id=["'](?:__next|root|app|__nuxt)["'][^>]*>\s*<\/div>/i;
-const REACTROOT_RE = /<div[^>]*data-reactroot[^>]*>\s*<\/div>/i;
+const ROOT_MOUNT_ATTRIBUTE = /id=["'](?:__next|root|app|__nuxt)["']|data-reactroot/i;
+const EMPTY_DIV_END = /\s*<\/div>/iy;
+
+function hasEmptyRootMount(html: string): boolean {
+  for (const tag of openTags(html, "div")) {
+    EMPTY_DIV_END.lastIndex = tag.end;
+    if (ROOT_MOUNT_ATTRIBUTE.test(tag.source) && EMPTY_DIV_END.test(html)) return true;
+  }
+  return false;
+}
 
 // SPA-shell detection thresholds. All three signals must agree (AND).
 // Calibrated against openai.com / anthropic.com / perplexity.ai homepages
@@ -204,17 +213,18 @@ function looksLikeSpaShell(
   parsed: { wordCount: number; noscriptWordCount: number },
 ): boolean {
   // Signal 1 (cheap): empty SPA mount point present?
-  const hasRootMount = ROOT_MOUNT_RE.test(html) || REACTROOT_RE.test(html);
-  if (!hasRootMount) return false;
+  if (!hasEmptyRootMount(html)) return false;
 
   // Signal 2 (cheap): too few anchors with href to navigate without JS?
-  const anchorCount = (html.match(/<a\s+[^>]*href=/gi) ?? []).length;
+  let anchorCount = 0;
+  for (const tag of openTags(html, "a\\s")) if (/href=/i.test(tag.source)) anchorCount++;
   if (anchorCount >= SHELL_MAX_ANCHORS) return false;
 
   // Signal 3: script weight dominates the page?
   // We compare wordCount-derived body text against full <script>...</script>
   // tag bytes. The wrapper ~18 bytes per tag is noise vs typical 5KB+ payloads.
-  const scriptBytes = (html.match(/<script[\s\S]*?<\/script>/gi) ?? []).join("").length;
+  let scriptBytes = 0;
+  for (const { start, end } of elementRanges(html, ["script"])) scriptBytes += end - start;
   const bodyTextBytes = (parsed.wordCount + parsed.noscriptWordCount) * TEXT_BYTES_PER_WORD;
   if (scriptBytes === 0) return false;
   return bodyTextBytes / scriptBytes < SHELL_MAX_TEXT_RATIO;
@@ -232,7 +242,7 @@ export const noJsDependency: Check = {
     let shellPages = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const frameworks = detectJsFrameworks(page.html);
       for (const f of frameworks) frameworksFound.add(f);
 

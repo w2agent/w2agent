@@ -4,7 +4,7 @@ import {
   extractLocalBusinessFromJsonLd,
   extractLocalBusinessFromMicrodata,
 } from "../../generate/local-business.js";
-import { parseHTML } from "../../shared/html-parser.js";
+import { parsePage } from "../../shared/html-parser.js";
 import type { Check } from "../types.js";
 
 const BOOKING_PLATFORMS = [
@@ -38,7 +38,7 @@ export const localBusinessNapStructured: Check = {
     let foundStructured = false;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
 
       const jsonLdResult = extractLocalBusinessFromJsonLd(
         parsed.jsonLd,
@@ -109,7 +109,7 @@ export const localBusinessHoursJsonLd: Check = {
     let hasHours = false;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const biz = extractLocalBusinessFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
       if (!biz) continue;
       foundJsonLd = true;
@@ -165,7 +165,7 @@ export const localBusinessBookingAccessible: Check = {
     const baseOrigin = new URL(metadata.baseUrl).origin;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
 
       for (const link of parsed.links) {
         try {

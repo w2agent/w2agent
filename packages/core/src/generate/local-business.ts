@@ -1,5 +1,5 @@
-import type { CheerioAPI } from "cheerio";
-import { parseHTML } from "../shared/html-parser.js";
+import type { HtmlQuery } from "../shared/dom.js";
+import { jsonText, parseHTML } from "../shared/html-parser.js";
 import type { GenerateContext } from "./types.js";
 
 export interface OpeningHours {
@@ -153,8 +153,8 @@ export function extractLocalBusinessFromJsonLd(
     let geo: { lat: number; lng: number } | undefined;
     if (obj.geo && typeof obj.geo === "object") {
       const g = obj.geo as Record<string, unknown>;
-      const lat = parseFloat(String(g.latitude ?? ""));
-      const lng = parseFloat(String(g.longitude ?? ""));
+      const lat = parseFloat(jsonText(g.latitude));
+      const lng = parseFloat(jsonText(g.longitude));
       if (!Number.isNaN(lat) && !Number.isNaN(lng)) geo = { lat, lng };
     }
 
@@ -193,7 +193,7 @@ export function extractLocalBusinessFromJsonLd(
 }
 
 export function extractLocalBusinessFromMicrodata(
-  $: CheerioAPI,
+  $: HtmlQuery,
   url: string,
   canonical?: string,
 ): Partial<ExtractedLocalBusiness> | null {
@@ -232,7 +232,7 @@ export function extractLocalBusinessFromMicrodata(
 }
 
 export function extractLocalBusinessFromHtml(
-  $: CheerioAPI,
+  $: HtmlQuery,
   url: string,
   _html: string,
 ): Partial<ExtractedLocalBusiness> | null {

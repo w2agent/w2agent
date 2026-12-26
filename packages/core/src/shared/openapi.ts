@@ -31,6 +31,10 @@ export const OPENAPI_PROBE_PATHS = [
   "/docs/openapi.json",
 ];
 
+/** Links from the homepage are fetched one after the other, so a page of links must not set the cost. */
+const MAX_LINK_CANDIDATES = 50;
+const LINK_CANDIDATES_BUDGET_MS = 60_000;
+
 const MAX_ENDPOINTS = 200;
 const MAX_REF_DEPTH = 5;
 
@@ -118,10 +122,12 @@ export async function probeOpenAPIPaths(
 
   // Phase 2: scan homepage HTML for OpenAPI/Swagger links
   if (htmlHints?.homepageHtml) {
-    const candidateUrls = extractOpenAPILinksFromHTML(htmlHints.homepageHtml, baseUrl).filter((u) =>
-      isOriginAllowed(u, baseUrl, options.allowedOffOriginHosts),
-    );
+    const candidateUrls = extractOpenAPILinksFromHTML(htmlHints.homepageHtml, baseUrl)
+      .filter((u) => isOriginAllowed(u, baseUrl, options.allowedOffOriginHosts))
+      .slice(0, MAX_LINK_CANDIDATES);
+    const deadline = Date.now() + LINK_CANDIDATES_BUDGET_MS;
     for (const candidateUrl of candidateUrls) {
+      if (Date.now() > deadline) break;
       const result = await fetchText(candidateUrl, options);
       if (!result || result.status !== 200) continue;
       try {

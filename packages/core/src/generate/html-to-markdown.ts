@@ -1,14 +1,35 @@
-import type { CheerioAPI } from "cheerio";
-import * as cheerio from "cheerio";
+import { type HtmlNode, type HtmlQuery, type HtmlSelection, loadHtml } from "../shared/dom.js";
 import { normalizeFormMethod } from "./form-tools.js";
 import { oneLine } from "./markdown-text.js";
 import type { ExtractedForm, ExtractedFormField, PageMarkdown } from "./types.js";
 
-// Use cheerio's return types directly — Cheerio<any> works for all node operations
-type CheerioNode = ReturnType<CheerioAPI>;
+/**
+ * Markdown lines up to a total length. Nested lists, tables and articles repeat the text inside
+ * them, so without a limit a small page can produce more text than fits in memory.
+ */
+class MarkdownLines {
+  private readonly lines: string[] = [];
+  constructor(public left: number) {}
+
+  get full(): boolean {
+    return this.left < 0;
+  }
+
+  push(line: string): void {
+    this.left -= line.length + 1;
+    if (!this.full) this.lines.push(line);
+  }
+
+  toString(): string {
+    return this.lines.join("\n");
+  }
+}
+
+/** Twice the largest page the crawler reads. */
+const MIN_MARKDOWN_LIMIT = 4_000_000;
 
 export function htmlToMarkdown(html: string, url: string): PageMarkdown {
-  const $ = cheerio.load(html);
+  const { $ } = loadHtml(html);
 
   const title = oneLine($("title").first().text()) || oneLine($("h1").first().text());
 
@@ -19,13 +40,34 @@ export function htmlToMarkdown(html: string, url: string): PageMarkdown {
   $("script, style, noscript, iframe, svg, template").remove();
 
   const mainContent = extractMainContent($);
-  const markdown = convertToMarkdown($, mainContent);
+  const limit = Math.max(MIN_MARKDOWN_LIMIT, html.length * 2);
+  const markdown = convertToMarkdown($, mainContent, limit);
 
   return { url, title, description, markdown, forms };
 }
 
-function extractForms($: CheerioAPI): ExtractedForm[] | undefined {
+function groupByAttribute(
+  $: HtmlQuery,
+  selector: string,
+  attribute: string,
+): Map<string, HtmlNode[]> {
+  const groups = new Map<string, HtmlNode[]>();
+  $(selector).each((_, node) => {
+    const value = $(node).attr(attribute);
+    if (value === undefined) return;
+    const group = groups.get(value);
+    if (group) group.push(node);
+    else groups.set(value, [node]);
+  });
+  return groups;
+}
+
+function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
   const forms: ExtractedForm[] = [];
+  const controls = "input, select, textarea";
+  const labelsById = groupByAttribute($, "label[for]", "for");
+  // Controls outside the <form> that point at it with form="id" belong to it too.
+  const controlsByForm = groupByAttribute($, controls, "form");
 
   $("form").each((_, el) => {
     const $form = $(el);
@@ -38,15 +80,10 @@ function extractForms($: CheerioAPI): ExtractedForm[] | undefined {
     const byName = new Map<string, ExtractedFormField>();
     let hasPassword = false;
     let hasRequiredFile = false;
-    const controls = "input, select, textarea";
     const formId = $form.attr("id");
-    // Controls outside the <form> that point at it with form="id" belong to it too.
-    const associated = formId
-      ? $(controls).filter((_, c) => $(c).attr("form") === formId && $form.find(c).length === 0)
-      : $();
     $form
       .find(controls)
-      .add(associated)
+      .add((formId && controlsByForm.get(formId)) || [])
       .each((_, input) => {
         const $input = $(input);
         const name = $input.attr("name");
@@ -89,7 +126,7 @@ function extractForms($: CheerioAPI): ExtractedForm[] | undefined {
 
         const id = $input.attr("id");
         if (id) {
-          const label = $(`label[for="${id}"]`).text().trim();
+          const label = $(labelsById.get(id)).text().trim();
           if (label) field.label = label;
         }
         if (!field.label) {
@@ -139,7 +176,7 @@ function extractForms($: CheerioAPI): ExtractedForm[] | undefined {
   return forms.length > 0 ? forms : undefined;
 }
 
-function extractMainContent($: CheerioAPI): CheerioNode {
+function extractMainContent($: HtmlQuery): HtmlSelection {
   const main = $("main");
   if (main.length > 0 && main.text().trim().length > 100) return main;
 
@@ -152,7 +189,7 @@ function extractMainContent($: CheerioAPI): CheerioNode {
   const body = $("body");
   if (body.length === 0) return $.root();
 
-  let bestNode: CheerioNode = body;
+  let bestNode: HtmlSelection = body;
   let bestScore = 0;
 
   body.children().each((_, el: any) => {
@@ -181,17 +218,23 @@ function extractMainContent($: CheerioAPI): CheerioNode {
   return bestNode;
 }
 
-function convertToMarkdown($: CheerioAPI, root: CheerioNode): string {
-  const lines: string[] = [];
+function convertToMarkdown($: HtmlQuery, root: HtmlSelection, limit: number): string {
+  const lines = new MarkdownLines(limit);
   processNode($, root, lines, 0);
   return lines
-    .join("\n")
+    .toString()
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }
 
-function processNode($: CheerioAPI, node: CheerioNode, lines: string[], listDepth: number): void {
+function processNode(
+  $: HtmlQuery,
+  node: HtmlSelection,
+  lines: MarkdownLines,
+  listDepth: number,
+): void {
   node.contents().each((_, child: any) => {
+    if (lines.full) return false;
     if (child.type === "text") {
       const text = child.data || "";
       const trimmed = text.replace(/\s+/g, " ");
@@ -279,6 +322,7 @@ function processNode($: CheerioAPI, node: CheerioNode, lines: string[], listDept
         lines.push("");
         let idx = 1;
         $el.children("li").each((_, li: any) => {
+          if (lines.full) return false;
           const indent = "  ".repeat(listDepth);
           const prefix = tag === "ol" ? `${idx}. ` : "- ";
           const text = inlineContent($, $(li));
@@ -298,12 +342,17 @@ function processNode($: CheerioAPI, node: CheerioNode, lines: string[], listDept
 
       case "table": {
         const rows: string[][] = [];
+        let left = lines.left;
         $el.find("tr").each((_, tr: any) => {
+          if (left < 0) return false;
           const cells: string[] = [];
           $(tr)
             .find("th, td")
             .each((_, cell: any) => {
-              cells.push($(cell).text().trim());
+              const text = $(cell).text().trim();
+              left -= text.length + 3;
+              if (left < 0) return false;
+              cells.push(text);
             });
           if (cells.length > 0) rows.push(cells);
         });
@@ -311,7 +360,9 @@ function processNode($: CheerioAPI, node: CheerioNode, lines: string[], listDept
         if (rows.length > 0) {
           lines.push("");
           const maxCols = Math.max(...rows.map((r) => r.length));
-          const normalized = rows.map((r) => {
+          // One wide row pads all the others.
+          const maxRows = Math.ceil(lines.left / (maxCols * 3));
+          const normalized = rows.slice(0, Math.max(1, maxRows)).map((r) => {
             while (r.length < maxCols) r.push("");
             return r;
           });
@@ -345,7 +396,7 @@ function processNode($: CheerioAPI, node: CheerioNode, lines: string[], listDept
   });
 }
 
-function inlineContent($: CheerioAPI, el: CheerioNode): string {
+function inlineContent($: HtmlQuery, el: HtmlSelection): string {
   let result = "";
 
   el.contents().each((_, child: any) => {
