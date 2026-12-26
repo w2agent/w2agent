@@ -64,3 +64,29 @@ Fable and gpt-6.3-astra read the same brief. Both chose the direct parse5 and cs
 - `docs/SMOKE-TESTS.md` and `evals/` keep `0.1.0`: the first is a dated record, the second is test input.
 
 Touches: `packages/core` (parser, checks, adapters, crawler, generators), version pins in the docs, the plugin manifests and the GitHub action.
+
+## Task 1b: text and form fields that a page can multiply (security review of task 1)
+
+Two findings, both real, both in `generate` (the audit does not run this code). CPU time and peak memory of one page of 200 KB / 400 KB / 2 MB, on one machine:
+
+| Shape | Before | After |
+|---|---|---|
+| Fields and labels that share one id | 0.9 s / 3.1 s / more than 40 s | 0.3 s / 0.4 s / 1.6 s |
+| 500 nested `<main>`, `<article>` or `role=main` around one text | 0.3 s / 0.3 s / crash (`Invalid string length`) | 0.2 s / 0.3 s / 1.0 s |
+| Forms that share one id, and outside controls for it | 3.7 s, 0.8 GB / 15 s, 2.5 GB / more than 40 s | 0.3 s / 0.4 s / 1.2 s, 0.4 GB |
+| Radio or checkbox groups with different values | 0.2 s / 0.4 s / 2.7 s | 0.2 s / 0.3 s / 0.9 s |
+
+The last two came from the search for the same patterns in other places.
+
+### Decisions
+
+- The text of a label id is read once per page.
+- The forms of one page may add up to 4,000,000 characters. After that, no more fields are read.
+- `text()` of several nodes stops at 4,000,000 characters, or at the page size if that is more. Nodes that are not nested cannot reach it. The limit is in `dom.ts`, so it covers every caller.
+- Option values are compared through a set.
+
+### Rejected
+
+- Only the first label of an id, or only the outermost match: both change the result for ordinary pages.
+
+Touches: `packages/core/src/shared/dom.ts`, `packages/core/src/generate/html-to-markdown.ts`, their tests.

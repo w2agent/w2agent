@@ -62,14 +62,33 @@ function groupByAttribute(
   return groups;
 }
 
+/**
+ * What the forms of one page may add up to. Forms, controls and labels that share an id, and
+ * nested forms, otherwise multiply: every field repeats the label, every form the controls.
+ */
+const MAX_FORM_DATA = 4_000_000;
+/** Reading a control costs something even when it adds no field. */
+const CONTROL_COST = 20;
+
 function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
+  let dataLeft = MAX_FORM_DATA;
   const forms: ExtractedForm[] = [];
   const controls = "input, select, textarea";
   const labelsById = groupByAttribute($, "label[for]", "for");
   // Controls outside the <form> that point at it with form="id" belong to it too.
   const controlsByForm = groupByAttribute($, controls, "form");
+  const labelTexts = new Map<string, string>();
+  const labelText = (id: string): string => {
+    let text = labelTexts.get(id);
+    if (text === undefined) {
+      text = $(labelsById.get(id)).text().trim();
+      labelTexts.set(id, text);
+    }
+    return text;
+  };
 
   $("form").each((_, el) => {
+    if (dataLeft < 0) return false;
     const $form = $(el);
     const action = $form.attr("action");
     if (!action) return;
@@ -78,6 +97,19 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
 
     const fields: ExtractedFormField[] = [];
     const byName = new Map<string, ExtractedFormField>();
+    const optionSets = new Map<ExtractedFormField, Set<string>>();
+    const addOption = (field: ExtractedFormField, value: string) => {
+      field.options ??= [];
+      let known = optionSets.get(field);
+      if (!known) {
+        known = new Set(field.options);
+        optionSets.set(field, known);
+      }
+      if (known.has(value)) return;
+      known.add(value);
+      field.options.push(value);
+      dataLeft -= value.length;
+    };
     let hasPassword = false;
     let hasRequiredFile = false;
     const formId = $form.attr("id");
@@ -85,6 +117,8 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
       .find(controls)
       .add((formId && controlsByForm.get(formId)) || [])
       .each((_, input) => {
+        dataLeft -= CONTROL_COST;
+        if (dataLeft < 0) return false;
         const $input = $(input);
         const name = $input.attr("name");
         const type = (
@@ -100,7 +134,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
         if (existing) {
           const value = $input.attr("value") ?? "on";
           if (existing.type === type && type === "radio") {
-            if (existing.options && !existing.options.includes(value)) existing.options.push(value);
+            addOption(existing, value);
             if (required) existing.required = true;
           } else if (existing.type === type && type === "checkbox") {
             if (!existing.options) {
@@ -108,7 +142,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
               delete existing.value;
               delete existing.label;
             }
-            if (!existing.options.includes(value)) existing.options.push(value);
+            addOption(existing, value);
             if (required) existing.required = true;
           }
           return;
@@ -126,7 +160,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
 
         const id = $input.attr("id");
         if (id) {
-          const label = $(labelsById.get(id)).text().trim();
+          const label = labelText(id);
           if (label) field.label = label;
         }
         if (!field.label) {
@@ -152,6 +186,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
         const maxlength = $input.attr("maxlength");
         if (maxlength) field.maxlength = parseInt(maxlength, 10);
 
+        dataLeft -= JSON.stringify(field).length;
         byName.set(name, field);
         fields.push(field);
       });

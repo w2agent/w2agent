@@ -112,6 +112,55 @@ describe("markdown cost of a hostile page", () => {
   });
 });
 
+describe("forms that multiply their fields", () => {
+  const inputs = numbered((i) => `<input name=n${i} id=x>`);
+  const outside = numbered((i) => `<input name=n${i} form=f>`);
+
+  it.each([
+    [
+      "fields and labels that share an id",
+      (n: number) => `<form action=/a>${inputs(n / 2)}${fill("<label for=x>lab</label>")(n / 2)}`,
+    ],
+    [
+      "different radio values",
+      (n: number) =>
+        `<form action=/a>${numbered((i) => `<input type=radio name=a value=v${i}>`)(n)}`,
+    ],
+  ])("%s: grows with the page size", async (_name, shape) => {
+    await expectLinearCost((html) => htmlToMarkdown(html, URL), shape, 100_000);
+  });
+
+  it.each([
+    ["one long label", `<form action=/a>${inputs(100_000)}<label for=x>${"word ".repeat(50_000)}`],
+    [
+      "forms that share an id",
+      `${"<form action=/a id=f><input name=a></form>".repeat(5_000)}${outside(200_000)}`,
+    ],
+    [
+      "nested forms",
+      `${"<table><tr><td><form action=/a>".repeat(100)}<select name=s>${numbered((i) => `<option value=v${i}>`)(500_000)}`,
+    ],
+  ])("%s: the extracted data stays within its limit", (_name, html) => {
+    const { forms } = htmlToMarkdown(html, URL);
+    expect(forms?.[0].fields.length).toBeGreaterThan(0);
+    expect(JSON.stringify(forms).length).toBeLessThan(6_000_000);
+  });
+
+  it("keeps every label of a shared id and every radio value once", () => {
+    const { forms } = htmlToMarkdown(
+      `<form action=/a><input name=a id=x><input name=b id=x>
+       <input type=radio name=c value=1><input type=radio name=c value=2>
+       <input type=radio name=c value=1></form><label for=x>One</label><label for=x> two</label>`,
+      URL,
+    );
+    expect(forms?.[0].fields).toMatchObject([
+      { name: "a", label: "One two" },
+      { name: "b", label: "One two" },
+      { name: "c", options: ["1", "2"] },
+    ]);
+  });
+});
+
 describe("text that nested elements repeat", () => {
   it.each([
     ["tables", "<table><tr><td>x".repeat(100)],

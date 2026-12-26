@@ -27,6 +27,9 @@ export const MAX_DOM_NODES = 100_000;
 /** Attributes per parse. Re-created elements copy theirs. */
 export const MAX_DOM_ATTRIBUTES = 250_000;
 
+/** Text joined from several nodes: nested ones repeat the same text, up to MAX_DOM_DEPTH times. */
+const MIN_JOINED_TEXT_LIMIT = 4_000_000;
+
 export type HtmlNode = AnyNode;
 
 export interface HtmlSelection {
@@ -307,7 +310,17 @@ export function loadHtml(
       },
       get: (index) => nodes[index],
       toArray: () => [...nodes],
-      text: () => (nodes.length === 1 ? textOf(nodes[0]) : nodes.map(textOf).join("")),
+      text() {
+        if (nodes.length === 1) return textOf(nodes[0]);
+        let text = "";
+        // Nodes that are not nested never reach the limit: together they hold the page text once.
+        const limit = Math.max(MIN_JOINED_TEXT_LIMIT, html.length);
+        for (const node of nodes) {
+          text += textOf(node);
+          if (text.length > limit) return text.slice(0, limit);
+        }
+        return text;
+      },
       html() {
         const node = nodes[0];
         if (!node || !hasChildren(node)) return null;

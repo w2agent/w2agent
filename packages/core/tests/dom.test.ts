@@ -182,6 +182,19 @@ describe("parse limits", () => {
     expect(loadHtml("<i></i>".repeat(100), { fragment: true }).truncated).toBe(false);
   });
 
+  it("bounds the text that nested matches repeat", () => {
+    const text = "word ".repeat(100_000);
+    const { $ } = loadHtml("<main>".repeat(500) + text);
+    expect($("main").length).toBe(500);
+    expect($("main").text().length).toBe(4_000_000);
+    expect($("main").first().text()).toBe(text);
+  });
+
+  it("keeps the whole text of matches that are not nested", () => {
+    const { $ } = loadHtml(`<p>${"a".repeat(3_000_000)}</p><p>${"b".repeat(3_000_000)}</p>`);
+    expect($("p").text().length).toBe(6_000_000);
+  });
+
   it.each([
     "<head>",
     "<table>",
