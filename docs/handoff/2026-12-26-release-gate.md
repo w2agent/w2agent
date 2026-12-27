@@ -18,7 +18,7 @@ Branch `implement-loop/2026-12-26-release-gate`, from `bdb1491`. Not pushed, tag
 | Crawl of pages that never finish | not measured | 100 such pages: about 39 min | 2.5 to 3.5 min |
 
 **Decisions**
-- Parsed pages: `shared/page-facts.ts`. `generate` parses each page once for all detection facts and keeps small values, not DOMs. Audits keep the shared `parsePage` result. Parse count for a 100-page run is the same before and after: 202 for `llms-txt` only, 402 for the default formats.
+- Parsed pages: `shared/page-facts.ts`. `generate` parses each page once for all detection facts and keeps small values, not DOMs. Audits keep the shared `parsePage` result. Parse count for a 100-page run: 202 for `llms-txt` only, and since Task 7 also for the default formats.
 - `PageMarkers` holds booleans in place of `$`; site type detectors read one page at a time, then merge.
 - Script schemes are refused in `formRequestUrl`, which both form generators use. `mailto:` stays.
 - Crawl budget: `SLOW_PAGE_BUDGET_MS` 120 s, only fetches slower than `options.timeout`. The sitemap crawl and the link crawl of `generate` each have their own. No new report field or warning: a user sees fewer pages scanned.
@@ -32,7 +32,7 @@ Branch `implement-loop/2026-12-26-release-gate`, from `bdb1491`. Not pushed, tag
 - A bound on the DOMs of `audit` with many pages: its checks run over all pages one after another, so dropping DOMs costs a parse per check.
 
 **Assumptions**
-- A retried page (for example a long `Retry-After`) may count as slow. It needs more than 120 s of such pages to matter.
+- A retried page (for example a long `Retry-After`) counts as slow. This did lose pages in an audit of ten; see Task 7.
 
 **Deferred**
 - `audit -d 100` still holds every DOM (about 2 MB per 100 KB page, 12 MB per 500 KB page).
@@ -47,7 +47,7 @@ Branch `implement-loop/2026-12-26-release-gate`, from `bdb1491`. Not pushed, tag
 ### Follow-up: memory of an audit with many pages
 
 - The hostile test showed that `audit --depth 100` on 100 large pages runs out of memory with a 1 GB heap, in every published version.
-- `limitKeptDoms`: an audit keeps the DOM of pages up to 20,000,000 characters of HTML together. A later page keeps all values that were read from it, and its DOM is parsed again when a check needs it. Audits below that size do the same work as before.
+- `limitKeptDoms`: an audit keeps the DOM of pages up to 20,000,000 characters of HTML together (4,000,000 since Task 7). A later page keeps all values that were read from it, and its DOM is parsed again when a check needs it. Audits below that size do the same work as before.
 - Platform, site type and simple element checks now read their facts in one pass (`readPageFacts`), so only three checks parse such a page again. 100 pages of 500 KB: 17 s of CPU time (12 s before), and a 1 GB heap is enough.
 
 This replaces the entry "Deferred: `audit -d 100` still holds every DOM" and the rejected bound above.
@@ -172,7 +172,7 @@ Two reviewers read the whole run and the guard fix: one fresh Claude reviewer an
 | Five fixes had no test that fails without them | Tests added |
 
 **Decisions**
-- The wall limit of the four hostile cases that only wait is now 300 s, not 240 s. The run ends after the sum of its request time limits, which is 232 to 239 s for "100 pages never answer". 0.1.1 does not end at all.
+- The wall limit of the four hostile cases that only wait is now 300 s, not 240 s. The run ends after the sum of its request time limits, which is 232 to 239 s for "100 pages never answer" (276 to 283 s since Task 7). 0.1.1 does not end at all.
 
 **Open limits**
 - A start name of which the owner controls the DNS can still point to one private address on port 80, 443 or its own port. This is the same as an intranet site, and the CLI cannot tell them apart. The answer goes to the user only.
@@ -199,17 +199,55 @@ A review of the commit of Task 5 found that the guard read an address in two way
 
 **Recheck of this task by the other model family**: the shared decoder, the exact addresses and the FAQ tests are confirmed. Fixed after it: a metadata address as start URL turned the guard off, now only that address is allowed; `wiki.` and `wiki` counted as one name; a NAT64 address with a zero high word was not decoded, now all eight groups are read; an allowed start host was looked up. Not changed: same-origin actions of a site opened through a local NAT64 address are refused, as for each private address.
 
+## Task 7: long values of a page, and pages that cost an audit too much
+
+The hostile test had no case with one very long value on each page. `generate` failed on 100 pages with a title, description or share image of 2 MB, in 0.1.1 too. The same search found more. Tests first: 28 of 36 failed before the fix.
+
+| Problem | Fix |
+|---|---|
+| Title, description, share image, publication time, product and business fields had no limit, and several files repeat them for every page | `generate/field-text.ts`: text is cut at 10,000 characters, a longer URL is left out. At most 200 opening hours, 20 days each. Each kept value is a copy, because V8 keeps the whole text for a piece of it |
+| The questions in `schema-org.json` had no site limit | They share the 20,000,000 characters of `faq.json` |
+| Each generator parsed each page again (993 parses for 100 pages) | One pass reads all values (at most 202 parses) |
+| `audit --depth 100` on pages of only links ran out of memory with a 1 GB heap | Pages after the first 4,000,000 characters of HTML keep no DOM, no list of more than 2,000 entries and no JSON-LD of more than 5,000 values. The checks read small facts instead |
+| A site that asks to wait (`Retry-After`) could use the time budget, and pages were lost | The first ten pages of the main crawl are always read |
+| `generate` with a homepage that never answers wrote empty files and ended with exit code 0 | Clear message, nothing written, exit code 1. `runGenerate` rejects with an `AuditError`. A platform that the user chose still gives its files |
+| A direct connection to the address of the proxy counted as use of the proxy | Only the socket to the proxy, or TLS on top of it, counts. Tested with loopback proxies over HTTP and HTTPS on Node 22 and 24 |
+| `fec0::/10` and `::ffff:0:0:0/96` counted as public | Private |
+
+100 pages of only links, `generate` with all formats: 143 s of CPU time before. The cause was the parse per generator, and about 100 searches of the whole document per parse that each walked the tree. The hostile test measured 73 to 74 s on the final code with six runs at once, 0.1.1 runs out of memory.
+
+**Decisions**
+- The form method needed no limit: this line accepts only GET and POST.
+- The hostile test checks the text of an expected error, exit code 1, and that a site of 100 pages gives a report or Markdown files for all of them. "Only links" has 99, because its dead link takes one place.
+- The new cases use the ordinary limits of 20 s of CPU time and 1,500 MB where they can.
+
+**Reviews**: one fresh Claude review and one by gpt-6.2-sol of the whole diff, both with a full reading of `target-guard.ts` and `url-policy.ts`. Then the second model checked each round of fixes, five times. The serious findings were the kept text behind a cut value and the proxy exemption. Both are fixed. The last checks gave only the open points below.
+
+**Open, not serious**
+- "100 pages never answer" takes 276 to 283 s of the 300 s that the test allows. The first ten pages cost about 45 s more than before.
+- JSON-LD with many values is parsed again for each check that reads it: 5.8 s of CPU time for 100 such pages, 4.1 s in 0.1.1.
+- The link crawl of `generate`, used when the main crawl gave at most one page, can still stop before ten pages.
+- A body that stalls after its headers is reported as "Could not reach", not as a timeout.
+- More than 1,000 matching links with different paths on one page can hide a cart or booking link, and more than 100 search templates that are not allowed can hide one that is.
+- A link such as `https:checkout` on a page of another origin can hide a `/checkout` link of that page.
+- Equal long answers on many pages use the limit of the FAQ once per page.
+- The first DNS lookup has only the time limit of the operating system. `http://ip6-localhost/` as start turns the guard off, like `localhost`. 6to4 addresses (2002::/16) with a private address inside count as public.
+
+**Touches**: `packages/core/src/{adapters,audit,generate,shared}`, `packages/cli/src/{target-guard,agent/output,commands/generate,commands/mcp}.ts`, `scripts/release/`, `docs/GENERATE.md`.
+
 ## Audit
 
-Results for the code of commit 0225734, versions 0.1.2 and 0.2.2. Later commits of this run change only this file and one table row in `docs/CLI-AGENT-MODE.md`.
+Results for the code of commit 2604695, versions 0.1.2 and 0.2.2. The commit after it changes one expected page count of the hostile test. The rest changes only documents.
 
 | Check | Result |
 |---|---|
-| Hostile test, candidate against 0.1.1 | PASS, 78 of 78, 347 s. An earlier run on a busier machine took 488 s |
-| Hostile test, 0.1.1 as the new version against 0.1.0 | FAIL as it must, 8 of 14 selected cases, exit 1 |
-| Scores of 40 public sites against 0.1.1 | 40 compared, 0 different. One site served different pages during the run: six more runs of it, three per version, gave one score |
+| Hostile test, candidate against 0.1.1 | PASS, 92 of 92, 454 s |
+| Hostile test, 0.1.1 as the new version against 0.1.0 | Run before Task 7: FAIL as it must, 8 of 14 selected cases, exit 1. In the run above, 0.1.1 fails `generate` for each of the five long values: memory for title, description and share image, just over 20 s of CPU time for product and business fields |
+| Scores of 40 public sites against 0.1.1 | 40 compared, 0 different |
 | Reports of 40 saved pages against 0.1.1 | Identical |
 | Generated files of these pages against 0.1.1 | 569 identical. Different: the query limit in `mcp-server/server.ts`, and one page that 0.1.1 lost because another page had its file name |
+| Unit tests, uncached | core 3621, CLI 515, Astro 45, Docusaurus 19, Nuxt 64, Shopify app 33 |
+| Integration, evals, agent surfaces, release scripts, lint | PASS |
 | Packed files on Node 20.20, 22.24 and 24.14 | Clean install, `audit` and `generate` work, `npm audit` reports 0 |
 
 **Corrections to earlier entries**
@@ -224,6 +262,6 @@ Results for the code of commit 0225734, versions 0.1.2 and 0.2.2. Later commits 
 **Limits of this evidence**
 - Every hostile case starts at 127.0.0.1, where the guard is off. The guard is tested by its unit tests, a probe with a loopback proxy and the run on public sites.
 - On two hostile pages the score is lower than in 0.1.1, inside the tolerance of 2: deep JSON-LD 18 to 16, 100 pages of nested lists 29 to 28 in one run.
-- The guard needed five rounds of fixes. A second reading of the final `target-guard.ts` and `url-policy.ts` as whole files is advised during the trial.
+- The guard needed six rounds of fixes. The second reading of both files as a whole is done (Task 7).
 
 **Open, because they need publishing**: rule 3 (trial version on `next`, real install) and rule 4 (one day between).
