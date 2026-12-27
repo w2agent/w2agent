@@ -45,6 +45,14 @@ describe("a check that reads few links of a page", () => {
     expect(result.message).toContain("/checkout");
   });
 
+  it("does not take a link to another host for one with the same path", async () => {
+    const html = "<a href=http:checkout>x</a><a href=/checkout>x</a>";
+    const result = await run(ecommerceCheckoutAccessible, html, {
+      robotsTxt: "User-agent: *\nDisallow: /checkout",
+    });
+    expect(result.status).toBe("fail");
+  });
+
   it.each([
     "https://resy%2ecom/r",
     "https://re\tsy.com/r",
