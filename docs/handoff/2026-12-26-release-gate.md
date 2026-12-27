@@ -201,7 +201,7 @@ A review of the commit of Task 5 found that the guard read an address in two way
 
 ## Audit
 
-Results for the code of commit 0225734, versions 0.1.2 and 0.2.2. Later commits of this run change only this file.
+Results for the code of commit 0225734, versions 0.1.2 and 0.2.2. Later commits of this run change only this file and one table row in `docs/CLI-AGENT-MODE.md`.
 
 | Check | Result |
 |---|---|
@@ -220,5 +220,10 @@ Results for the code of commit 0225734, versions 0.1.2 and 0.2.2. Later commits 
 **Deferred from the last recheck**: `--allow-host` with an IPv4 address and a final dot does not match. It fails closed, and the notice shows the right spelling.
 
 **Models**: rule 2 asks for two model families. The first choice for the second family declined the security brief, so another model of that family (gpt-6.2-sol) did that review and all fix rechecks.
+
+**Limits of this evidence**
+- Every hostile case starts at 127.0.0.1, where the guard is off. The guard is tested by its unit tests, a probe with a loopback proxy and the run on public sites.
+- On two hostile pages the score is lower than in 0.1.1, inside the tolerance of 2: deep JSON-LD 18 to 16, 100 pages of nested lists 29 to 28 in one run.
+- The guard needed five rounds of fixes. A second reading of the final `target-guard.ts` and `url-policy.ts` as whole files is advised during the trial.
 
 **Open, because they need publishing**: rule 3 (trial version on `next`, real install) and rule 4 (one day between).

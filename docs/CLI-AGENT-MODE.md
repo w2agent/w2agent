@@ -214,6 +214,7 @@ Every other mention of the crawl host is reported in `warnings` (on stderr in hu
 | Start URL | What the run may reach |
 |---|---|
 | `localhost`, `*.localhost` or a private IP address | everything, as before |
+| a link-local or cloud metadata IP address | that address, and public addresses |
 | a name whose addresses are all private (an intranet site) | these addresses under that name, on port 80, 443 and the port of the start URL; and public addresses |
 | any other name | public addresses only |
 
