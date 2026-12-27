@@ -1,5 +1,6 @@
 import type { PlatformId } from "../adapters/types.js";
 import type { AuditOptions, FetchedPage, SiteMetadata } from "../audit/types.js";
+import type { FaqEntries } from "./faq.js";
 import type { SelfHostPlatform } from "./mcp-server.js";
 
 export interface GenerateContext {
@@ -16,6 +17,8 @@ export interface GenerateContext {
   };
   /** Off-origin hosts allowed for generated-tool fetch targets. */
   allowedOffOriginHosts?: string[];
+  /** Read from `rawPages` when it is not set. */
+  faqEntries?: FaqEntries;
 }
 
 export interface GenerateOptions {

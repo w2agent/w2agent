@@ -4,7 +4,7 @@ import { type GenerateOptions, runGenerate, type SelfHostPlatform } from "@w2age
 import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
-import { failWith } from "../agent/output.js";
+import { crawlFailure, failWith } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { apiUrlProblem, getApiUrl, isHeaderSafeToken } from "../auth.js";
 import { publicSiteGuard } from "../target-guard.js";
@@ -135,7 +135,7 @@ export function registerMcpCommand(program: Command): void {
           console.log(`  Platform detected: ${chalk.magenta(result.platform.platform)}`);
         }
       } catch (err) {
-        spinner.fail(`Agent server generation failed: ${(err as Error).message}`);
+        spinner.fail(crawlFailure(err, url, "Agent server generation failed"));
         process.exit(1);
       }
     });

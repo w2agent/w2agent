@@ -1,4 +1,10 @@
-import { collectText, parseHTML, type TextWalkNode } from "../shared/html-parser.js";
+import type { FetchedPage } from "../audit/types.js";
+import {
+  collectText,
+  type ParsedPage,
+  parseHTML,
+  type TextWalkNode,
+} from "../shared/html-parser.js";
 import type { GenerateContext } from "./types.js";
 
 export interface FaqEntry {
@@ -21,20 +27,42 @@ interface FaqPageSchema {
   }[];
 }
 
-export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
-  const allEntries: FaqEntry[] = [];
+export type FaqEntries = ReadonlyMap<FetchedPage, FaqEntry[]>;
+
+/** Collects the question/answer entries of a site while another reader has each page parsed. */
+export function faqReader(): {
+  add(page: FetchedPage, parsed: ParsedPage): void;
+  entries: FaqEntries;
+} {
+  const entries = new Map<FetchedPage, FaqEntry[]>();
   let siteTextLeft = MAX_SITE_TEXT;
+  return {
+    entries,
+    add(page, parsed) {
+      if (page.status !== 200 || !page.html) return;
+      const kept: FaqEntry[] = [];
+      for (const entry of extractFaqEntries(parsed)) {
+        siteTextLeft -= entry.question.length + entry.answer.length;
+        if (siteTextLeft < 0) break;
+        kept.push(entry);
+      }
+      if (kept.length > 0) entries.set(page, kept);
+    },
+  };
+}
 
+function siteFaqEntries(ctx: GenerateContext): FaqEntries {
+  if (ctx.faqEntries) return ctx.faqEntries;
+  const reader = faqReader();
   for (const page of ctx.rawPages) {
-    if (page.status !== 200 || !page.html) continue;
-
-    const parsed = parseHTML(page.html);
-    for (const entry of extractFaqEntries(parsed)) {
-      siteTextLeft -= entry.question.length + entry.answer.length;
-      if (siteTextLeft < 0) break;
-      allEntries.push(entry);
-    }
+    if (page.status === 200 && page.html) reader.add(page, parseHTML(page.html));
   }
+  return reader.entries;
+}
+
+export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
+  const entries = siteFaqEntries(ctx);
+  const allEntries = ctx.rawPages.flatMap((page) => entries.get(page) ?? []);
 
   const deduped = deduplicateByQuestion(filterLowQualityEntries(allEntries));
 
@@ -58,9 +86,10 @@ export function faqMainEntity(entries: FaqEntry[]): FaqPageSchema["mainEntity"] 
   }));
 }
 
-// One page's question/answer entries, filtered and deduped like the site-wide FAQ.
-export function extractPageFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
-  return deduplicateByQuestion(filterLowQualityEntries(extractFaqEntries(parsed)));
+/** The question/answer entries of each page, filtered and deduped like the site-wide FAQ. */
+export function pageFaqEntries(ctx: GenerateContext): (page: FetchedPage) => FaqEntry[] {
+  const entries = siteFaqEntries(ctx);
+  return (page) => deduplicateByQuestion(filterLowQualityEntries(entries.get(page) ?? []));
 }
 
 function collapse(text: string): string {

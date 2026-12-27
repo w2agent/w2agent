@@ -1,4 +1,5 @@
 import { type HtmlNode, type HtmlQuery, type HtmlSelection, loadHtml } from "../shared/dom.js";
+import { fieldText } from "./field-text.js";
 import { normalizeFormMethod } from "./form-tools.js";
 import { oneLine } from "./markdown-text.js";
 import type { ExtractedForm, ExtractedFormField, PageMarkdown } from "./types.js";
@@ -49,9 +50,9 @@ export function htmlToMarkdown(
 ): PageMarkdown {
   const { $, truncated } = loadHtml(html);
 
-  const title = oneLine($("title").first().text()) || oneLine($("h1").first().text());
+  const title = fieldText(oneLine($("title").first().text()) || oneLine($("h1").first().text()));
 
-  const description = oneLine($('meta[name="description"]').attr("content") ?? "");
+  const description = fieldText(oneLine($('meta[name="description"]').attr("content") ?? ""));
 
   // A password or required file input decides that a form is not offered as a tool. In a page that
   // was read in part, that input may be in the missing part.

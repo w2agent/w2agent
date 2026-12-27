@@ -1,5 +1,7 @@
 import type { HtmlQuery } from "../shared/dom.js";
-import { jsonText, parseHTML } from "../shared/html-parser.js";
+import { jsonText } from "../shared/html-parser.js";
+import { keptFact } from "../shared/page-facts.js";
+import { fieldText, fieldUrl } from "./field-text.js";
 import { mdCell } from "./markdown-text.js";
 import type { GenerateContext } from "./types.js";
 
@@ -239,45 +241,59 @@ export function extractFromOgTags(
   };
 }
 
+/** The product of a page, read with its other facts: a second parse of 100 pages takes too long. */
+export const readProduct = keptFact((page, parsed) => {
+  const canonical = fieldUrl(parsed.canonical);
+  const pageUrl = canonical || page.url;
+
+  // Strategy 1: JSON-LD
+  let product = extractFromJsonLd(parsed.jsonLd, page.url, canonical);
+
+  // Strategy 2: Microdata
+  if (!product) {
+    product = extractFromMicrodata(parsed.$, page.url, canonical);
+  }
+
+  // Strategy 3: OG tags (extend with product: meta tags not captured by html-parser)
+  if (!product) {
+    const extendedOgTags = { ...parsed.ogTags };
+    parsed.$('meta[property^="product:"]').each((_, el) => {
+      const prop = parsed.$(el).attr("property") || "";
+      if (prop) extendedOgTags[prop] = parsed.$(el).attr("content") || "";
+    });
+    product = extractFromOgTags(extendedOgTags, page.url, canonical);
+  }
+
+  // Quality filter: must have name AND (price or description)
+  if (!product?.name || (product.price === undefined && !product.description)) {
+    return { pageUrl, product: null };
+  }
+  return {
+    pageUrl,
+    product: {
+      ...product,
+      name: fieldText(product.name),
+      description: fieldText(product.description),
+      image: fieldUrl(product.image),
+      currency: fieldText(product.currency),
+      availability: fieldText(product.availability),
+      brand: fieldText(product.brand),
+      sku: fieldText(product.sku),
+      gtin: fieldText(product.gtin),
+    },
+  };
+});
+
 export function extractProducts(ctx: GenerateContext): ExtractedProduct[] {
   const seenUrls = new Set<string>();
   const products: ExtractedProduct[] = [];
 
   for (const page of ctx.rawPages) {
     if (page.status !== 200 || !page.html) continue;
-
-    const parsed = parseHTML(page.html);
-    const pageUrl = parsed.canonical || page.url;
-
+    const { pageUrl, product } = readProduct(page);
     if (seenUrls.has(pageUrl)) continue;
     seenUrls.add(pageUrl);
-
-    let product: ExtractedProduct | null = null;
-
-    // Strategy 1: JSON-LD
-    product = extractFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
-
-    // Strategy 2: Microdata
-    if (!product) {
-      product = extractFromMicrodata(parsed.$, page.url, parsed.canonical);
-    }
-
-    // Strategy 3: OG tags (extend with product: meta tags not captured by html-parser)
-    if (!product) {
-      const extendedOgTags = { ...parsed.ogTags };
-      parsed.$('meta[property^="product:"]').each((_, el) => {
-        const prop = parsed.$(el).attr("property") || "";
-        if (prop) extendedOgTags[prop] = parsed.$(el).attr("content") || "";
-      });
-      product = extractFromOgTags(extendedOgTags, page.url, parsed.canonical);
-    }
-
-    if (!product) continue;
-
-    // Quality filter: must have name AND (price or description)
-    if (!product.name || (product.price === undefined && !product.description)) continue;
-
-    products.push(product);
+    if (product) products.push(product);
   }
 
   return products;

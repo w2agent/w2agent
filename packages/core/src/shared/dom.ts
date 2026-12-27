@@ -270,6 +270,9 @@ export function loadHtml(
   const budget = options.budget ?? { nodes: MAX_DOM_NODES, attributes: MAX_DOM_ATTRIBUTES };
   const { root, truncated } = parseLimited(html, options.fragment === true, budget);
   let textIndex: TextIndex | undefined;
+  // Reading a page takes about a hundred searches of the whole document, and most of the cost of
+  // each is the walk through the tree.
+  let elements: AnyNode[] | undefined;
 
   const textOf = (node: AnyNode): string => {
     if (!hasChildren(node)) return node.type === "text" ? node.data : "";
@@ -372,6 +375,7 @@ export function loadHtml(
         }
         for (const node of nodes) node.prev = node.next = node.parent = null;
         textIndex = undefined;
+        elements = undefined;
         return selection;
       },
     };
@@ -379,7 +383,10 @@ export function loadHtml(
   };
 
   const query = (input?: string | HtmlNode | HtmlNode[]): HtmlSelection => {
-    if (typeof input === "string") return select(findAll([root], matcher(input)));
+    if (typeof input === "string") {
+      elements ??= findAll([root], isTag);
+      return select(elements.filter(matcher(input)));
+    }
     if (Array.isArray(input)) return select(input);
     return select(input ? [input] : []);
   };

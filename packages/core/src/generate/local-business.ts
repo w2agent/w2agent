@@ -1,5 +1,7 @@
 import type { HtmlQuery } from "../shared/dom.js";
-import { jsonText, parseHTML } from "../shared/html-parser.js";
+import { jsonText } from "../shared/html-parser.js";
+import { keptFact } from "../shared/page-facts.js";
+import { fieldText, fieldUrl } from "./field-text.js";
 import { mdCell } from "./markdown-text.js";
 import type { GenerateContext } from "./types.js";
 
@@ -336,22 +338,57 @@ function mergeLocalBusiness(
   };
 }
 
+/** Far above a week with split shifts and a list of holidays. */
+const MAX_OPENING_HOURS = 200;
+const MAX_DAYS = 20;
+const MAX_HOURS_TEXT = 100;
+
+/** A business whose size does not depend on the page: one is kept for each of up to 100 pages. */
+function limitBusiness(
+  business: Partial<ExtractedLocalBusiness>,
+  pageUrl: string,
+): Partial<ExtractedLocalBusiness> {
+  const { address } = business;
+  const hoursText = (value: string) => value.slice(0, MAX_HOURS_TEXT);
+  return {
+    ...business,
+    name: fieldText(business.name),
+    address: address && {
+      street: fieldText(address.street),
+      city: fieldText(address.city),
+      state: fieldText(address.state),
+      zip: fieldText(address.zip),
+      country: fieldText(address.country),
+    },
+    phone: fieldText(business.phone),
+    email: fieldText(business.email),
+    url: fieldUrl(business.url) ?? pageUrl,
+    hours: business.hours?.slice(0, MAX_OPENING_HOURS).map(({ days, opens, closes }) => ({
+      days: days.slice(0, MAX_DAYS).map(hoursText),
+      opens: hoursText(opens),
+      closes: hoursText(closes),
+    })),
+    menu: fieldUrl(business.menu),
+    services: fieldUrl(business.services),
+    bookingUrl: fieldUrl(business.bookingUrl),
+    priceRange: fieldText(business.priceRange),
+    image: fieldUrl(business.image),
+  };
+}
+
+/** What a page says about the business, read with its other facts (see `readProduct`). */
+export const readBusiness = keptFact((page, parsed) =>
+  [
+    extractLocalBusinessFromJsonLd(parsed.jsonLd, page.url, parsed.canonical),
+    extractLocalBusinessFromMicrodata(parsed.$, page.url, parsed.canonical),
+    extractLocalBusinessFromHtml(parsed.$, page.url, page.html),
+  ].flatMap((part) => (part ? [limitBusiness(part, page.url)] : [])),
+);
+
 export function extractLocalBusiness(ctx: GenerateContext): ExtractedLocalBusiness | null {
-  const parts: Partial<ExtractedLocalBusiness>[] = [];
-
-  for (const page of ctx.rawPages) {
-    if (page.status !== 200 || !page.html) continue;
-    const parsed = parseHTML(page.html);
-
-    const fromJsonLd = extractLocalBusinessFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
-    if (fromJsonLd) parts.push(fromJsonLd);
-
-    const fromMicrodata = extractLocalBusinessFromMicrodata(parsed.$, page.url, parsed.canonical);
-    if (fromMicrodata) parts.push(fromMicrodata);
-
-    const fromHtml = extractLocalBusinessFromHtml(parsed.$, page.url, page.html);
-    if (fromHtml) parts.push(fromHtml);
-  }
+  const parts = ctx.rawPages.flatMap((page) =>
+    page.status === 200 && page.html ? readBusiness(page) : [],
+  );
 
   if (parts.length === 0) return null;
   return mergeLocalBusiness(parts, ctx.baseUrl);

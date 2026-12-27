@@ -18,6 +18,7 @@ import type {
   MultiUaResponse,
   SiteMetadata,
 } from "./types.js";
+import { AUDIT_CRAWL_PROFILE } from "./types.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -580,24 +581,27 @@ export async function crawlPages(
     // while still allowing concurrency fetches to run in parallel.
     let gate = Promise.resolve();
     const slow = slowPageBudget(options.timeout ?? 5000);
+    // An audit asks for this many pages: a page less changes the score.
+    const alwaysRead = AUDIT_CRAWL_PROFILE.maxPages - 1;
 
     await Promise.all(
       Array.from({ length: concurrency }, async () => {
         while (true) {
           if (completed >= urlsToFetch.length) break;
-          const u = urlsToFetch[completed];
+          const index = completed;
+          const u = urlsToFetch[index];
           completed++;
 
           let page = cached?.(u);
           if (!page) {
-            if (slow.spent) continue;
+            if (slow.spent && index >= alwaysRead) continue;
             // Acquire rate limit slot
             const mySlot = gate.then(() => sleep(effectiveDelay));
             gate = mySlot;
 
             await mySlot;
             // Other pages can use up the budget while this one waits for its turn.
-            if (slow.spent) continue;
+            if (slow.spent && index >= alwaysRead) continue;
             const start = Date.now();
             page = await fetchPage(u, options);
             slow.add(Date.now() - start);

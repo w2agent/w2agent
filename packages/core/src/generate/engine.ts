@@ -1,6 +1,7 @@
 import { createHash } from "node:crypto";
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { crawlSite, slowPageBudget } from "../audit/crawler.js";
+import { classifyHomepage } from "../audit/errors.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
 import { fetchPage } from "../shared/fetcher.js";
 import { parseHTML } from "../shared/html-parser.js";
@@ -9,12 +10,16 @@ import { sortUrlsByScore } from "../shared/page-scoring.js";
 import { detectSiteType } from "../site-types/index.js";
 import { generateAgentCard } from "./agent-card.js";
 import { generateAgentsMd } from "./agents-md.js";
-import { buildEcommerceArtifacts, generateProductCatalog } from "./ecommerce.js";
-import { generateFaq } from "./faq.js";
+import { buildEcommerceArtifacts, generateProductCatalog, readProduct } from "./ecommerce.js";
+import { faqReader, generateFaq } from "./faq.js";
 import { htmlToMarkdown, siteBudget } from "./html-to-markdown.js";
 import { generateLlmsFullTxt } from "./llms-full-txt.js";
 import { extractSiteInfo, generateLlmsTxt } from "./llms-txt.js";
-import { buildLocalBusinessArtifacts, generateBusinessInfoTable } from "./local-business.js";
+import {
+  buildLocalBusinessArtifacts,
+  generateBusinessInfoTable,
+  readBusiness,
+} from "./local-business.js";
 import { matchesSections, yamlFrontmatter } from "./markdown-text.js";
 import { generateMcpServer } from "./mcp-server.js";
 import { generateRobotsTxt } from "./robots-txt.js";
@@ -72,6 +77,12 @@ export async function runGenerate(
   const { pages, metadata, totalUrlsFound } = await crawlSite(url, crawlOptions, onProgress);
   let totalPagesFound = totalUrlsFound;
 
+  // Without any page the files would be empty templates. Only a chosen platform has files of its own.
+  if (!options.platform && !pages.some((page) => page.status === 200 && page.html.trim())) {
+    const error = classifyHomepage(pages[0], url);
+    if (error?.kind === "timeout" || error?.kind === "unreachable") throw error;
+  }
+
   // Fallback: if sitemap yielded no extra pages, discover via internal links
   if (pages.length <= 1 && options.maxPages > 1) {
     const baseUrl = new URL(url).origin;
@@ -122,10 +133,22 @@ export async function runGenerate(
   const isWanted = (page: { url: string }) => matchesSections(page.url, options.sections);
   const budget = siteBudget();
   const converted = new Map<FetchedPage, PageMarkdown>();
+  const unique = new Set(uniquePages);
+  const faq = faqReader();
   for (const wanted of [true, false]) {
-    for (const page of uniquePages) {
+    for (const page of pages) {
       if (isWanted(page) !== wanted) continue;
-      converted.set(page, htmlToMarkdown(page.html, page.url, page, budget));
+      if (unique.has(page)) {
+        converted.set(page, htmlToMarkdown(page.html, page.url, page, budget));
+      }
+      // Everything else that a file needs from the page, so that no generator parses it again.
+      readPageFacts([page], () => {
+        const parsed = parseHTML(page.html ?? "");
+        faq.add(page, parsed);
+        readProduct(page, parsed);
+        readBusiness(page, parsed);
+        return parsed;
+      });
     }
   }
   const markdownPages = uniquePages.flatMap((page) => {
@@ -176,7 +199,6 @@ export async function runGenerate(
   }
 
   // Detect site type
-  readPageFacts(pages);
   const detectedSiteType = detectSiteType(pages, metadata);
   if (detectedSiteType) {
     onProgress?.(
@@ -191,6 +213,7 @@ export async function runGenerate(
     metadata,
     baseUrl,
     startUrl: url,
+    faqEntries: faq.entries,
     ...(detectedSiteType && { siteType: detectedSiteType }),
     ...(options.allowedOffOriginHosts
       ? { allowedOffOriginHosts: options.allowedOffOriginHosts }

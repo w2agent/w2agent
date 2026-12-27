@@ -14,7 +14,7 @@ import {
 import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
-import { currentArgv, failWith, npxCommand } from "../agent/output.js";
+import { crawlFailure, currentArgv, failWith, npxCommand } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { plainText } from "../output/terminal.js";
 import { publicSiteGuard } from "../target-guard.js";
@@ -309,7 +309,7 @@ export function registerGenerateCommand(program: Command): void {
           console.log("");
         }
       } catch (err) {
-        spinner.fail(`Generation failed: ${(err as Error).message}`);
+        spinner.fail(crawlFailure(err, url, "Generation failed"));
         process.exit(1);
       }
     });

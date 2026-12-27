@@ -64,6 +64,14 @@ export function reasonOfError(err: unknown): Reason {
     : "unknown_failure";
 }
 
+/** Message for a command that crawls a site and then writes files. */
+export function crawlFailure(err: unknown, url: string, prefix: string): string {
+  const { message } = err as Error;
+  return (err as Error).name === "AuditError"
+    ? `No pages could be crawled from ${url} (nothing written). ${message}`
+    : `${prefix}: ${message}`;
+}
+
 export function currentArgv(): string[] {
   return ["w2agent", ...process.argv.slice(2)];
 }

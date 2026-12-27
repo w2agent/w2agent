@@ -8,7 +8,7 @@ import { generateFaq } from "../src/generate/faq.js";
 import { htmlToMarkdown } from "../src/generate/html-to-markdown.js";
 import { detectTools, generateMcpServer } from "../src/generate/mcp-server.js";
 import { generateRobotsTxt } from "../src/generate/robots-txt.js";
-import type { GenerateContext } from "../src/generate/types.js";
+import type { GenerateContext, GenerateFormat } from "../src/generate/types.js";
 import { generateWebMcp } from "../src/generate/webmcp.js";
 import { allAdapters, detectPlatform, runGenerate } from "../src/index.js";
 import { limitKeptDoms, MAX_KEPT_DOM_HTML, parsePage } from "../src/shared/html-parser.js";
@@ -304,7 +304,10 @@ describe("lists longer than a call can have arguments", () => {
 describe("generate and the parsed pages of a large site", () => {
   const PAGES = 100;
 
-  async function generate(): Promise<{ parses: number; kept: number; platform?: string }> {
+  async function generate(
+    formats: GenerateFormat[] = ["llms-txt"],
+    head = "",
+  ): Promise<{ parses: number; kept: number; platform?: string }> {
     const links = Array.from({ length: PAGES - 1 }, (_, i) => `/s${i}/page`);
     const sitemap = `<urlset>${links.map((l) => `<url><loc>https://a.test${l}</loc></url>`).join("")}</urlset>`;
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
@@ -313,9 +316,12 @@ describe("generate and the parsed pages of a large site", () => {
       if (pathname !== "/" && !links.includes(pathname)) return new Response("", { status: 404 });
       // The marker is on the last page only, so detection reads every page.
       const marker = pathname === links.at(-1) ? "<astro-island></astro-island>" : "";
-      return new Response(`<title>${pathname}</title><p>Words on ${pathname}.</p>${marker}`, {
-        headers: { "content-type": "text/html" },
-      });
+      return new Response(
+        `<title>${pathname}</title>${head}<p>Words on ${pathname}.</p>${marker}`,
+        {
+          headers: { "content-type": "text/html" },
+        },
+      );
     });
     // A page cache that holds a DOM puts `$`, or the whole parsed page, into a WeakMap.
     // Not vi.spyOn: a spy records its calls and uses WeakMap itself.
@@ -330,7 +336,7 @@ describe("generate and the parsed pages of a large site", () => {
     vi.useFakeTimers();
     let result: Awaited<ReturnType<typeof runGenerate>>;
     try {
-      const run = runGenerate("https://a.test", { maxPages: PAGES, formats: ["llms-txt"] });
+      const run = runGenerate("https://a.test", { maxPages: PAGES, formats });
       await vi.runAllTimersAsync();
       result = await run;
     } finally {
@@ -346,6 +352,25 @@ describe("generate and the parsed pages of a large site", () => {
     expect(platform).toBe("astro");
     expect(kept).toBe(0);
     // One parse for the text, one for detection, and the two the start page always had.
+    expect(parses).toBeLessThanOrEqual(2 * PAGES + 2);
+  });
+
+  it.each([
+    ["shop", '<meta property="og:type" content="product"><a href="/cart">x</a>'],
+    ["local business", '<a href="tel:1">x</a><a href="/menu">x</a><i itemprop="telephone">1</i>'],
+  ])("does not parse the pages of a %s again for each file", async (_name, head) => {
+    const formats: GenerateFormat[] = [
+      "llms-txt",
+      "schema-org",
+      "agent-card",
+      "agents-md",
+      "faq",
+      "mcp-server",
+      "skill-md",
+      "webmcp",
+    ];
+    const { parses, kept } = await generate(formats, head);
+    expect(kept).toBe(0);
     expect(parses).toBeLessThanOrEqual(2 * PAGES + 2);
   });
 });
@@ -369,7 +394,11 @@ describe("pages that never finish", () => {
 
   async function crawl(
     answer: (signal: AbortSignal, path: string) => Response | Promise<Response>,
-    opts: { robotsTxt?: string; cached?: (url: string) => FetchedPage | undefined } = {},
+    opts: {
+      robotsTxt?: string;
+      maxPages?: number;
+      cached?: (url: string) => FetchedPage | undefined;
+    } = {},
   ) {
     const requested: string[] = [];
     vi.spyOn(globalThis, "fetch").mockImplementation(async (input, init) => {
@@ -383,7 +412,7 @@ describe("pages that never finish", () => {
       URL,
       home,
       { baseUrl: "https://a.test", wellKnown: {}, sitemapXml, robotsTxt: opts.robotsTxt },
-      { ...DEFAULT_OPTIONS, maxPages: 100 },
+      { ...DEFAULT_OPTIONS, maxPages: opts.maxPages ?? 100 },
       { cached: opts.cached },
     );
     await vi.runAllTimersAsync();
@@ -437,15 +466,28 @@ describe("pages that never finish", () => {
   });
 
   it("start nothing more once a page has waited its turn", async () => {
-    // Three workers. The pages start 10 s apart and the third one to end spends the budget at
-    // 72 s, while the fifth waits for its turn at 75 s.
+    // Three workers, and nine pages that are always read. The next pages start 10 s apart and the
+    // third of them to end spends the budget after 62 s, while the fifth waits for its turn at 65 s.
     let started = 0;
-    const { requested, ms } = await crawl(() => answerAfter(++started === 3 ? 42_000 : 45_000), {
+    const answer = () => {
+      started++;
+      if (started <= 9) return ok();
+      return answerAfter(started === 12 ? 42_000 : 45_000);
+    };
+    const { requested, ms } = await crawl(answer, {
       robotsTxt: "User-agent: *\nCrawl-delay: 10",
     });
-    expect(requested).toBe(4);
-    // The other 90 URLs are dropped without waiting 10 s for each.
-    expect(ms).toBeLessThan(150_000);
+    expect(requested).toBe(13);
+    // The other 80 URLs are dropped without waiting 10 s for each.
+    expect(ms).toBeLessThan(250_000);
+  });
+
+  it("are all read by an audit, which asks for ten pages", async () => {
+    const waits = () => answerAfter(45_000);
+    expect((await crawl(waits, { maxPages: 10 })).pages).toHaveLength(10);
+    const { pages } = await crawl(waits);
+    expect(pages.length).toBeGreaterThanOrEqual(10);
+    expect(pages.length).toBeLessThan(15);
   });
 
   it("stop the link crawl of generate", async () => {

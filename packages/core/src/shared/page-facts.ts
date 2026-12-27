@@ -5,22 +5,31 @@ const readers: ((page: FetchedPage, parsed: ParsedPage) => unknown)[] = [];
 
 /**
  * A small value read from a page's DOM and kept in place of the DOM. `extract` must not return
- * nodes or selections.
+ * nodes or selections. Pass `parsed` to read it while the DOM is there.
  */
-export function pageFact<T>(
+export function keptFact<T>(
   extract: (page: FetchedPage, parsed: ParsedPage) => T,
-): (page: FetchedPage) => T {
+): (page: FetchedPage, parsed?: ParsedPage) => T {
   const known = new WeakMap<FetchedPage, { html: string; value: T }>();
   const read = (page: FetchedPage, parsed: ParsedPage): T => {
     const value = extract(page, parsed);
     known.set(page, { html: page.html, value });
     return value;
   };
-  readers.push(read);
-  return (page) => {
+  return (page, parsed) => {
+    if (parsed) return read(page, parsed);
     const hit = known.get(page);
     return hit && hit.html === page.html ? hit.value : read(page, parsePage(page));
   };
+}
+
+/** A kept value that `readPageFacts` reads from every page. */
+export function pageFact<T>(
+  extract: (page: FetchedPage, parsed: ParsedPage) => T,
+): (page: FetchedPage) => T {
+  const fact = keptFact(extract);
+  readers.push(fact);
+  return fact;
 }
 
 /**

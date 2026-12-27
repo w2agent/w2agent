@@ -1,5 +1,6 @@
 import type { FetchedPage } from "../audit/types.js";
 import { parseHTML } from "../shared/html-parser.js";
+import { pageFact } from "../shared/page-facts.js";
 import { isOriginAllowed } from "../shared/url-policy.js";
 
 export interface SearchActionTemplate {
@@ -107,11 +108,11 @@ function acceptTemplate(
   return normalised;
 }
 
-export function findSearchAction(
+/** First result of `read` for the SearchAction nodes in the JSON-LD of a page. */
+function fromSearchActions<T>(
   jsonLd: unknown[],
-  baseOrigin: string,
-  allowedHosts: string[] | undefined,
-): SearchActionTemplate | null {
+  read: (node: Record<string, unknown>) => T | undefined,
+): T | undefined {
   const stack: Array<{ node: unknown; depth: number }> = [];
   for (let i = jsonLd.length - 1; i >= 0; i--) stack.push({ node: jsonLd[i], depth: 0 });
   let visited = 0;
@@ -126,11 +127,8 @@ export function findSearchAction(
     }
     if (!isRecord(node)) continue;
     if (hasType(node, "SearchAction")) {
-      const placeholder = placeholderName(node["query-input"]);
-      for (const raw of templatesOf(node.target)) {
-        const template = acceptTemplate(raw, placeholder, baseOrigin, allowedHosts);
-        if (template) return { template, placeholder };
-      }
+      const result = read(node);
+      if (result !== undefined) return result;
     }
     if (depth < MAX_DEPTH) {
       const children = Object.values(node);
@@ -139,8 +137,29 @@ export function findSearchAction(
       }
     }
   }
-  return null;
+  return undefined;
 }
+
+export function findSearchAction(
+  jsonLd: unknown[],
+  baseOrigin: string,
+  allowedHosts: string[] | undefined,
+): SearchActionTemplate | null {
+  const found = fromSearchActions(jsonLd, (node) => {
+    const placeholder = placeholderName(node["query-input"]);
+    for (const raw of templatesOf(node.target)) {
+      const template = acceptTemplate(raw, placeholder, baseOrigin, allowedHosts);
+      if (template) return { template, placeholder };
+    }
+    return undefined;
+  });
+  return found ?? null;
+}
+
+/** Few pages have a SearchAction, so the others are not parsed again to look for one. */
+const hasSearchAction = pageFact(
+  (_page, { jsonLd }) => fromSearchActions(jsonLd, () => true) === true,
+);
 
 /** First validated SearchAction in the JSON-LD of a status-200 crawled page. */
 export function findCrawledSearchAction(
@@ -149,7 +168,7 @@ export function findCrawledSearchAction(
   allowedHosts: string[] | undefined,
 ): SearchActionTemplate | null {
   for (const page of rawPages) {
-    if (page.status !== 200 || !page.html) continue;
+    if (page.status !== 200 || !page.html || !hasSearchAction(page)) continue;
     const found = findSearchAction(parseHTML(page.html).jsonLd, baseOrigin, allowedHosts);
     if (found) return found;
   }

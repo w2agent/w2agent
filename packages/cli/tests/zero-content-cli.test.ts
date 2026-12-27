@@ -197,6 +197,7 @@ describe("zero usable pages write nothing and exit 1 (DEP-3, carry-over)", () =>
     expect(code).toBe(1);
     expect(out).toContain("No pages could be crawled");
     expect(out).toContain("nothing written");
+    expect(out).toContain("Could not reach 127.0.0.1");
     expect(listFiles(join(cwd, "out"))).toEqual([]);
   });
 

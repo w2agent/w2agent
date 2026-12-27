@@ -207,6 +207,7 @@ describe("generate --format and --no-platform (NX-14, NX-5)", () => {
       expect(code).toBe(1);
       expect(out).toContain("No pages could be crawled");
       expect(out).toContain("nothing written");
+      expect(out).toContain("Could not reach 127.0.0.1");
       expect(existsSync(join(cwd, "out"))).toBe(false);
     },
     90000,
