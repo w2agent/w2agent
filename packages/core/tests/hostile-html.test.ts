@@ -10,6 +10,10 @@ import "../src/adapters/index.js";
 import "../src/site-types/index.js";
 import { expectLinearCost } from "./helpers/linear-cost.js";
 
+// Vitest wraps every imported function, which makes a walk over many nodes slow on a busy CI
+// runner. These tests compare growth, not seconds.
+vi.setConfig({ testTimeout: 240_000 });
+
 const URL = "https://example.com/";
 const METADATA: SiteMetadata = {
   baseUrl: "https://example.com",

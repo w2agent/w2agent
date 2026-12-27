@@ -4,22 +4,25 @@ import { expect } from "vitest";
 // longer and quadratic code about GROWTH squared, so MAX_RATIO sits between the two.
 const GROWTH = 8;
 const MAX_RATIO = 24;
-const ROUNDS = 3;
+const MIN_ROUNDS = 3;
+// Other load on the machine only adds time, so more rounds clear up noise but not real growth.
+const MAX_ROUNDS = 10;
 const MIN_SAMPLE_MS = 20;
 
-/** Best mean milliseconds per run. */
-async function best(run: () => unknown): Promise<number> {
-  let result = Number.POSITIVE_INFINITY;
-  for (let round = 0; round < ROUNDS; round++) {
-    const start = performance.now();
-    let runs = 0;
-    do {
-      await run();
-      runs++;
-    } while (performance.now() - start < MIN_SAMPLE_MS);
-    result = Math.min(result, (performance.now() - start) / runs);
-  }
-  return result;
+/** Mean CPU milliseconds per run. CPU time leaves out the time that other processes take. */
+async function sample(run: () => unknown): Promise<number> {
+  // Lets the worker answer Vitest, which gives up on a worker that is silent for 60 s.
+  await new Promise((resolve) => setImmediate(resolve));
+  const start = process.cpuUsage();
+  let runs = 0;
+  let elapsed = 0;
+  do {
+    await run();
+    runs++;
+    const { user, system } = process.cpuUsage(start);
+    elapsed = (user + system) / 1000;
+  } while (elapsed < MIN_SAMPLE_MS);
+  return elapsed / runs;
 }
 
 /**
@@ -34,6 +37,12 @@ export async function expectLinearCost(
   const small = input(smallSize);
   const large = input(smallSize * GROWTH);
   await run(small);
-  const ratio = (await best(() => run(large))) / (await best(() => run(small)));
-  expect(ratio, "time grows faster than the input").toBeLessThan(MAX_RATIO);
+  let bestSmall = Number.POSITIVE_INFINITY;
+  let bestLarge = Number.POSITIVE_INFINITY;
+  for (let round = 1; round <= MAX_ROUNDS; round++) {
+    bestLarge = Math.min(bestLarge, await sample(() => run(large)));
+    bestSmall = Math.min(bestSmall, await sample(() => run(small)));
+    if (round >= MIN_ROUNDS && bestLarge / bestSmall < MAX_RATIO) return;
+  }
+  expect(bestLarge / bestSmall, "time grows faster than the input").toBeLessThan(MAX_RATIO);
 }
