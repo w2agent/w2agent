@@ -29,13 +29,15 @@ class MarkdownLines {
 const MIN_MARKDOWN_LIMIT = 4_000_000;
 
 export function htmlToMarkdown(html: string, url: string): PageMarkdown {
-  const { $ } = loadHtml(html);
+  const { $, truncated } = loadHtml(html);
 
   const title = oneLine($("title").first().text()) || oneLine($("h1").first().text());
 
   const description = oneLine($('meta[name="description"]').attr("content") ?? "");
 
-  const forms = extractForms($);
+  // A password or required file input decides that a form is not offered as a tool. In a page that
+  // was read in part, that input may be in the missing part.
+  const forms = truncated ? undefined : extractForms($);
 
   $("script, style, noscript, iframe, svg, template").remove();
 
@@ -65,6 +67,7 @@ function groupByAttribute(
 /**
  * What the forms of one page may add up to. Forms, controls and labels that share an id, and
  * nested forms, otherwise multiply: every field repeats the label, every form the controls.
+ * A page over the limit gets no forms, because a form that was not read to its end may be a login.
  */
 const MAX_FORM_DATA = 4_000_000;
 /** Reading a control costs something even when it adds no field. */
@@ -72,6 +75,9 @@ const CONTROL_COST = 20;
 
 function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
   let dataLeft = MAX_FORM_DATA;
+  const charge = (value: unknown) => {
+    dataLeft -= JSON.stringify(value).length;
+  };
   const forms: ExtractedForm[] = [];
   const controls = "input, select, textarea";
   const labelsById = groupByAttribute($, "label[for]", "for");
@@ -98,6 +104,12 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
     const fields: ExtractedFormField[] = [];
     const byName = new Map<string, ExtractedFormField>();
     const optionSets = new Map<ExtractedFormField, Set<string>>();
+    // Fields and options grow only through these two, so all of them count.
+    const addField = (field: ExtractedFormField) => {
+      charge(field);
+      byName.set(field.name, field);
+      fields.push(field);
+    };
     const addOption = (field: ExtractedFormField, value: string) => {
       field.options ??= [];
       let known = optionSets.get(field);
@@ -107,8 +119,8 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
       }
       if (known.has(value)) return;
       known.add(value);
+      charge(value);
       field.options.push(value);
-      dataLeft -= value.length;
     };
     let hasPassword = false;
     let hasRequiredFile = false;
@@ -152,8 +164,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
 
         if (type === "radio") {
           field.options = [$input.attr("value") ?? "on"];
-          byName.set(name, field);
-          fields.push(field);
+          addField(field);
           return;
         }
         if (type === "checkbox") field.value = $input.attr("value") ?? "on";
@@ -186,9 +197,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
         const maxlength = $input.attr("maxlength");
         if (maxlength) field.maxlength = parseInt(maxlength, 10);
 
-        dataLeft -= JSON.stringify(field).length;
-        byName.set(name, field);
-        fields.push(field);
+        addField(field);
       });
 
     // A required file control disqualifies the form even when its name repeats or is missing.
@@ -198,6 +207,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
 
     if (fields.length > 0 && !hasPassword) {
       const formName = $form.attr("name");
+      charge([action, formId, formName]);
       forms.push({
         action,
         method,
@@ -208,7 +218,7 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
     }
   });
 
-  return forms.length > 0 ? forms : undefined;
+  return forms.length > 0 && dataLeft >= 0 ? forms : undefined;
 }
 
 function extractMainContent($: HtmlQuery): HtmlSelection {

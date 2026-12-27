@@ -54,6 +54,11 @@ const SHAPES: [string, (size: number) => string][] = [
   ["nested templates", fill("<template>")],
   ["nested SVG", (n) => `<svg>${fill("<g>")(n)}`],
   ["nested forms", fill("<form action=/a><div><input name=a><template>")],
+  [
+    "nested forms around many inputs",
+    (n) =>
+      `${"<form action=/a><div></form>".repeat(200)}${numbered((i) => `<input name=n${i}>`)(n)}`,
+  ],
   ["nested noscript content", (n) => `<body><noscript>${fill("<div>")(n)}</noscript>`],
   ["end tags that match nothing", (n) => fill("<div>")(n / 2) + fill("</p>")(n / 2)],
   [
@@ -114,6 +119,8 @@ describe("markdown cost of a hostile page", () => {
 
 describe("forms that multiply their fields", () => {
   const inputs = numbered((i) => `<input name=n${i} id=x>`);
+  // The parser ignores a <form> in an open form. This end tag closes the form but not the <div>.
+  const nestedForms = "<form action=/a><div></form>".repeat(200);
   const outside = numbered((i) => `<input name=n${i} form=f>`);
 
   it.each([
@@ -138,12 +145,43 @@ describe("forms that multiply their fields", () => {
     ],
     [
       "nested forms",
-      `${"<table><tr><td><form action=/a>".repeat(100)}<select name=s>${numbered((i) => `<option value=v${i}>`)(500_000)}`,
+      `${nestedForms}<select name=s>${numbered((i) => `<option value=v${i}>`)(500_000)}`,
     ],
-  ])("%s: the extracted data stays within its limit", (_name, html) => {
-    const { forms } = htmlToMarkdown(html, URL);
-    expect(forms?.[0].fields.length).toBeGreaterThan(0);
-    expect(JSON.stringify(forms).length).toBeLessThan(6_000_000);
+    [
+      "one long radio value in nested forms",
+      `${nestedForms}<input type=radio name=a value="${"x".repeat(100_000)}">`,
+    ],
+    [
+      "long values that join a radio group in nested forms",
+      `${nestedForms}<input type=radio name=a value=1><input type=radio name=a value="${"x".repeat(100_000)}">`,
+    ],
+    [
+      "a long select option in nested forms",
+      `${nestedForms}<select name=a><option value="${"x".repeat(100_000)}">`,
+    ],
+  ])("%s: a page over the limit gets no forms", (_name, html) => {
+    expect(htmlToMarkdown(html, URL).forms).toBeUndefined();
+  });
+
+  describe.each([
+    ["password input", "<input type=password name=p>"],
+    ["required file input", "<input type=file name=f required>"],
+  ])("a form with a %s past a limit is not offered", (_name, secret) => {
+    const form = (filler: string) => `<form action=/login><input name=user id=x>${filler}`;
+
+    it.each([
+      ["form data", form(`${inputs(3_000)}${secret}</form><label for=x>${"w ".repeat(100_000)}`)],
+      ["elements", form("<i></i>".repeat(100_000) + secret)],
+      ["depth", form("<div>".repeat(600) + secret)],
+      ["attributes", form("<i a b c d e f g h i j></i>".repeat(30_000) + secret)],
+    ])("%s", (_limit, html) => {
+      expect(htmlToMarkdown(html, URL).forms).toBeUndefined();
+    });
+
+    it("no limit: the same form is refused for that input alone", () => {
+      const { forms } = htmlToMarkdown(form(secret), URL);
+      expect(forms?.some((f) => !f.fields.some((field) => field.type === "file"))).not.toBe(true);
+    });
   });
 
   it("keeps every label of a shared id and every radio value once", () => {
