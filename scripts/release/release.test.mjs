@@ -110,6 +110,15 @@ test("the hostile test fails a broken limit, a crash and a clearly worse result"
   assert.equal(judge({ outcome: "out of memory" }, { ...good, outcome: "CPU limit" }).length, 1);
   assert.deepEqual(judge({ cpu: 19 }, { ...good, outcome: "CPU limit" }), []);
 
+  const large = { ...job, minPages: 100 };
+  const crawled = { ...good, result: { score: 50, pages: 100 } };
+  assert.deepEqual(compareRuns(large, { old: crawled, new: crawled }), []);
+  // Also when the old version gives nothing to compare with.
+  const failed = { ...good, outcome: "out of memory", result: undefined };
+  assert.equal(compareRuns(large, { old: failed, new: good }).length, 1);
+  const one = { ...good, result: { files: 1, kilobytes: 1 } };
+  assert.equal(compareRuns(large, { old: failed, new: one }).length, 1);
+
   const refusal = { expect: "error", message: /did not respond/ };
   const text = "a.test did not respond in time.";
   const refused = { ...good, outcome: "exit 1", result: undefined, stderr: text };
@@ -124,6 +133,8 @@ test("the hostile test fails a broken limit, a crash and a clearly worse result"
     const unclear = { ...refused, stderr };
     assert.equal(compareRuns(refusal, { old: refused, new: unclear }).length, 1, stderr);
   }
+  const killed = { ...refused, outcome: "exit 137" };
+  assert.equal(compareRuns(refusal, { old: refused, new: killed }).length, 1);
   for (const { name, expect, message } of CASES) {
     if (expect === "error") assert.ok(message instanceof RegExp, name);
   }

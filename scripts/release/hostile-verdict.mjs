@@ -5,9 +5,12 @@ const CRASH = /^\s+at \S|\b(Type|Range|Reference|Syntax)Error\b/m;
 export function isBad(job, run) {
   if (job.expect === "error") {
     const output = `${run.stderr ?? ""}\n${run.stdout ?? ""}`;
-    return !/^exit [1-9]/.test(run.outcome) || CRASH.test(output) || !job.message.test(output);
+    return run.outcome !== "exit 1" || CRASH.test(output) || !job.message.test(output);
   }
-  return run.outcome !== "exit 0" || !run.result;
+  if (run.outcome !== "exit 0" || !run.result) return true;
+  const { pages, files } = run.result;
+  // `generate` writes a file for each page.
+  return (pages ?? files) < (job.minPages ?? 0);
 }
 
 /**

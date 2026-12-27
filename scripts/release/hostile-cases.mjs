@@ -54,8 +54,8 @@ const eachPage = (head) => {
   return { "/": page, "/sitemap.xml": sitemap(99), "/docs/*": page };
 };
 const LONG = "long text ".repeat(PAGE_BYTES / 10);
-/** JSON writes each of the control characters as six. */
-const LONG_ESCAPED = repeat("a\u0001", PAGE_BYTES);
+/** JSON writes each of the control characters as six. The euro sign makes each character two bytes. */
+const LONG_ESCAPED = `€${repeat("a\u0001", PAGE_BYTES)}`;
 const jsonLd = (value) =>
   `<title>Page</title><script type="application/ld+json">${JSON.stringify(value)}</script>`;
 const product = (i, extra) =>
@@ -270,19 +270,27 @@ export const CASES = [
   },
 
   // Large sites.
-  { name: "100 ordinary pages", site: hundred(repeat(TEXT, 20_000)), limits: { rss: 700 } },
+  {
+    name: "100 ordinary pages",
+    minPages: 100,
+    site: hundred(repeat(TEXT, 20_000)),
+    limits: { rss: 700 },
+  },
   {
     name: "100 pages, nested questions",
+    minPages: 100,
     site: hundred(`${TEXT}${"<dl><dt>Is it so?</dt><dd>".repeat(240)}${repeat("word ", 100_000)}`),
     limits: { cpu: 60, wall: 180 },
   },
   {
     name: "100 pages, nested lists",
+    minPages: 100,
     site: hundred(`${TEXT}${"<ul><li>".repeat(240)}${repeat("<i></i>word ", 200_000)}`),
     limits: { cpu: 90, wall: 180, rss: 2500 },
   },
   {
     name: "100 pages, large JSON-LD",
+    minPages: 100,
     site: hundred(
       `${TEXT}<script type="application/ld+json">[${repeat("{},", PAGE_BYTES)}{}]</script>`,
     ),
@@ -290,16 +298,19 @@ export const CASES = [
   },
   {
     name: "100 large pages",
+    minPages: 100,
     site: hundred(repeat(TEXT, 500_000)),
     limits: { cpu: 90, wall: 180, rss: 2500, heap: 1024 },
   },
   {
     name: "100 pages, only links",
+    minPages: 100,
     site: hundred(`${TEXT}${repeat("<a href=/cart>b</a>", PAGE_BYTES)}`),
     limits: { cpu: 90, wall: 180, rss: 2000 },
   },
   {
     name: "100 pages, many image addresses",
+    minPages: 100,
     site: hundred(`${TEXT}<img srcset="${sequence((i) => `/i${i},`, PAGE_BYTES)}">`),
     limits: { cpu: 60, wall: 180 },
   },
@@ -307,11 +318,13 @@ export const CASES = [
   // One value of each page is as long as the page. Several files repeat it for every page.
   {
     name: "100 pages, long title",
+    minPages: 100,
     site: eachPage((i) => `<title>${i} ${LONG_ESCAPED}</title>`),
     limits: { wall: 180 },
   },
   {
     name: "100 pages, long description",
+    minPages: 100,
     site: eachPage(
       (i) => `<title>Page ${i}</title><meta name="description" content="${i} ${LONG_ESCAPED}">`,
     ),
@@ -319,6 +332,7 @@ export const CASES = [
   },
   {
     name: "100 pages, long share image",
+    minPages: 100,
     site: eachPage(
       (i) => `<title>Page ${i}</title><meta property="og:image" content="/${i}${LONG_ESCAPED}">`,
     ),
@@ -326,6 +340,7 @@ export const CASES = [
   },
   {
     name: "100 pages, long product fields",
+    minPages: 100,
     site: eachPage((i) =>
       product(i, {
         name: `${i} ${LONG.slice(0, PAGE_BYTES / 4)}`,
@@ -339,6 +354,7 @@ export const CASES = [
   },
   {
     name: "100 pages, long business fields",
+    minPages: 100,
     site: eachPage((i) =>
       business({
         name: `${i} ${LONG.slice(0, PAGE_BYTES / 8)}`,
