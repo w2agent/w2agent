@@ -2,6 +2,7 @@ import { Buffer } from "node:buffer";
 import type { HtmlNode, HtmlQuery, HtmlSelection } from "../../shared/dom.js";
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
 import { isCodeScript, parsePage } from "../../shared/html-parser.js";
+import { pageFact } from "../../shared/page-facts.js";
 import { parseJsonObject } from "../shared/json.js";
 import type { Check } from "../types.js";
 
@@ -61,6 +62,8 @@ export const mcpDiscovery: Check = {
   },
 };
 
+const hasApiLink = pageFact((_page, { $ }) => $('link[rel="api"]').length > 0);
+
 export const apiEndpoints: Check = {
   id: "api-endpoints",
   name: "Discoverable API endpoints",
@@ -90,8 +93,7 @@ export const apiEndpoints: Check = {
 
     // Check for common API meta tags
     for (const page of pages) {
-      const parsed = parsePage(page);
-      if (parsed.$('link[rel="api"]').length > 0) {
+      if (hasApiLink(page)) {
         indicators.push("link[rel=api]");
       }
     }

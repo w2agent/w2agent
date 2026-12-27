@@ -1,3 +1,4 @@
+import { claimName } from "../shared/strings.js";
 import {
   type FormFieldSpec,
   type FormToolSpec,
@@ -29,16 +30,7 @@ function inferToolName(form: FormWithPage, index: number, usedNames: Set<string>
     // fall through to default
   }
 
-  // Dedup with numeric suffix
-  if (!usedNames.has(name)) {
-    usedNames.add(name);
-    return name;
-  }
-  let i = 2;
-  while (usedNames.has(`${name}-${i}`)) i++;
-  const deduped = `${name}-${i}`;
-  usedNames.add(deduped);
-  return deduped;
+  return claimName(name, usedNames);
 }
 
 // The crawled field a parameter came from: the first one that is not a non-parameter

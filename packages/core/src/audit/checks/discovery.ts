@@ -5,6 +5,7 @@ import {
   readBodyCapped,
 } from "../../shared/fetcher.js";
 import { parsePage } from "../../shared/html-parser.js";
+import { trimTrailingSlashes } from "../../shared/strings.js";
 import { validateAgentCard } from "../shared/agent-card.js";
 import { isJsonContentType, mediaTypeEssence, parseJsonObject } from "../shared/json.js";
 import type { Check, CheckResult, SiteMetadata } from "../types.js";
@@ -295,7 +296,7 @@ export async function findMcpServerCard(
   const trusted = (url: string) => metadata.catchAll !== true || new URL(url).origin !== siteOrigin;
   const candidates: Array<{ where: string; load: () => Promise<string | undefined> }> = [];
   if (metadata.mcpEndpoint !== undefined) {
-    const url = `${metadata.mcpEndpoint.replace(/\/+$/, "")}/server-card`;
+    const url = `${trimTrailingSlashes(metadata.mcpEndpoint)}/server-card`;
     if (trusted(url)) {
       candidates.push({
         where: `${url} (MCP endpoint)`,

@@ -1,4 +1,5 @@
 import { guardedFetch } from "../../shared/fetcher.js";
+import { trimTrailingSlashes } from "../../shared/strings.js";
 import type { AuditOptions, McpInitResult } from "../types.js";
 import { bearerResourceMetadata } from "./oauth-parser.js";
 
@@ -43,7 +44,7 @@ function isIpOrLocalhost(hostname: string): boolean {
 }
 
 function looksLikeMcpEndpoint(url: URL): boolean {
-  const path = url.pathname.replace(/\/+$/, "");
+  const path = trimTrailingSlashes(url.pathname);
   return path.endsWith("/mcp") || path.endsWith("/sse") || url.hostname.startsWith("mcp.");
 }
 
@@ -109,12 +110,25 @@ async function readCapped(
   const decoder = new TextDecoder();
   let text = "";
   let bytes = 0;
+  // Only a blank line completes an event, so `stopWhen` sees each completed event once. `pending`
+  // is the text after the last one. `text` is not searched: that copies all of it after each read.
+  let pending = "";
+  let tail = "";
   try {
-    while (bytes < cap && !stopWhen(text)) {
+    while (bytes < cap) {
       const { done, value } = await reader.read();
       if (done || !value) break;
       bytes += value.length;
-      text += decoder.decode(value, { stream: true });
+      const piece = decoder.decode(value, { stream: true });
+      text += piece;
+      pending += piece;
+      const seam = tail + piece;
+      tail = seam.slice(-2);
+      const blankLine = [...seam.matchAll(/\n\r?\n/g)].at(-1);
+      if (!blankLine) continue;
+      const end = pending.length - (seam.length - blankLine.index - blankLine[0].length);
+      if (stopWhen(pending.slice(0, end))) break;
+      pending = pending.slice(end);
     }
   } finally {
     await reader.cancel().catch(() => {});

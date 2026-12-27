@@ -1,5 +1,6 @@
 import type { OpenAPIEndpoint, OpenAPIParameter } from "../audit/types.js";
 import { resolveOpenapiServerUrl } from "../shared/openapi.js";
+import { claimName } from "../shared/strings.js";
 import { isOriginAllowed } from "../shared/url-policy.js";
 import type { EcommerceArtifacts } from "./ecommerce.js";
 import { generateCommerceToolHandlers } from "./ecommerce.js";
@@ -123,12 +124,8 @@ function isTakenName(name: string, usedNames: Set<string>): boolean {
   return usedNames.has(name) || name in Object.prototype;
 }
 
-function claimName(base: string, usedNames: Set<string>): string {
-  let name = base;
-  let counter = 2;
-  while (isTakenName(name, usedNames)) name = `${base}-${counter++}`;
-  usedNames.add(name);
-  return name;
+function claimToolName(base: string, usedNames: Set<string>): string {
+  return claimName(base, usedNames, (name) => isTakenName(name, usedNames));
 }
 
 function inferFormToolName(form: DetectedForm, index: number, usedNames: Set<string>): string {
@@ -156,14 +153,14 @@ function inferFormToolName(form: DetectedForm, index: number, usedNames: Set<str
     : "";
   const sanitized = slugged ? `submit-${slugged}` : `submit-form-${index}`;
 
-  return claimName(sanitized, usedNames);
+  return claimToolName(sanitized, usedNames);
 }
 
 function inferOpenapiToolName(ep: OpenAPIEndpoint, usedNames: Set<string>): string {
   const fromOperationId = ep.operationId
     ? ep.operationId
         .replace(/([a-z])([A-Z])/g, "$1-$2")
-        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+        .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "")
@@ -180,7 +177,7 @@ function inferOpenapiToolName(ep: OpenAPIEndpoint, usedNames: Set<string>): stri
         .replace(/^-|-$/g, "")
         .slice(0, 45) || "root"
     }`;
-  return claimName(base, usedNames);
+  return claimToolName(base, usedNames);
 }
 
 export function detectTools(
@@ -1120,13 +1117,12 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   if (detected.hasOpenapi && detected.openapiEndpoints.length > 0) {
     const apiBase = detected.openapiServerUrl || baseUrl;
     toolLines.push(`// OpenAPI endpoint tools`);
-    toolLines.push(
-      ...generateOpenapiToolHandlers(
-        detected.openapiEndpoints,
-        apiBase,
-        reservedToolNames(detected),
-      ),
+    const handlers = generateOpenapiToolHandlers(
+      detected.openapiEndpoints,
+      apiBase,
+      reservedToolNames(detected),
     );
+    for (const line of handlers) toolLines.push(line);
   }
 
   // Page resources
@@ -1141,7 +1137,7 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   toolLines.push(``);
 
   // HTTP server
-  lines.push(...toolLines);
+  for (const line of toolLines) lines.push(line);
   lines.push(`return server;`);
   lines.push(`}`);
   lines.push(``);

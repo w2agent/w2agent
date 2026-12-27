@@ -18,7 +18,8 @@ export function generateRobotsTxt(ctx: GenerateContext): string {
   const eol = existing.includes("\r\n") ? "\r\n" : "\n";
   const lines = existing.split(LINE_BREAK);
   while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
-  lines.push("", ...additions);
+  lines.push("");
+  for (const line of additions) lines.push(line);
   while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
   return `${lines.join(eol)}${eol}`;
 }
@@ -77,7 +78,8 @@ function planAdditions(ctx: GenerateContext): string[] {
   const additions: string[] = [];
 
   for (const group of robotsAllowGroups(existing, baseUrl)) {
-    additions.push(...group, "");
+    for (const line of group) additions.push(line);
+    additions.push("");
   }
   if (found && !content.includes("sitemap:")) additions.push(sitemapLine);
   if (!content.includes("llms.txt")) additions.push(llmsLine);

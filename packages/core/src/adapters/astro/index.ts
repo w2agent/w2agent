@@ -18,7 +18,6 @@ export const astroAdapter: PlatformAdapter = {
 
     for (const page of pages) {
       const markers = pageMarkers(page);
-      const { $ } = markers;
 
       const generator = generatorVersion(markers, /^Astro\s*v?([\d.]*)/i);
       if (generator) {
@@ -27,19 +26,12 @@ export const astroAdapter: PlatformAdapter = {
         details.signal = "generator meta tag";
       }
 
-      if ($("astro-island").length > 0) {
+      if (markers.astroIsland) {
         confidence = Math.max(confidence, 0.95);
         details.island = "astro-island custom element detected";
       }
 
-      const hasCid = $("*")
-        .toArray()
-        .some((el) =>
-          Object.keys((el as { attribs?: Record<string, string> }).attribs ?? {}).some((a) =>
-            a.startsWith("data-astro-cid-"),
-          ),
-        );
-      if (hasCid) {
+      if (markers.astroCid) {
         confidence = Math.max(confidence, 0.9);
         details.cid = "data-astro-cid attributes detected";
       }

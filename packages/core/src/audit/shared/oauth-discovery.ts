@@ -1,4 +1,5 @@
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
+import { trimTrailingSlashes } from "../../shared/strings.js";
 import { isJsonContentType } from "./json.js";
 import {
   bearerResourceMetadata,
@@ -46,7 +47,7 @@ export function sameIssuer(a: string, b: string): boolean {
 }
 
 function trimmedPath(url: URL): string {
-  return url.pathname.replace(/\/+$/, "");
+  return trimTrailingSlashes(url.pathname);
 }
 
 /** RFC 9728 §3.1 well-known URIs for a resource: path-inserted (when it has a path), then root. */

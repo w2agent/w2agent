@@ -201,6 +201,39 @@ describe("probeMcpEndpoint protocol handling", () => {
     expect(posts(ENDPOINT)).toHaveLength(1);
   });
 
+  const sseSite = (text: string, size: number) => {
+    const bytes = new TextEncoder().encode(text);
+    mockSite((url, call) => {
+      let next = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull(controller) {
+          if (next >= bytes.length) return new Promise(() => {});
+          controller.enqueue(bytes.subarray(next, next + size));
+          next += size;
+        },
+      });
+      return url.href === ENDPOINT && call.method === "POST"
+        ? new Response(stream, { headers: { "content-type": "text/event-stream" } })
+        : html("", 404);
+    });
+  };
+
+  it("reads an event stream that comes one byte at a time and stays open", async () => {
+    sseSite(
+      `: keepalive\r\n\r\nevent: message\r\ndata: ${JSON.stringify(DISCOVER_RESULT)}\r\n\r\n`,
+      1,
+    );
+    expect((await probeAndScore()).check).toMatchObject({ status: "pass", score: 100 });
+  });
+
+  it("parses each event of a stream a bounded number of times", async () => {
+    const events = 200;
+    sseSite(`${"data: {}\n\n".repeat(events)}data: ${JSON.stringify(DISCOVER_RESULT)}\n\n`, 3);
+    const parse = vi.spyOn(JSON, "parse");
+    expect((await probeAndScore()).check).toMatchObject({ status: "pass", score: 100 });
+    expect(parse.mock.calls.filter(([text]) => text === "{}").length).toBeLessThan(4 * events);
+  });
+
   it("modern server answering over a text/event-stream that stays open → pass 100 without waiting for the stream to end", async () => {
     mockSite((url, call) =>
       url.href === ENDPOINT && call.method === "POST"

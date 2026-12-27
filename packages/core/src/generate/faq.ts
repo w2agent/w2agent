@@ -26,7 +26,7 @@ export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
     if (page.status !== 200 || !page.html) continue;
 
     const parsed = parseHTML(page.html);
-    allEntries.push(...extractFaqEntries(parsed));
+    for (const entry of extractFaqEntries(parsed)) allEntries.push(entry);
   }
 
   const deduped = deduplicateByQuestion(filterLowQualityEntries(allEntries));

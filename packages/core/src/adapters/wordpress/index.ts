@@ -45,7 +45,7 @@ export const wordpressAdapter: PlatformAdapter = {
 
       const linkHeader = page.headers.link ?? "";
       if (
-        markers.$('link[rel~="https://api.w.org/"]').length > 0 ||
+        markers.wordpressApiLink ||
         linkHeader.includes('rel="https://api.w.org/"') ||
         linkHeader.includes("wp-json")
       ) {

@@ -1,8 +1,9 @@
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
-import { crawlSite } from "../audit/crawler.js";
+import { crawlSite, slowPageBudget } from "../audit/crawler.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
 import { fetchPage } from "../shared/fetcher.js";
 import { parseHTML } from "../shared/html-parser.js";
+import { readPageFacts } from "../shared/page-facts.js";
 import { sortUrlsByScore } from "../shared/page-scoring.js";
 import { detectSiteType } from "../site-types/index.js";
 import { generateAgentCard } from "./agent-card.js";
@@ -82,9 +83,17 @@ export async function runGenerate(
     if (toFetch.length > 0) {
       onProgress?.(`No sitemap found. Discovering ${toFetch.length} pages from links...`);
       const batchSize = 5;
-      for (let i = 0; i < toFetch.length; i += batchSize) {
+      const slow = slowPageBudget(options.timeout);
+      for (let i = 0; i < toFetch.length && !slow.spent; i += batchSize) {
         const batch = toFetch.slice(i, i + batchSize);
-        const results = await Promise.all(batch.map((u) => fetchPage(u, crawlOptions)));
+        const results = await Promise.all(
+          batch.map(async (u) => {
+            const start = Date.now();
+            const page = await fetchPage(u, crawlOptions);
+            slow.add(Date.now() - start);
+            return page;
+          }),
+        );
         for (const page of results) {
           if (page.status === 200 && page.html) {
             pages.push(page);
@@ -157,6 +166,7 @@ export async function runGenerate(
   }
 
   // Detect site type
+  readPageFacts(pages);
   const detectedSiteType = detectSiteType(pages, metadata);
   if (detectedSiteType) {
     onProgress?.(

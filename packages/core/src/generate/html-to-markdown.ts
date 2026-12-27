@@ -408,7 +408,7 @@ function processNode(
 
         if (rows.length > 0) {
           lines.push("");
-          const maxCols = Math.max(...rows.map((r) => r.length));
+          const maxCols = rows.reduce((max, r) => Math.max(max, r.length), 0);
           // One wide row pads all the others.
           const maxRows = Math.ceil(lines.left / (maxCols * 3));
           const normalized = rows.slice(0, Math.max(1, maxRows)).map((r) => {

@@ -500,6 +500,29 @@ function selectEdgePages(
   return selectPages(discovered, limit, visited).map((p) => p.url);
 }
 
+/** What the slow page fetches of one crawl may take together before no more pages are requested. */
+export const SLOW_PAGE_BUDGET_MS = 120_000;
+
+/**
+ * Counts only fetches that took longer than `timeout`, so a site that answers, or asks for a
+ * Crawl-delay, gives the same pages as without a budget. A page that never finishes can cost more
+ * than 40 s, and there can be 100 of them.
+ */
+export function slowPageBudget(timeout: number): {
+  add(ms: number): void;
+  readonly spent: boolean;
+} {
+  let total = 0;
+  return {
+    add(ms) {
+      if (ms > timeout) total += ms;
+    },
+    get spent() {
+      return total > SLOW_PAGE_BUDGET_MS;
+    },
+  };
+}
+
 export async function crawlPages(
   url: string,
   homepage: FetchedPage,
@@ -556,6 +579,7 @@ export async function crawlPages(
     // This ensures at most one new request starts per effectiveDelay window
     // while still allowing concurrency fetches to run in parallel.
     let gate = Promise.resolve();
+    const slow = slowPageBudget(options.timeout ?? 5000);
 
     await Promise.all(
       Array.from({ length: concurrency }, async () => {
@@ -566,12 +590,17 @@ export async function crawlPages(
 
           let page = cached?.(u);
           if (!page) {
+            if (slow.spent) continue;
             // Acquire rate limit slot
             const mySlot = gate.then(() => sleep(effectiveDelay));
             gate = mySlot;
 
             await mySlot;
+            // Other pages can use up the budget while this one waits for its turn.
+            if (slow.spent) continue;
+            const start = Date.now();
             page = await fetchPage(u, options);
+            slow.add(Date.now() - start);
           }
 
           if (page.status > 0) {

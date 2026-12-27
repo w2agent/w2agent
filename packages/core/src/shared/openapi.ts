@@ -6,6 +6,7 @@ import type {
   ParsedOpenAPISpec,
 } from "../audit/types.js";
 import { fetchText } from "./fetcher.js";
+import { trimTrailingSlashes } from "./strings.js";
 import { isOriginAllowed } from "./url-policy.js";
 
 export interface OpenAPIOriginPolicy {
@@ -171,7 +172,7 @@ export function resolveOpenapiServerUrl(
   resolved.password = "";
   resolved.search = "";
   resolved.hash = "";
-  return resolved.href.replace(/\/+$/, "");
+  return trimTrailingSlashes(resolved.href);
 }
 
 export function parseOpenAPISpec(

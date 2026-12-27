@@ -1,4 +1,5 @@
 import type { FetchedPage, SiteMetadata } from "../audit/types.js";
+import { trimTrailingSlashes } from "../shared/strings.js";
 import type { PlatformAdapter, PlatformDetectionResult, PlatformId } from "./types.js";
 
 const adapters = new Map<PlatformId, PlatformAdapter>();
@@ -25,7 +26,7 @@ function tieRank(id: string): number {
 function pageKey(url: string): string | null {
   try {
     const u = new URL(url);
-    return `${u.origin}${u.pathname.replace(/\/+$/, "")}/`;
+    return `${u.origin}${trimTrailingSlashes(u.pathname)}/`;
   } catch {
     return null;
   }

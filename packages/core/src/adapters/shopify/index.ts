@@ -46,10 +46,7 @@ export const shopifyAdapter: PlatformAdapter = {
         details.domain = "myshopify.com domain";
       }
 
-      if (
-        markers.codeScripts.some((c) => /\bShopify\.theme\s*=(?!=)/.test(c)) ||
-        markers.$("script#shopify-features").length > 0
-      ) {
+      if (markers.shopifyThemeScript || markers.shopifyFeatures) {
         confidence = Math.max(confidence, 0.9);
         details.theme = "Shopify theme JS detected";
       }

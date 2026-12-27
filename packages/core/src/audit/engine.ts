@@ -1,7 +1,8 @@
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
 import { fetchPage } from "../shared/fetcher.js";
-import { parsePage } from "../shared/html-parser.js";
+import { limitKeptDoms, parsePage } from "../shared/html-parser.js";
+import { readPageFacts } from "../shared/page-facts.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
 import { crawlPages, crawlSite } from "./crawler.js";
@@ -84,6 +85,9 @@ export async function runAudit(
 
     throwIfUnscorable(pages[0], url, crawled.metadata.edgeProbe);
   }
+
+  limitKeptDoms(pages);
+  readPageFacts(pages, parsePage);
 
   // Detect platform
   const detected = detectPlatform(pages, metadata);

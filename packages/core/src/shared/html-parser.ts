@@ -211,6 +211,23 @@ export function parseHTML(html: string): ParsedPage {
 }
 
 const parsedPages = new WeakMap<{ html: string }, { html: string; parsed: ParsedPage }>();
+const pagesWithoutDom = new WeakSet<{ html: string }>();
+let lastDom: { page: { html: string }; html: string; $: ParsedPage["$"] } | undefined;
+
+/** HTML of one audit whose DOM stays in memory. A DOM can be 25 times larger than its HTML. */
+export const MAX_KEPT_DOM_HTML = 20_000_000;
+
+/**
+ * Limits the memory of an audit. Pages after the first `MAX_KEPT_DOM_HTML` characters keep
+ * everything `parsePage` reads except `$`, which is parsed again when a check asks for it.
+ */
+export function limitKeptDoms(pages: { html: string }[]): void {
+  let total = 0;
+  for (const page of pages) {
+    total += (page.html ?? "").length;
+    if (total > MAX_KEPT_DOM_HTML) pagesWithoutDom.add(page);
+  }
+}
 
 /** `parseHTML` once per page object. The result is shared: callers must not change `$`. */
 export function parsePage(page: { html: string }): ParsedPage {
@@ -218,6 +235,19 @@ export function parsePage(page: { html: string }): ParsedPage {
   const cached = parsedPages.get(page);
   if (cached?.html === html) return cached.parsed;
   const parsed = parseHTML(html);
+  if (pagesWithoutDom.has(page)) {
+    lastDom = { page, html, $: parsed.$ };
+    // A check reads one page after the other, so the DOM of the last page is enough.
+    Object.defineProperty(parsed, "$", {
+      enumerable: true,
+      get() {
+        if (lastDom?.page !== page || lastDom.html !== html) {
+          lastDom = { page, html, $: loadHtml(html).$ };
+        }
+        return lastDom.$;
+      },
+    });
+  }
   parsedPages.set(page, { html, parsed });
   return parsed;
 }
