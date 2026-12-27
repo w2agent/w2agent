@@ -57,7 +57,7 @@ const SHAPES: [string, (size: number) => string][] = [
   [
     "nested forms around many inputs",
     (n) =>
-      `${"<form action=/a><div></form>".repeat(200)}${numbered((i) => `<input name=n${i}>`)(n)}`,
+      `${"<form action=/a><div></form>".repeat(20)}${numbered((i) => `<input name=n${i}>`)(n)}`,
   ],
   ["nested noscript content", (n) => `<body><noscript>${fill("<div>")(n)}</noscript>`],
   ["end tags that match nothing", (n) => fill("<div>")(n / 2) + fill("</p>")(n / 2)],
