@@ -4,9 +4,8 @@ const CRASH = /^\s+at \S|\b(Type|Range|Reference|Syntax)Error\b/m;
 /** True when a run broke a limit, crashed, or did not end the way the case expects. */
 export function isBad(job, run) {
   if (job.expect === "error") {
-    return (
-      !/^exit [1-9]/.test(run.outcome) || CRASH.test(`${run.stderr ?? ""}\n${run.stdout ?? ""}`)
-    );
+    const output = `${run.stderr ?? ""}\n${run.stdout ?? ""}`;
+    return !/^exit [1-9]/.test(run.outcome) || CRASH.test(output) || !job.message.test(output);
   }
   return run.outcome !== "exit 0" || !run.result;
 }

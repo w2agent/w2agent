@@ -45,13 +45,33 @@ const post = (ref) => ({
   post: { requestBody: { content: { "application/json": { schema: { $ref: ref } } } } },
 });
 
+/** The homepage and 99 more pages, each with its own `<head>`. */
+const eachPage = (head) => {
+  const page = (_origin, pathname) => {
+    const i = Number(/\d+$/.exec(pathname)?.[0] ?? 100);
+    return `<!doctype html><html lang="en"><head>${head(i)}</head><body><main><h1>Page ${i}</h1>${TEXT}</main></body></html>`;
+  };
+  return { "/": page, "/sitemap.xml": sitemap(99), "/docs/*": page };
+};
+const LONG = "long text ".repeat(PAGE_BYTES / 10);
+/** JSON writes each of the control characters as six. */
+const LONG_ESCAPED = repeat("a\u0001", PAGE_BYTES);
+const jsonLd = (value) =>
+  `<title>Page</title><script type="application/ld+json">${JSON.stringify(value)}</script>`;
+const product = (i, extra) =>
+  jsonLd({ "@type": "Product", name: `Lamp ${i}`, offers: { price: "1" }, ...extra });
+const business = (extra) =>
+  jsonLd({ "@type": "Restaurant", name: "Luigi", telephone: "1", ...extra });
+
 const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
-/** These runs end after the sum of the request time limits, about 240 s for two crawls. */
+/** These runs end after the sum of the request time limits, up to 285 s for two crawls. */
 const WAITING = 300;
 const BOTH = ["audit", "generate"];
+const NO_ANSWER = /127\.0\.0\.1\S* did not respond in time|Could not reach 127\.0\.0\.1/;
 
 /**
- * `expect`: "report" when the command must give a result, "error" when it must end with an error.
+ * `expect`: "report" when the command must give a result, "error" when it must end with an error
+ * whose text matches `message`.
  * `limits` replaces values of LIMITS. `idle`: the run only waits, so all of them run at once.
  */
 export const CASES = [
@@ -212,6 +232,7 @@ export const CASES = [
     name: "homepage never ends",
     site: { "/": TRICKLE },
     expect: "error",
+    message: NO_ANSWER,
     idle: true,
     limits: { wall: 180 },
   },
@@ -219,6 +240,7 @@ export const CASES = [
     name: "homepage never answers",
     site: { "/": STALL },
     expect: "error",
+    message: NO_ANSWER,
     idle: true,
     limits: { wall: 180 },
   },
@@ -271,6 +293,67 @@ export const CASES = [
     site: hundred(repeat(TEXT, 500_000)),
     limits: { cpu: 90, wall: 180, rss: 2500, heap: 1024 },
   },
+  {
+    name: "100 pages, only links",
+    site: hundred(`${TEXT}${repeat("<a href=/cart>b</a>", PAGE_BYTES)}`),
+    limits: { cpu: 90, wall: 180, rss: 2000 },
+  },
+  {
+    name: "100 pages, many image addresses",
+    site: hundred(`${TEXT}<img srcset="${sequence((i) => `/i${i},`, PAGE_BYTES)}">`),
+    limits: { cpu: 60, wall: 180 },
+  },
+
+  // One value of each page is as long as the page. Several files repeat it for every page.
+  {
+    name: "100 pages, long title",
+    site: eachPage((i) => `<title>${i} ${LONG_ESCAPED}</title>`),
+    limits: { wall: 180 },
+  },
+  {
+    name: "100 pages, long description",
+    site: eachPage(
+      (i) => `<title>Page ${i}</title><meta name="description" content="${i} ${LONG_ESCAPED}">`,
+    ),
+    limits: { wall: 180 },
+  },
+  {
+    name: "100 pages, long share image",
+    site: eachPage(
+      (i) => `<title>Page ${i}</title><meta property="og:image" content="/${i}${LONG_ESCAPED}">`,
+    ),
+    limits: { wall: 180 },
+  },
+  {
+    name: "100 pages, long product fields",
+    site: eachPage((i) =>
+      product(i, {
+        name: `${i} ${LONG.slice(0, PAGE_BYTES / 4)}`,
+        description: LONG.slice(0, PAGE_BYTES / 4),
+        image: `/${LONG_ESCAPED.slice(0, 50_000)}`,
+        brand: { name: LONG.slice(0, PAGE_BYTES / 8) },
+        sku: `${i}${LONG.slice(0, PAGE_BYTES / 8)}`,
+      }),
+    ),
+    limits: { wall: 180 },
+  },
+  {
+    name: "100 pages, long business fields",
+    site: eachPage((i) =>
+      business({
+        name: `${i} ${LONG.slice(0, PAGE_BYTES / 8)}`,
+        telephone: LONG.slice(0, PAGE_BYTES / 8),
+        address: { streetAddress: LONG.slice(0, PAGE_BYTES / 8) },
+        priceRange: LONG.slice(0, PAGE_BYTES / 8),
+        openingHoursSpecification: Array(1_000).fill({
+          dayOfWeek: Array(10).fill("Monday"),
+          opens: "09:00",
+          closes: "17:00",
+        }),
+      }),
+    ),
+    limits: { wall: 180 },
+  },
 ].map((entry) => ({
   commands: BOTH,
   expect: "report",
@@ -313,5 +396,5 @@ export function respond(site, origin, request, response) {
     response.end();
     return;
   }
-  response.end(typeof body === "function" ? body(origin) : body);
+  response.end(typeof body === "function" ? body(origin, pathname) : body);
 }

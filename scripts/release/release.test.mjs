@@ -4,6 +4,7 @@ import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "n
 import path from "node:path";
 import { test } from "node:test";
 import { compareReports } from "./compare-scores.mjs";
+import { CASES } from "./hostile-cases.mjs";
 import { compareRuns } from "./hostile-verdict.mjs";
 import { makeTempDir, ROOT } from "./lib.mjs";
 
@@ -109,12 +110,22 @@ test("the hostile test fails a broken limit, a crash and a clearly worse result"
   assert.equal(judge({ outcome: "out of memory" }, { ...good, outcome: "CPU limit" }).length, 1);
   assert.deepEqual(judge({ cpu: 19 }, { ...good, outcome: "CPU limit" }), []);
 
-  const refused = { ...good, outcome: "exit 1", result: undefined };
-  assert.deepEqual(compareRuns({ expect: "error" }, { old: refused, new: refused }), []);
-  assert.equal(compareRuns({ expect: "error" }, { old: refused, new: good }).length, 1);
-  for (const stderr of ["TypeError: x is not a function", "    at main (file:///a.js:1:2)"]) {
-    const crashed = { ...refused, stderr };
-    assert.equal(compareRuns({ expect: "error" }, { old: refused, new: crashed }).length, 1);
+  const refusal = { expect: "error", message: /did not respond/ };
+  const text = "a.test did not respond in time.";
+  const refused = { ...good, outcome: "exit 1", result: undefined, stderr: text };
+  assert.deepEqual(compareRuns(refusal, { old: refused, new: refused }), []);
+  assert.equal(compareRuns(refusal, { old: refused, new: { ...good, stderr: text } }).length, 1);
+  for (const stderr of [
+    "",
+    "Generation failed.",
+    `${text}\nTypeError: x is not a function`,
+    `${text}\n    at main (file:///a.js:1:2)`,
+  ]) {
+    const unclear = { ...refused, stderr };
+    assert.equal(compareRuns(refusal, { old: refused, new: unclear }).length, 1, stderr);
+  }
+  for (const { name, expect, message } of CASES) {
+    if (expect === "error") assert.ok(message instanceof RegExp, name);
   }
 });
 
