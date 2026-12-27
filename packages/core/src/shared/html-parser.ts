@@ -248,6 +248,7 @@ export function parseHTML(html: string): ParsedPage {
 
 const parsedPages = new WeakMap<{ html: string }, { html: string; parsed: ParsedPage }>();
 const pagesWithoutDom = new WeakSet<{ html: string }>();
+let lastJsonLd: { sources: string[]; values: unknown[] } | undefined;
 let lastParsed: { page: { html: string }; html: string; parsed: ParsedPage } | undefined;
 
 /**
@@ -304,9 +305,15 @@ export function parsePage(page: { html: string }): ParsedPage {
       0,
     );
     if (values > MAX_KEPT_JSON_LD_VALUES) {
+      lastJsonLd = { sources, values: parsed.jsonLd };
       Object.defineProperty(parsed, "jsonLd", {
         enumerable: true,
-        get: () => parseJsonLd(sources).values,
+        get() {
+          if (lastJsonLd?.sources !== sources) {
+            lastJsonLd = { sources, values: parseJsonLd(sources).values };
+          }
+          return lastJsonLd.values;
+        },
       });
     }
   }

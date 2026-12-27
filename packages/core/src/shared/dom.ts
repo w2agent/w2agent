@@ -212,6 +212,9 @@ function indexText(root: Document): TextIndex {
   return { text: parts.join(""), ranges };
 }
 
+/** A selector for elements of one name, without a list or a combinator. */
+const ONE_TAG = /^([a-z][a-z0-9-]*)(?:[[.#:][^\s,>+~]*)?$/;
+
 type Matcher = (node: AnyNode) => boolean;
 const matchers = new Map<string, Matcher>();
 
@@ -271,8 +274,20 @@ export function loadHtml(
   const { root, truncated } = parseLimited(html, options.fragment === true, budget);
   let textIndex: TextIndex | undefined;
   // Reading a page takes about a hundred searches of the whole document, and most of the cost of
-  // each is the walk through the tree.
-  let elements: AnyNode[] | undefined;
+  // each is the walk through the tree. The key "" holds all elements.
+  let elements: Map<string, AnyNode[]> | undefined;
+  const candidates = (selector: string): AnyNode[] => {
+    if (!elements) {
+      const all = findAll([root], isTag) as Element[];
+      elements = new Map([["", all as AnyNode[]]]);
+      for (const element of all) {
+        const named = elements.get(element.name);
+        if (named) named.push(element);
+        else elements.set(element.name, [element]);
+      }
+    }
+    return elements.get(ONE_TAG.exec(selector)?.[1] ?? "") ?? [];
+  };
 
   const textOf = (node: AnyNode): string => {
     if (!hasChildren(node)) return node.type === "text" ? node.data : "";
@@ -384,8 +399,7 @@ export function loadHtml(
 
   const query = (input?: string | HtmlNode | HtmlNode[]): HtmlSelection => {
     if (typeof input === "string") {
-      elements ??= findAll([root], isTag);
-      return select(elements.filter(matcher(input)));
+      return select(candidates(input).filter(matcher(input)));
     }
     if (Array.isArray(input)) return select(input);
     return select(input ? [input] : []);

@@ -218,3 +218,40 @@ describe("parse limits", () => {
     expect(users).toEqual(["shared/dom.ts"]);
   });
 });
+
+describe("a search of the whole document", () => {
+  const { $ } = loadHtml(
+    `<title>t</title><link href=a as=image><link href=b><main><a href=1 class=x>1</a><p><a>2</a></p>
+    <template><a href=3>3</a></template><svg><a href=4></a><linearGradient id=g></linearGradient></svg>
+    <h2>h</h2><h1>h</h1><form id=f><button>b</button></form></main><astro-island></astro-island>`,
+  );
+  const SELECTORS = [
+    "*",
+    "a",
+    "a[href]",
+    "a.x",
+    "a:not([href])",
+    "h1, h2",
+    "form button",
+    "form > button",
+    "#g",
+    "[href]",
+    "link[href]:not([as=image i])",
+    "astro-island",
+    "table",
+  ];
+
+  it.each(SELECTORS)("gives the same elements as a walk through the tree: %s", (selector) => {
+    const walk = $("*").filter(selector).toArray();
+    expect($(selector).toArray()).toEqual(walk);
+    if (selector !== "table") expect(walk.length).toBeGreaterThan(0);
+  });
+
+  it("does not give an element that was removed", () => {
+    const page = loadHtml("<main><a>1</a><b><a>2</a></b></main>");
+    expect(page.$("a").length).toBe(2);
+    page.$("b").remove();
+    expect(page.$("a").text()).toBe("1");
+    expect(page.$("*").length).toBe(5);
+  });
+});
