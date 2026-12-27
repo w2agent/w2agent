@@ -1,6 +1,7 @@
 import type { FetchedPage } from "../audit/types.js";
 import { pageFact } from "../shared/page-facts.js";
 import { isOriginAllowed } from "../shared/url-policy.js";
+import { fieldText } from "./field-text.js";
 
 export interface SearchActionTemplate {
   template: string;
@@ -150,7 +151,7 @@ function candidates(jsonLd: unknown[]): SearchActionTemplate[] {
       if (found.length >= MAX_CANDIDATES) return true;
       const isKnown = found.some((f) => f.template === template && f.placeholder === placeholder);
       if (!isKnown && template.length <= MAX_TEMPLATE_LENGTH && template.includes(token)) {
-        found.push({ template, placeholder });
+        found.push({ template: fieldText(template), placeholder: fieldText(placeholder) });
       }
     }
     return undefined;

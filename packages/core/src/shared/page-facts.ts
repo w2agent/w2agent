@@ -43,7 +43,8 @@ export function linksLike(matches: (url: URL) => boolean): (page: FetchedPage) =
       if (found.size >= MAX_PAGE_LINKS) break;
       try {
         const url = new URL(href, "http://relative.invalid");
-        if (matches(url)) found.set(url.origin + url.pathname, href);
+        const key = url.origin + url.pathname;
+        if (!found.has(key) && matches(url)) found.set(key, href);
       } catch {
         // not a URL
       }
