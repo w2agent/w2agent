@@ -709,7 +709,6 @@ describe("a hostile spec", () => {
       {
         openapi: "3.1.0",
         info: { title: deep, description: deep },
-        servers: [{ url: deep }],
         paths: {
           "/a": {
             post: {
@@ -740,6 +739,36 @@ describe("a hostile spec", () => {
     expect(endpoint.requestBody?.properties).toEqual({
       p: { type: undefined, description: undefined },
     });
+  });
+
+  it("refuses a server URL that the origin check cannot read", () => {
+    const paths = { "/save": { post: {} } };
+    const policy = { baseUrl: "https://example.com" };
+    for (const spec of [
+      { openapi: "3.0.0", servers: [{ url: ["https://other.example"] }], paths },
+      { swagger: "2.0", basePath: { a: 1 }, paths },
+    ]) {
+      expect(parseOpenAPISpec(spec, "https://example.com/openapi.json", policy)).toBeNull();
+    }
+  });
+
+  it("does not build the text of one endpoint that repeats a schema", () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 20_000 }, (_, i) => [`p${i}`, { $ref: "#/d" }]),
+    );
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.0.0",
+        d: { type: "string", description: "x".repeat(400_000) },
+        paths: {
+          "/a": {
+            post: { requestBody: { content: { "application/json": { schema: { properties } } } } },
+          },
+        },
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec?.endpoints).toEqual([]);
   });
 
   it("limits a schema that every endpoint shares, and keeps whole endpoints", () => {

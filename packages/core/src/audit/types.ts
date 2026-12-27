@@ -98,6 +98,8 @@ export interface FetchedPage {
    * is consumed for fingerprinting). Optional: every existing consumer ignores it.
    */
   fetchFailure?: FetchFailure;
+  /** The page is larger than the crawler reads, so `html` stops before its end. */
+  htmlTruncated?: boolean;
 }
 
 export interface McpInitResult {

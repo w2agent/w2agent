@@ -36,7 +36,7 @@ const MAX_LINK_CANDIDATES = 50;
 const LINK_CANDIDATES_BUDGET_MS = 60_000;
 
 const MAX_ENDPOINTS = 200;
-/** JSON characters of all endpoints. References let every endpoint repeat one large schema. */
+/** Text characters of all endpoints. References let every endpoint repeat one large schema. */
 const MAX_ENDPOINT_DATA = 4_000_000;
 const MAX_REF_DEPTH = 5;
 
@@ -186,10 +186,12 @@ export function parseOpenAPISpec(
   const paths = obj.paths;
   if (!paths || typeof paths !== "object") return null;
 
-  const serverUrl = isV2
-    ? stringOrUndefined(obj.basePath) || undefined
-    : stringOrUndefined((obj.servers as Array<{ url: unknown }> | undefined)?.[0]?.url) ||
-      undefined;
+  const declaredServer =
+    (isV2 ? obj.basePath : (obj.servers as Array<{ url: unknown }> | undefined)?.[0]?.url) ||
+    undefined;
+  // Not the same as no server: the origin check below cannot read it.
+  if (declaredServer !== undefined && typeof declaredServer !== "string") return null;
+  const serverUrl = declaredServer;
 
   // Origin policy: resolve serverUrl against the site base exactly as the
   // generator will, and reject specs whose resolved URL would steer the
@@ -231,7 +233,7 @@ export function parseOpenAPISpec(
           obj,
         ),
       };
-      dataLeft -= JSON.stringify(endpoint).length;
+      dataLeft -= textLength(endpoint);
       if (dataLeft >= 0) endpoints.push(endpoint);
     }
     if (endpoints.length >= MAX_ENDPOINTS || dataLeft < 0) break;
@@ -247,6 +249,15 @@ export function parseOpenAPISpec(
     serverUrl,
     endpoints,
   };
+}
+
+/** Adds up lengths without building the text, which can be gigabytes when references repeat it. */
+function textLength(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  if (typeof value !== "object" || value === null) return 0;
+  let length = 0;
+  for (const [key, item] of Object.entries(value)) length += key.length + textLength(item);
+  return length;
 }
 
 function resolveRef(

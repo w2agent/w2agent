@@ -28,7 +28,11 @@ class MarkdownLines {
 /** Twice the largest page the crawler reads. */
 const MIN_MARKDOWN_LIMIT = 4_000_000;
 
-export function htmlToMarkdown(html: string, url: string): PageMarkdown {
+export function htmlToMarkdown(
+  html: string,
+  url: string,
+  options: { htmlTruncated?: boolean } = {},
+): PageMarkdown {
   const { $, truncated } = loadHtml(html);
 
   const title = oneLine($("title").first().text()) || oneLine($("h1").first().text());
@@ -37,7 +41,7 @@ export function htmlToMarkdown(html: string, url: string): PageMarkdown {
 
   // A password or required file input decides that a form is not offered as a tool. In a page that
   // was read in part, that input may be in the missing part.
-  const forms = truncated ? undefined : extractForms($);
+  const forms = truncated || options.htmlTruncated ? undefined : extractForms($);
 
   $("script, style, noscript, iframe, svg, template").remove();
 

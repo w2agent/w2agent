@@ -181,3 +181,20 @@ Core makes no decision from `noindex`. The credential filters read the whole URL
 - A server that delays every response can still make an audit slow: each request has its own limit, and there is no limit for the whole run. With every path stalled, the audit ended after 95 s.
 
 Touches: `packages/core/src/shared` (`robots.ts`, `fetcher.ts`, `openapi.ts`, `command-url.ts`), `packages/core/src/generate/html-to-markdown.ts`, the checks that read robots.txt, forms and usage preferences, their tests.
+
+### Second round: the recheck of these fixes
+
+A second review of the fixes found six more defects. All are fixed, each with a test.
+
+- An OpenAPI server URL that is not text was read as "no server", so the origin check was skipped. The file is refused. New in the first round.
+- `parseRobots` searched all groups again for each URL, and an empty user agent did not use the `*` group. New in the first round.
+- A page cut at the download limit of 2 MB still offered partial forms. `fetchPage` now marks such a page with `htmlTruncated`, and it gets no form tools. This is older than the branch.
+- The size of an OpenAPI endpoint was measured by building its text, which references can make many gigabytes long. Lengths are now added up.
+- A tab inside an API key hid the key from the filter of printed commands, and the URL parser then removed the tab. The filter now reads the final text.
+
+Two download limits are older than this branch and belong in the table of limits:
+
+| Limit | When it is reached | Decision that depends on it |
+|---|---|---|
+| 2 MB per page | the rest is not read | forms: none offered |
+| 1 MB per text file | the rest is not read. A cut OpenAPI file is not valid JSON and is ignored | `robots.txt`: rules and opt-outs after 1 MB are not seen. Google stops at 500 KiB |

@@ -19,6 +19,11 @@ interface Group {
   patternLength: number;
 }
 
+interface ParsedRules {
+  rules: ReturnType<typeof robotsParser>;
+  length: number;
+}
+
 const LINE_BREAK = /\r\n|\r|\n/;
 const RULE_KEYS = new Set(["allow", "disallow", "crawl-delay"]);
 
@@ -62,22 +67,26 @@ function readGroups(robotsTxt: string): Group[] {
  */
 export function parseRobots(robotsUrl: string, robotsTxt: string): RobotsRules {
   const groups = readGroups(robotsTxt);
-  const parsed = new Map<string, { rules: ReturnType<typeof robotsParser>; length: number }>();
+  const byAgent = new Map<string, ParsedRules>();
+  const byGroups = new Map<string, ParsedRules>();
   let costLeft = MAX_MATCH_COST;
 
-  const rulesFor = (userAgent: string) => {
-    const agent = agentKey(userAgent);
+  const rulesFor = (userAgent: string): ParsedRules => {
+    const agent = agentKey(userAgent || "*");
+    const known = byAgent.get(agent);
+    if (known) return known;
     const naming = (name: string) => groups.filter((g) => g.agents.has(name));
     const own = naming(agent);
     const selected = own.length > 0 ? own : naming("*");
     const id = selected.map((g) => g.index).join();
-    let entry = parsed.get(id);
+    let entry = byGroups.get(id);
     if (!entry) {
       const text = ["User-agent: *", ...selected.flatMap((g) => g.lines)].join("\n");
       const length = selected.reduce((sum, g) => sum + g.patternLength, 0);
       entry = { rules: robotsParser(robotsUrl, text), length };
-      parsed.set(id, entry);
+      byGroups.set(id, entry);
     }
+    byAgent.set(agent, entry);
     return entry;
   };
 

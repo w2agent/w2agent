@@ -46,6 +46,7 @@ describe("commandUrl", () => {
     ...HOSTILE_URLS,
     "https://user:secret@example.com",
     "https://example.com/w2a_example-key",
+    "https://example.com/w2a_\texample-key",
     "https://user%40example.com",
     "https://john:12/secret@example.com",
     "https:\\\\user:secret\\example.com",

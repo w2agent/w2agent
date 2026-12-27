@@ -107,7 +107,7 @@ export async function runGenerate(
     const normalized = page.url.replace(/\/$/, "");
     if (seenUrls.has(normalized)) continue;
     seenUrls.add(normalized);
-    const md = htmlToMarkdown(page.html, page.url);
+    const md = htmlToMarkdown(page.html, page.url, page);
     if (md.markdown.trim()) {
       markdownPages.push(md);
     }

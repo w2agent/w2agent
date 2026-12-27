@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { htmlToMarkdown } from "../src/generate/html-to-markdown.js";
 import {
   fetchPage,
   fetchText,
@@ -311,5 +312,25 @@ describe("a body that never ends", () => {
     const text = fetchText(url, opts);
     await vi.advanceTimersByTimeAsync(MIN_BODY_TIMEOUT_MS + 1);
     expect(await text).toBeNull();
+  });
+});
+
+describe("a page larger than the crawler reads", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const fetched = (filler: number) => {
+    const html = `<form action=/login><input name=user>${" ".repeat(filler)}<input type=password name=p></form>`;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(html)));
+    return fetchPage("https://example.com/", opts);
+  };
+
+  it("is marked, and its cut login form is not offered", async () => {
+    const page = await fetched(MAX_HTML_BYTES);
+    expect(page.htmlTruncated).toBe(true);
+    expect(htmlToMarkdown(page.html, page.url, page).forms).toBeUndefined();
+  });
+
+  it("other pages get no mark", async () => {
+    expect(await fetched(10)).not.toHaveProperty("htmlTruncated");
   });
 });

@@ -23,6 +23,7 @@ describe("parseRobots", () => {
       "User-agent: GPTBot",
       "user-agent : gptbot/1.0 # note",
       "User-agent:",
+      "User-agent: /1",
       "User-agent: ClaudeBot",
       "Disallow: /",
       "Disallow:",
@@ -38,7 +39,7 @@ describe("parseRobots", () => {
       "# User-agent: *",
       "no colon",
     ];
-    const agents = ["*", "GPTBot", "ClaudeBot/2.0", "other", "constructor"];
+    const agents = ["*", "GPTBot", "ClaudeBot/2.0", "other", "constructor", ""];
     const urls = ["/", "/a", "/axxb", "/axxbc?q=1", "/z"].map((path) => ORIGIN + path);
     const next = randomInt(7);
     for (let round = 0; round < 3_000; round++) {
@@ -67,6 +68,19 @@ describe("parseRobots", () => {
       2_000,
     );
   }, 60_000);
+
+  it("does not search the groups again for each URL", async () => {
+    const urls = Array.from({ length: 2_000 }, (_, i) => `${ORIGIN}/cart/${i}`);
+    const file = (n: number) =>
+      Array.from({ length: n }, (_, i) => `User-agent: a${i}\nAllow: /\n`).join("");
+    const robots = parseRobots(ROBOTS_URL, file(40_000));
+    const start = performance.now();
+    for (const url of urls) robots.isAllowed(url, "*");
+    const many = performance.now() - start;
+    const fresh = performance.now();
+    parseRobots(ROBOTS_URL, file(40_000)).isAllowed(urls[0], "*");
+    expect(many).toBeLessThan(10 * (performance.now() - fresh));
+  });
 
   it("stops when wildcards and long URLs multiply", () => {
     const text = `User-agent: *\n${`Disallow: /${"*a".repeat(500)}$\n`.repeat(900)}`;

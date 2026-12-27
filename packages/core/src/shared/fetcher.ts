@@ -362,16 +362,16 @@ function failureFromHeaders(response: Response, url: string): FetchFailure {
   };
 }
 
-/** The body, or null when it cannot be read or takes too long. */
+/** The body as far as `maxBytes`, or null when it cannot be read or takes too long. */
 async function readBodyInTime(
   response: Response,
   maxBytes: number,
   timeout: number,
-): Promise<string | null> {
+): Promise<{ text: string; truncated: boolean } | null> {
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), Math.max(timeout, MIN_BODY_TIMEOUT_MS));
   try {
-    return (await readBodyCappedDetailed(response, maxBytes, controller.signal)).text;
+    return await readBodyCappedDetailed(response, maxBytes, controller.signal);
   } catch {
     return null;
   } finally {
@@ -400,8 +400,8 @@ export async function fetchPage(
     failure,
   );
 
-  const html = response ? await readBodyInTime(response, MAX_HTML_BYTES, options.timeout) : null;
-  if (!response || html === null) {
+  const body = response ? await readBodyInTime(response, MAX_HTML_BYTES, options.timeout) : null;
+  if (!response || body === null) {
     // A body that fails to read still leaves decisive headers (cf-mitigated,
     // WWW-Authenticate) and a status, so classify from those instead of calling
     // a challenge "unreachable". `status` stays 0 either way, so a 200 whose
@@ -426,7 +426,14 @@ export async function fetchPage(
     headers[key.toLowerCase()] = value;
   });
 
-  return { url, status: response.status, html, headers, responseTime };
+  return {
+    url,
+    status: response.status,
+    html: body.text,
+    headers,
+    responseTime,
+    ...(body.truncated ? { htmlTruncated: true } : {}),
+  };
 }
 
 export async function fetchText(
@@ -450,7 +457,11 @@ export async function fetchText(
 
   if (!response) return null;
 
-  const text = await readBodyInTime(response, MAX_TEXT_BYTES, options.timeout);
-  if (text === null) return null;
-  return { text, status: response.status, contentType: response.headers.get("content-type") ?? "" };
+  const body = await readBodyInTime(response, MAX_TEXT_BYTES, options.timeout);
+  if (body === null) return null;
+  return {
+    text: body.text,
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "",
+  };
 }
