@@ -214,10 +214,21 @@ describe("limits for a whole site", () => {
     expect(parseHTML("<div>".repeat(300) + image).truncated).toBe(true);
   });
 
-  it("counts the paragraphs after a question once for each time they are read", () => {
-    const body = "<h2>Is it so?</h2><p><object>".repeat(100) + "word ".repeat(80_000);
-    const faq = generateFaq(context([body]));
-    expect(JSON.stringify(faq ?? "").length).toBeLessThan(4_500_000);
+  const nestedQuestions = {
+    terms: (text: string) =>
+      `<main>${numbered(100, (i) => `<dl><dt>Is this really the case ${i}?</dt><dd>`)}${text}`,
+    headings: (text: string) =>
+      `<main>Frequently asked${numbered(100, (i) => `<h2>Is this really the case ${i}?</h2><p><object>`)}${text}`,
+  };
+
+  it.each([
+    "terms",
+    "headings",
+  ] as const)("limits the FAQ text of a page with nested %s", (name) => {
+    const size = (words: number) =>
+      JSON.stringify(generateFaq(context([nestedQuestions[name]("word ".repeat(words))]))).length;
+    expect(size(100)).toBeGreaterThan(50_000);
+    expect(size(80_000)).toBeLessThan(4_500_000);
   });
 
   it("reads the asked sections first, up to the limit of the site", async () => {
@@ -257,12 +268,15 @@ describe("limits for a whole site", () => {
   });
 
   it.each([
-    ["terms", (text: string) => `${"<dl><dt>q?</dt><dd>".repeat(100)}${text}`],
-    ["headings", (text: string) => `${"<h2>Is it so?</h2><p><object>".repeat(100)}${text}`],
-  ])("limits the FAQ text of a site with nested %s", (_, html) => {
-    const pages = Array.from({ length: 12 }, (_, i) => html(`answer ${i} `.repeat(8_000)));
-    const faq = generateFaq(context(pages));
-    expect(JSON.stringify(faq).length).toBeLessThan(25_000_000);
+    "terms",
+    "headings",
+  ] as const)("limits the FAQ text of a site with nested %s", (name) => {
+    const pages = Array.from({ length: 12 }, (_, i) =>
+      nestedQuestions[name](`answer ${i} `.repeat(3_000)).replaceAll("the case", `case ${i}`),
+    );
+    const size = JSON.stringify(generateFaq(context(pages))).length;
+    expect(size).toBeGreaterThan(15_000_000);
+    expect(size).toBeLessThan(25_000_000);
   });
 });
 

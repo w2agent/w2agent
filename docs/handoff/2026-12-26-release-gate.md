@@ -194,3 +194,5 @@ A review of the commit of Task 5 found that the guard read an address in two way
 - A provider with another metadata address outside the link-local ranges is not in the list.
 
 **Touches**: `packages/core/src/shared/url-policy.ts`, `packages/core/src/index.ts`, `packages/cli/src/target-guard.ts`, `docs/CLI-AGENT-MODE.md`.
+
+**Recheck of Task 5 by the other model family**: the open part of the link-local rule is the subject of this task. Also fixed: a host of `--allow-host` waited for a local DNS answer; a stack trace without a location passed the hostile test; the FAQ tests used a question that the quality filter drops, so they did not test the limit. Not changed: the 300 s limit (reason in Task 5); a different order of equal categories counts as a difference in `release:scores`, which only makes it stricter; catalog names keep `*` and `&`, as in 0.1.1; titles of up to 100 pages stay in memory after the text limit. The attribute limit allows a full 2 MB page a little under 100 levels.

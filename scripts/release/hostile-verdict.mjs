@@ -1,5 +1,5 @@
 /** A stack trace or a JavaScript error, not a message for the user. */
-const CRASH = /^\s+at .+:\d+:\d+\)?$|\b(Type|Range|Reference|Syntax)Error\b/m;
+const CRASH = /^\s+at \S|\b(Type|Range|Reference|Syntax)Error\b/m;
 
 /** True when a run broke a limit, crashed, or did not end the way the case expects. */
 export function isBad(job, run) {

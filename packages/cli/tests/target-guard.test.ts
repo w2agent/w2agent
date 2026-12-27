@@ -131,6 +131,16 @@ describe("publicSiteGuard by name and DNS answer", () => {
     expect(await mixed?.("https://mixed.test/")).toBe(true);
   });
 
+  it("does not look up a host that the user allowed, which a proxy may know", async () => {
+    const asked: string[] = [];
+    const guard = await guardFor("https://site.test/", ["wiki.intranet.test"], async (host) => {
+      asked.push(host);
+      return [{ address: PUBLIC }];
+    });
+    expect(await guard?.("https://wiki.intranet.test/")).toBe(true);
+    expect(asked).toEqual(["site.test"]);
+  });
+
   it("asks again for each request", async () => {
     let answer = PUBLIC;
     const guard = await guardFor("https://site.test/", [], async () => [{ address: answer }]);

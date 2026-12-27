@@ -105,6 +105,7 @@ export async function publicSiteGuard(
 
   const guard = async (url: string) => {
     const { hostname, port, protocol } = new URL(url);
+    if (exempt.has(canonicalHost(hostname))) return true;
     const realPort = port || (protocol === "https:" ? "443" : "80");
     const addresses = isPrivateHost(hostname)
       ? [canonicalHost(hostname)]
