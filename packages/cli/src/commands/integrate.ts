@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import {
+  type AuditOptions,
   classifyHomepage,
   DEFAULT_GENERATE_OPTIONS,
   executeInstallPlan,
@@ -86,7 +87,7 @@ export function registerIntegrateCommand(program: Command): void {
     )
     .option(
       "--allow-host <host>",
-      "Allow off-origin host for generated-tool fetch targets (repeatable)",
+      "Allow a host on another origin for generated tools, or let the crawl reach one in a private network (repeatable)",
       (value: string, acc: string[] = []) => acc.concat(value),
       [] as string[],
     )
@@ -190,7 +191,7 @@ export function registerIntegrateCommand(program: Command): void {
         // The crawler reports an unusable site as zero pages rather than throwing.
         // With a forced platform the scaffolding is still useful, so go on and say why it is empty.
         if (result.pagesProcessed === 0) {
-          const empty = await classifyEmptyCrawl(url, timeout);
+          const empty = await classifyEmptyCrawl(url, timeout, isAllowedTarget);
           if (!forcedPlatform) {
             await fail(empty);
             return;
@@ -437,13 +438,15 @@ function reauditArgv(url: string, opts: Record<string, unknown>, command: Comman
   return argv;
 }
 
-async function classifyEmptyCrawl(
+export async function classifyEmptyCrawl(
   url: string,
   timeout: number,
+  isAllowedTarget?: AuditOptions["isAllowedTarget"],
 ): Promise<{ reason: Reason; message: string }> {
   const page = await fetchPage(url, {
     timeout,
     userAgent: DEFAULT_GENERATE_OPTIONS.userAgent,
+    ...(isAllowedTarget ? { isAllowedTarget } : {}),
   });
   const failure = classifyHomepage(page, url);
   if (failure) return { reason: reasonOfError(failure), message: failure.message };

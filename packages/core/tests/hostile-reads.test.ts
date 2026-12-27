@@ -281,7 +281,6 @@ describe("isPrivateHost", () => {
     "localhost.",
     "a.localhost",
     "100.64.0.1",
-    "198.18.0.1",
     "224.0.0.1",
     "[fe90::1]",
     "[febf::1]",
@@ -290,7 +289,7 @@ describe("isPrivateHost", () => {
   it.each([
     "[::ffff:808:808]",
     "100.128.0.1",
-    "198.20.0.1",
+    "198.18.0.1", // what some VPN and proxy tools answer for every public name
     "99.64.0.1",
     "fe80.example.com",
     "localhost.example.com",

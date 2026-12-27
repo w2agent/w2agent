@@ -86,7 +86,7 @@ Two model families read all code that reads websites or writes files, in three a
 | A page path equal to a built-in object property stopped `generate` | Own properties only |
 | Parsed JSON-LD of 100 pages stayed in memory | At most 400,000 values per page, and large JSON-LD of pages past the DOM limit is parsed when needed |
 | `generate` had limits per page but none per site for Markdown, forms and FAQ text | `siteBudget`, `MAX_SITE_TEXT` |
-| Redirects and links of a public site could make the CLI send requests to the private network of the user | `publicSiteGuard` in the CLI: a public start refuses private hosts, by name and by address. No guard when the user names a private host. `--allow-host` still allows one |
+| Redirects and links of a public site could make the CLI send requests to the private network of the user | `publicSiteGuard` in the CLI. Its first version had three gaps, see Task 4 |
 
 **Moderate, fixed**
 - A long page path gave a file name that the file system refuses, and `generate` stopped half way. Two paths could give one name, and one page was lost.
@@ -121,3 +121,31 @@ Two model families read all code that reads websites or writes files, in three a
 **Assumptions**: a page over the new parser limits is reported by the existing "read in part" warning. No saved page and none of the 40 public sites reaches them.
 
 **Touches**: `packages/core`, `packages/cli`, `packages/github-action/action.yml`, `packages/shopify-app/app/lib/generate.ts`, `scripts/release`.
+
+## Task 4: gaps in the private network guard
+
+A review of the commit of Task 3 named three gaps. Each was reproduced with a failing test first (9 of 23 tests failed), on loopback and with a fake resolver.
+
+| Gap | Fix |
+|---|---|
+| `integrate` looked for the reason of an empty crawl without the guard | The guard is passed on. Every other `fetch` was checked, list below |
+| One private DNS record of the start host turned the guard off | A DNS answer never turns it off. Only `localhost` and a private IP address as start do. An intranet name keeps the guard and is itself allowed, when all its addresses are private |
+| The name was checked and then resolved again, with a cached answer | No cache. The address of each connection is checked when it is open and before a request is sent, through the channel `undici:client:connected` of `node:diagnostics_channel` |
+
+**Decisions**
+- The channel needs no dependency and shows the address that is really used. Measured on Node 20.20, 22.24 and 24.14, HTTP and HTTPS: the request count of a refused server is 0. The socket event `lookup` alone is not enough: Node 20 does not publish TLS sockets.
+- `fetch` with an own dispatcher was rejected: it needs the `undici` package, and its version must fit the one inside each Node.
+- A failed lookup is not refused by name. `fetch` looks the name up again and the connection check decides. This keeps the error message for a wrong domain, and proxies that know names which this machine does not.
+- Proxy: a connection to the proxy of `HTTP_PROXY` or `HTTPS_PROXY` is allowed, also on a private address. Tested with a loopback proxy on Node 22 and 24.
+- 198.18.0.0/15 is not treated as private: some VPN and proxy tools answer it for every public name.
+
+**Checked calls**: core calls `fetch` only inside `guardedFetch` (`shared/fetcher.ts`). Its callers all pass the hook: `fetchPage`, `fetchText`, the agent user-agent probe (`audit/crawler.ts`), `audit/checks/{agent-auth,bot-accessibility,discovery,protocols}.ts`, `audit/shared/{mcp-probe,oauth-discovery}.ts`, `shared/openapi.ts`, `generate/engine.ts`. In the CLI, `classifyEmptyCrawl` was the only one without it. The other CLI calls (`deploy`, `login`, `agent status`, `agent update`) go to the w2agent API, not to a site. The connection check covers every `fetch` of the process, also one that forgets the hook.
+
+**Open limits**
+- The channel is marked experimental in the undici documentation. If a later Node drops it, only the check by name is left. `tests/target-guard.test.ts` fails then.
+- Behind a proxy, names that only the proxy can resolve are not checked.
+- An intranet start whose name later gives another private address reaches that address.
+- The guard is in the CLI. Users of the core package must pass `isAllowedTarget`, and core does not check the address of the connection for them.
+- Intranet sites that redirect to another private host need `--allow-host` now.
+
+**Touches**: `packages/cli/src/target-guard.ts`, `packages/cli/src/commands/`, `packages/core/src/shared/url-policy.ts`, `docs/CLI-AGENT-MODE.md`, `packages/github-action/tests/action.test.mjs`.

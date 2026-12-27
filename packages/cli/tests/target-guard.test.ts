@@ -1,50 +1,195 @@
-import { describe, expect, it } from "vitest";
+import dns from "node:dns";
+import http from "node:http";
+import type { AddressInfo } from "node:net";
+import { fetchPage } from "@w2agent/core";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
+import { classifyEmptyCrawl } from "../src/commands/integrate.js";
 import { publicSiteGuard } from "../src/target-guard.js";
 
+const PUBLIC = "93.184.216.34";
 const DNS: Record<string, string[]> = {
-  "site.test": ["93.184.216.34"],
-  "other.test": ["93.184.216.35"],
-  "inside.test": ["93.184.216.35", "192.168.1.1"],
+  "site.test": [PUBLIC],
+  "other.test": [PUBLIC],
+  "mixed.test": [PUBLIC, "192.168.1.1"],
   "intranet.test": ["10.0.0.1"],
+  "wiki.intranet.test": ["10.0.0.2"],
 };
-let lookups = 0;
 const resolve = async (host: string) => {
-  lookups++;
   if (!DNS[host]) throw new Error("ENOTFOUND");
   return DNS[host].map((address) => ({ address }));
 };
 
-describe("publicSiteGuard", () => {
+const guards: { stop(): void }[] = [];
+async function guardFor(
+  url: string,
+  allowed: string[] = [],
+  lookup: typeof resolve = resolve,
+  env: NodeJS.ProcessEnv = {},
+) {
+  const guard = await publicSiteGuard(url, allowed, lookup, env);
+  if (guard) guards.push(guard);
+  return guard;
+}
+
+let server: http.Server;
+let port: number;
+let requests: string[] = [];
+beforeAll(async () => {
+  server = http.createServer((request, response) => {
+    requests.push(`${request.headers.host}${request.url}`);
+    // A kept connection would answer the next test without a new lookup.
+    response.setHeader("connection", "close");
+    if (request.url === "/hop") response.writeHead(302, { location: `http://10.0.0.9:${port}/` });
+    response.end("<title>T</title>");
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  port = (server.address() as AddressInfo).port;
+});
+afterAll(() => server.close());
+
+/** What the operating system answers when fetch connects: every *.test name is this machine. */
+const original = dns.lookup;
+function connectToLoopback() {
+  dns.lookup = ((host: string, options: object, done: never) =>
+    (original as unknown as (...args: unknown[]) => void)(
+      host.endsWith(".test") ? "127.0.0.1" : host,
+      options,
+      done,
+    )) as never;
+}
+
+const notices = vi.spyOn(console, "error").mockImplementation(() => {});
+afterEach(() => {
+  for (const guard of guards.splice(0)) guard.stop();
+  requests = [];
+  notices.mockClear();
+  dns.lookup = original;
+});
+
+describe("publicSiteGuard by name and DNS answer", () => {
   it.each([
     ["http://169.254.169.254/latest", false],
     ["http://localhost:8080/", false],
     ["http://[::ffff:7f00:1]/", false],
-    ["https://inside.test/", false],
+    ["https://mixed.test/", false],
+    ["https://intranet.test/", false],
     ["https://other.test/", true],
-    ["https://unknown.test/", true],
     ["https://site.test/page", true],
   ])("from a public site, %s: %s", async (url, allowed) => {
-    const guard = await publicSiteGuard("https://site.test/", [], resolve);
+    const guard = await guardFor("https://site.test/");
     expect(await guard?.(url)).toBe(allowed);
   });
 
   it.each([
     "http://localhost:3000/",
+    "http://app.localhost/",
     "http://127.0.0.1/",
-    "https://intranet.test/",
-  ])("has no guard when the user names %s", async (url) => {
-    expect(await publicSiteGuard(url, [], resolve)).toBeUndefined();
+    "http://192.168.1.20:8080/",
+  ])("has no guard when the user names the local address %s", async (url) => {
+    expect(await guardFor(url)).toBeUndefined();
+  });
+
+  it("stays on when the start host also has a private address", async () => {
+    const guard = await guardFor("https://mixed.test/");
+    expect(guard).toBeDefined();
+    expect(await guard?.("http://192.168.1.1/")).toBe(false);
+    expect(await guard?.("https://intranet.test/")).toBe(false);
+    expect(await guard?.("https://mixed.test/")).toBe(false);
+  });
+
+  it("for an intranet start allows that host and public hosts only", async () => {
+    const guard = await guardFor("https://intranet.test/");
+    expect(await guard?.("https://intranet.test/a")).toBe(true);
+    expect(await guard?.("https://other.test/")).toBe(true);
+    expect(await guard?.("https://wiki.intranet.test/")).toBe(false);
+    expect(await guard?.("http://10.0.0.1/")).toBe(false);
   });
 
   it("allows a private host that the user allowed", async () => {
-    const guard = await publicSiteGuard("https://site.test/", ["intranet.test"], resolve);
-    expect(await guard?.("https://intranet.test/")).toBe(true);
+    const guard = await guardFor("https://intranet.test/", ["Wiki.Intranet.test"]);
+    expect(await guard?.("https://wiki.intranet.test/")).toBe(true);
+    const mixed = await guardFor("https://mixed.test/", ["mixed.test"]);
+    expect(await mixed?.("https://mixed.test/")).toBe(true);
   });
 
-  it("looks a host up once", async () => {
-    const guard = await publicSiteGuard("https://site.test/", [], resolve);
-    lookups = 0;
-    await Promise.all([1, 2, 3].map((i) => guard?.(`https://other.test/${i}`)));
-    expect(lookups).toBe(1);
+  it("asks again for each request", async () => {
+    let answer = PUBLIC;
+    const guard = await guardFor("https://site.test/", [], async () => [{ address: answer }]);
+    expect(await guard?.("https://other.test/")).toBe(true);
+    answer = "127.0.0.1";
+    expect(await guard?.("https://other.test/")).toBe(false);
+    expect(await guard?.("https://site.test/")).toBe(false);
+  });
+
+  it("names the option once when it refuses a host", async () => {
+    const guard = await guardFor("https://site.test/");
+    await guard?.("https://intranet.test/");
+    await guard?.("http://10.0.0.1/");
+    expect(notices).toHaveBeenCalledOnce();
+    expect(notices.mock.calls[0][0]).toContain("--allow-host intranet.test");
+  });
+});
+
+describe("publicSiteGuard at connect time", () => {
+  const page = (host: string, isAllowedTarget?: Awaited<ReturnType<typeof guardFor>>) =>
+    fetchPage(`http://${host}:${port}/`, {
+      timeout: 2_000,
+      userAgent: "test",
+      ...(isAllowedTarget ? { isAllowedTarget } : {}),
+    });
+
+  it("reaches the loopback server without a guard", async () => {
+    connectToLoopback();
+    expect((await page("other.test")).status).toBe(200);
+    expect(requests).toHaveLength(1);
+  });
+
+  it("sends nothing when the name changes to a private address after the check", async () => {
+    connectToLoopback();
+    const guard = await guardFor("https://site.test/");
+    expect(await guard?.(`http://other.test:${port}/`)).toBe(true);
+    expect((await page("other.test", guard)).status).toBe(0);
+    expect((await page("site.test", guard)).status).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it("sends nothing when the first lookup fails and the second gives a private address", async () => {
+    connectToLoopback();
+    const guard = await guardFor("https://site.test/");
+    expect((await page("unknown.test", guard)).status).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it("covers a fetch that was given no guard", async () => {
+    connectToLoopback();
+    await guardFor("https://site.test/");
+    await expect(fetch(`http://other.test:${port}/`)).rejects.toThrow();
+    expect(requests).toEqual([]);
+  });
+
+  it("lets an intranet start and an allowed host through", async () => {
+    connectToLoopback();
+    const guard = await guardFor("https://intranet.test/", ["wiki.intranet.test"]);
+    expect((await page("intranet.test", guard)).status).toBe(200);
+    expect((await page("wiki.intranet.test", guard)).status).toBe(200);
+  });
+
+  it("ends with the guard", async () => {
+    connectToLoopback();
+    (await guardFor("https://site.test/"))?.stop();
+    expect((await page("other.test")).status).toBe(200);
+  });
+});
+
+describe("integrate after an empty crawl", () => {
+  it("does not follow the site to a private host when it looks for the reason", async () => {
+    connectToLoopback();
+    const seen: string[] = [];
+    const isAllowedTarget = async (url: string) => {
+      seen.push(url);
+      return !url.includes("10.0.0.9");
+    };
+    await classifyEmptyCrawl(`http://site.test:${port}/hop`, 2_000, isAllowedTarget);
+    expect(seen).toContain(`http://10.0.0.9:${port}/`);
   });
 });

@@ -265,7 +265,9 @@ describe("CLI pin", () => {
 
   it("has no unpinned w2agent install anywhere", () => {
     assert.doesNotMatch(raw, /npm install -g w2agent(?!@)/);
-    for (const m of raw.matchAll(/npm install -g w2agent@(\d+\.\d+\.\d+\S*?)\)?[\s."]/g)) {
+    for (const m of raw.matchAll(
+      /npm install -g w2agent@(\d+\.\d+\.\d+(?:-[\w.]*\w)?)\)?[\s."]/g,
+    )) {
       assert.equal(m[1], version);
     }
   });
@@ -746,7 +748,9 @@ describe("Workflow-command injection", () => {
       "http://127.0.0.1:1/?key=canary",
       "http://127.0.0.1:1/w2wh_canary",
     ]) {
-      const r = runLive(step("Run audit"), auditEnv({ URL: url }), { path: stubAt("fail", "exit 1") });
+      const r = runLive(step("Run audit"), auditEnv({ URL: url }), {
+        path: stubAt("fail", "exit 1"),
+      });
       assert.match(r.commands[1], /^::error::w2agent audit failed for the url input\./);
       assert.doesNotMatch(r.out, /canary/);
     }
@@ -754,7 +758,9 @@ describe("Workflow-command injection", () => {
 
   it("Run audit names a plain url input", () => {
     const url = "https://www.example.com:8443/docs/a-b_c.html";
-    const r = runLive(step("Run audit"), auditEnv({ URL: url }), { path: stubAt("fail", "exit 1") });
+    const r = runLive(step("Run audit"), auditEnv({ URL: url }), {
+      path: stubAt("fail", "exit 1"),
+    });
     assert.ok(r.commands[1].startsWith(`::error::w2agent audit failed for ${url}. `), r.out);
   });
 
@@ -946,10 +952,7 @@ describe("Workflow-command injection", () => {
       assert.equal(r.code, 1, r.out);
       assert.equal(r.live, true);
       assert.equal(r.commands.length, 2, r.out);
-      assert.match(
-        r.commands[1],
-        /^::error::w2agent audit failed for the url input\./,
-      );
+      assert.match(r.commands[1], /^::error::w2agent audit failed for the url input\./);
     });
   });
 });

@@ -207,6 +207,22 @@ The bare crawl hostname is rewritten only where it is a whole value that core de
 
 Every other mention of the crawl host is reported in `warnings` (on stderr in human mode). A warning means generated content still names the crawl host. Check it by hand before you publish.
 
+## Private networks and `--allow-host`
+
+`audit`, `generate`, `integrate` and `agent deploy` follow redirects, links and metadata that the site chooses. A site must not use them to reach the network of the machine that runs the CLI, so requests to private addresses are refused:
+
+| Start URL | What the run may reach |
+|---|---|
+| `localhost`, `*.localhost` or a private IP address | everything, as before |
+| a name whose addresses are all private (an intranet site) | that host, and public addresses |
+| any other name | public addresses only |
+
+Each name is checked before the request. The address of each connection is checked again before a request is sent on it, so a name that changes its answer in between does not help the site. Behind a proxy (`NODE_USE_ENV_PROXY`), the proxy looks up the names, so only names that this machine can resolve are checked.
+
+`--allow-host <host>` allows one more private host, for example the login host of an intranet site, or a start host that has a public and a private address. The first refused host is named on stderr with this option.
+
+Limits: tools that use the core package directly get this protection only when they pass their own `isAllowedTarget`. On Node 20 an HTTPS connection to a refused address is opened and closed, but no request is sent on it.
+
 ## `w2agent schema`
 
 `w2agent schema` prints every command, argument and option as JSON (names, flags, defaults, whether a value is taken, whether it is required). An argument with a fixed set of values lists them as `choices`; for example the `guide` command lists every guide id. Read it instead of parsing `--help`. It exits 0, or 2 on a usage error.

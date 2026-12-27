@@ -6,7 +6,6 @@ const PRIVATE_IPV4_PATTERNS: RegExp[] = [
   /^169\.254\./, // link-local / cloud metadata
   /^172\.(1[6-9]|2[0-9]|3[0-1])\./, // RFC1918 172.16/12
   /^100\.(6[4-9]|[7-9][0-9]|1[01][0-9]|12[0-7])\./, // shared address space 100.64/10
-  /^198\.1[89]\./, // benchmarking 198.18/15
   /^(22[4-9]|2[3-5][0-9])\./, // multicast and reserved
 ];
 

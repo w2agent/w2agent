@@ -154,7 +154,7 @@ export function registerAuditCommand(program: Command): void {
     .option("--json", "Print one JSON document on stdout (the report, or an error envelope)")
     .option(
       "--allow-host <host>",
-      "Allow off-origin host when discovering OpenAPI/Swagger specs (repeatable)",
+      "Allow a host on another origin for OpenAPI/Swagger specs, or one in a private network (repeatable)",
       (value: string, acc: string[] = []) => acc.concat(value),
       [] as string[],
     )

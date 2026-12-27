@@ -43,7 +43,7 @@ export function registerGenerateCommand(program: Command): void {
     .option("--timeout <ms>", "Request timeout in milliseconds", "10000")
     .option(
       "--allow-host <host>",
-      "Allow off-origin host for generated-tool fetch targets (repeatable)",
+      "Allow a host on another origin for generated tools, or let the crawl reach one in a private network (repeatable)",
       (value: string, acc: string[] = []) => acc.concat(value),
       [] as string[],
     )
