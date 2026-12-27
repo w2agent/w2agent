@@ -541,10 +541,12 @@ describe("DOMs that an audit keeps", () => {
   });
 
   it("do not parse a page again for a check, however many pages there are", async () => {
+    const json = JSON.stringify([{ "@type": "Product", name: "x" }, ...Array(6_000).fill({})]);
+    const jsonLd = `<script type="application/ld+json">${json}</script>`;
     const page = (i: number): FetchedPage => ({
       url: i === 0 ? URL : `${URL}p${i}`,
       status: 200,
-      html: `<title>${i}</title><a href="/cart">x</a><form></form>${"x ".repeat(MAX_KEPT_DOM_HTML / 4)}`,
+      html: `<title>${i}</title><a href="/cart">x</a><form></form>${jsonLd}${"x ".repeat(MAX_KEPT_DOM_HTML / 4)}`,
       headers: {},
       responseTime: 1,
     });
@@ -552,6 +554,7 @@ describe("DOMs that an audit keeps", () => {
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 404 }));
     clearChecks();
     registerChecks(allChecks);
+    const parse = vi.spyOn(JSON, "parse");
     loads.count = 0;
     const report = await runAudit(URL, {
       maxPages: pages.length,
@@ -562,6 +565,9 @@ describe("DOMs that an audit keeps", () => {
     expect(report.pagesScanned).toBe(pages.length);
     expect(report.categories.length).toBeGreaterThan(3);
     expect(loads.count).toBeLessThanOrEqual(pages.length + 2);
+    // Once in `parseHTML` and once for the facts of a page that keeps only the source.
+    const reads = parse.mock.calls.filter(([text]) => text === json).length;
+    expect(reads).toBeLessThanOrEqual(2 * pages.length + 2);
   });
 
   it("lose the DOM that an earlier audit kept", () => {

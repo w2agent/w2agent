@@ -250,6 +250,17 @@ export const wellKnownUcp: Check = {
   },
 };
 
+const hasActionSchema = pageFact((_page, { jsonLd }) =>
+  jsonLd.some((ld) => {
+    const obj = ld as Record<string, unknown>;
+    return (
+      obj?.potentialAction !== undefined ||
+      obj?.["@type"] === "SearchAction" ||
+      obj?.["@type"] === "OrderAction"
+    );
+  }),
+);
+
 export const actionSchemas: Check = {
   id: "action-schemas",
   name: "Action schemas",
@@ -260,17 +271,7 @@ export const actionSchemas: Check = {
     let pagesWithActions = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasActionSchema = parsed.jsonLd.some((ld) => {
-        const obj = ld as Record<string, unknown>;
-        return (
-          obj?.potentialAction !== undefined ||
-          obj?.["@type"] === "SearchAction" ||
-          obj?.["@type"] === "OrderAction"
-        );
-      });
-
-      if (hasActionSchema) pagesWithActions++;
+      if (hasActionSchema(page)) pagesWithActions++;
     }
 
     const score = pagesWithActions > 0 ? Math.min(100, pagesWithActions * 33) : 0;

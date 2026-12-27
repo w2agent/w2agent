@@ -2,6 +2,48 @@ import { jsonText, parsePage } from "../../shared/html-parser.js";
 import { pageFact } from "../../shared/page-facts.js";
 import type { Check } from "../types.js";
 
+const VALID_TYPES = [
+  "WebPage",
+  "Article",
+  "BlogPosting",
+  "Product",
+  "LocalBusiness",
+  "Organization",
+  "Person",
+  "FAQPage",
+  "HowTo",
+  "Recipe",
+  "Event",
+  "Course",
+  "SoftwareApplication",
+  "WebSite",
+  "ItemList",
+  "BreadcrumbList",
+];
+
+const COMPLETENESS_FIELDS = [
+  "name",
+  "description",
+  "author",
+  "datePublished",
+  "dateModified",
+  "image",
+  "url",
+];
+
+/** What the checks need from the JSON-LD of a page, or undefined when it has none. */
+const schemaFacts = pageFact((_page, { jsonLd }) => {
+  if (jsonLd.length === 0) return undefined;
+  const items = jsonLd as Record<string, unknown>[];
+  const types = items.map((ld) => ld["@type"]).filter((type) => typeof type === "string");
+  return {
+    hasKnownType: types.some((type) => VALID_TYPES.some((t) => type.includes(t))),
+    presentFields: COMPLETENESS_FIELDS.filter((f) => items[0][f] !== undefined).length,
+    isValid:
+      types.length > 0 && items.some((ld) => jsonText(ld["@context"]).includes("schema.org")),
+  };
+});
+
 export const schemaOrgPresent: Check = {
   id: "schema-org-present",
   name: "Schema.org JSON-LD present",
@@ -9,8 +51,7 @@ export const schemaOrgPresent: Check = {
   weight: 2,
   severity: "warning",
   run: (pages) => {
-    const parsed = pages.map((p) => ({ url: p.url, page: parsePage(p) }));
-    const withSchema = parsed.filter((p) => p.page.jsonLd.length > 0);
+    const withSchema = pages.filter((page) => schemaFacts(page));
     const score = pages.length > 0 ? Math.round((withSchema.length / pages.length) * 100) : 0;
 
     return {
@@ -41,38 +82,7 @@ export const schemaOrgType: Check = {
   weight: 1,
   severity: "info",
   run: (pages) => {
-    const validTypes = [
-      "WebPage",
-      "Article",
-      "BlogPosting",
-      "Product",
-      "LocalBusiness",
-      "Organization",
-      "Person",
-      "FAQPage",
-      "HowTo",
-      "Recipe",
-      "Event",
-      "Course",
-      "SoftwareApplication",
-      "WebSite",
-      "ItemList",
-      "BreadcrumbList",
-    ];
-
-    const parsed = pages.map((p) => parsePage(p));
-    let typedCount = 0;
-
-    for (const page of parsed) {
-      for (const ld of page.jsonLd) {
-        const ldObj = ld as Record<string, unknown>;
-        const type = ldObj?.["@type"];
-        if (typeof type === "string" && validTypes.some((t) => type.includes(t))) {
-          typedCount++;
-          break;
-        }
-      }
-    }
+    const typedCount = pages.filter((page) => schemaFacts(page)?.hasKnownType).length;
 
     const score = pages.length > 0 ? Math.round((typedCount / pages.length) * 100) : 0;
 
@@ -97,21 +107,14 @@ export const schemaOrgCompleteness: Check = {
   weight: 1,
   severity: "info",
   run: (pages) => {
-    const requiredFields = ["name", "description"];
-    const bonusFields = ["author", "datePublished", "dateModified", "image", "url"];
-    const allFields = [...requiredFields, ...bonusFields];
-
-    const parsed = pages.map((p) => parsePage(p));
     let totalScore = 0;
     let pagesWithSchema = 0;
 
-    for (const page of parsed) {
-      if (page.jsonLd.length === 0) continue;
+    for (const page of pages) {
+      const facts = schemaFacts(page);
+      if (!facts) continue;
       pagesWithSchema++;
-
-      const primaryLd = page.jsonLd[0] as Record<string, unknown>;
-      const presentFields = allFields.filter((f) => primaryLd[f] !== undefined);
-      totalScore += (presentFields.length / allFields.length) * 100;
+      totalScore += (facts.presentFields / COMPLETENESS_FIELDS.length) * 100;
     }
 
     const score = pagesWithSchema > 0 ? Math.round(totalScore / pagesWithSchema) : 0;
@@ -144,18 +147,10 @@ export const schemaOrgValid: Check = {
     let totalSchemaPages = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      if (parsed.jsonLd.length === 0) continue;
+      const facts = schemaFacts(page);
+      if (!facts) continue;
       totalSchemaPages++;
-
-      const hasContext = parsed.jsonLd.some((ld) =>
-        jsonText((ld as Record<string, unknown>)?.["@context"]).includes("schema.org"),
-      );
-      const hasType = parsed.jsonLd.some(
-        (ld) => typeof (ld as Record<string, unknown>)?.["@type"] === "string",
-      );
-
-      if (hasContext && hasType) validCount++;
+      if (facts.isValid) validCount++;
     }
 
     const score = totalSchemaPages > 0 ? Math.round((validCount / totalSchemaPages) * 100) : 0;

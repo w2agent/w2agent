@@ -1,6 +1,5 @@
 import { extractFromJsonLd } from "../../generate/ecommerce.js";
-import { parsePage } from "../../shared/html-parser.js";
-import { linksLike } from "../../shared/page-facts.js";
+import { linksLike, pageFact } from "../../shared/page-facts.js";
 import { parseRobots } from "../../shared/robots.js";
 import { DetailRows } from "../shared/detail-rows.js";
 import type { Check } from "../types.js";
@@ -19,6 +18,16 @@ export function validateGtin(gtin: string): boolean {
 const CHECKOUT_PATH_RE = /\/(cart|checkout|bag|basket)(\/|$|\?)/i;
 const checkoutLinks = linksLike(({ pathname }) => CHECKOUT_PATH_RE.test(pathname));
 
+const productSchema = pageFact((page, { jsonLd, canonical }) => {
+  const product = extractFromJsonLd(jsonLd, page.url, canonical);
+  return (
+    product && {
+      isComplete: product.price !== undefined && product.availability !== undefined,
+      isGtinValid: product.gtin ? validateGtin(product.gtin) : undefined,
+    }
+  );
+});
+
 export const ecommerceProductSchema: Check = {
   id: "ecommerce-product-schema",
   name: "Product pages have complete schema",
@@ -30,14 +39,11 @@ export const ecommerceProductSchema: Check = {
     let completeSchema = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const product = extractFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
+      const product = productSchema(page);
       if (!product) continue;
 
       productPages++;
-      if (product.price !== undefined && product.availability !== undefined) {
-        completeSchema++;
-      }
+      if (product.isComplete) completeSchema++;
     }
 
     if (productPages === 0) {
@@ -88,12 +94,11 @@ export const ecommerceGtinValid: Check = {
     let validGtins = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const product = extractFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
-      if (!product?.gtin) continue;
+      const product = productSchema(page);
+      if (product?.isGtinValid === undefined) continue;
 
       totalGtins++;
-      if (validateGtin(product.gtin)) validGtins++;
+      if (product.isGtinValid) validGtins++;
     }
 
     if (totalGtins === 0) {

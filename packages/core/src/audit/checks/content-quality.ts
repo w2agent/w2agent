@@ -2,14 +2,20 @@ import { parsePage } from "../../shared/html-parser.js";
 import { pageFact } from "../../shared/page-facts.js";
 import type { Check } from "../types.js";
 
-const contentElements = pageFact((_page, { $ }) => ({
+const contentSignals = pageFact((_page, { $, jsonLd }) => ({
   quote: $("blockquote").length > 0,
   authorLink: $('[rel="author"]').length > 0,
-  authorMeta: $('meta[name="author"]').length > 0,
+  author:
+    $('[rel="author"], meta[name="author"]').length > 0 ||
+    jsonLd.some((ld) => (ld as Record<string, unknown>).author !== undefined),
   date:
     $(
       'meta[property="article:published_time"], meta[property="article:modified_time"], time[datetime]',
-    ).length > 0,
+    ).length > 0 ||
+    jsonLd.some((ld) => {
+      const obj = ld as Record<string, unknown>;
+      return obj.datePublished || obj.dateModified;
+    }),
 }));
 
 export const answerFirst: Check = {
@@ -197,7 +203,7 @@ export const citationReadiness: Check = {
 
     for (const page of pages) {
       const parsed = parsePage(page);
-      const elements = contentElements(page);
+      const elements = contentSignals(page);
       let pageScore = 0;
       const text = parsed.text.toLowerCase();
 
@@ -245,13 +251,7 @@ export const freshnessSignals: Check = {
     let pagesWithDates = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasDateInSchema = parsed.jsonLd.some((ld) => {
-        const obj = ld as Record<string, unknown>;
-        return obj.datePublished || obj.dateModified;
-      });
-
-      if (hasDateInSchema || contentElements(page).date) pagesWithDates++;
+      if (contentSignals(page).date) pagesWithDates++;
     }
 
     const score = pages.length > 0 ? Math.round((pagesWithDates / pages.length) * 100) : 0;
@@ -280,13 +280,7 @@ export const authorAttribution: Check = {
     let pagesWithAuthor = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasAuthorSchema = parsed.jsonLd.some(
-        (ld) => (ld as Record<string, unknown>).author !== undefined,
-      );
-      const { authorMeta, authorLink } = contentElements(page);
-
-      if (hasAuthorSchema || authorMeta || authorLink) pagesWithAuthor++;
+      if (contentSignals(page).author) pagesWithAuthor++;
     }
 
     const score = pages.length > 0 ? Math.round((pagesWithAuthor / pages.length) * 100) : 0;

@@ -3,7 +3,6 @@ import {
   extractLocalBusinessFromJsonLd,
   extractLocalBusinessFromMicrodata,
 } from "../../generate/local-business.js";
-import { parsePage } from "../../shared/html-parser.js";
 import { linksLike, pageFact } from "../../shared/page-facts.js";
 import { parseRobots } from "../../shared/robots.js";
 import { DetailRows } from "../shared/detail-rows.js";
@@ -100,6 +99,12 @@ export const localBusinessNapStructured: Check = {
   },
 };
 
+/** Undefined when the JSON-LD of the page names no business. */
+const hasStructuredHours = pageFact((page, { jsonLd, canonical }) => {
+  const business = extractLocalBusinessFromJsonLd(jsonLd, page.url, canonical);
+  return business ? (business.hours?.length ?? 0) > 0 : undefined;
+});
+
 export const localBusinessHoursJsonLd: Check = {
   id: "local-business-hours-jsonld",
   name: "Business hours in JSON-LD",
@@ -111,11 +116,10 @@ export const localBusinessHoursJsonLd: Check = {
     let hasHours = false;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const biz = extractLocalBusinessFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
-      if (!biz) continue;
+      const hours = hasStructuredHours(page);
+      if (hours === undefined) continue;
       foundJsonLd = true;
-      if (biz.hours && biz.hours.length > 0) {
+      if (hours) {
         hasHours = true;
         break;
       }
