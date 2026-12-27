@@ -1,7 +1,7 @@
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
 import { fetchPage } from "../shared/fetcher.js";
-import { limitKeptDoms, parsePage } from "../shared/html-parser.js";
+import { limitKeptDoms, MAX_JSON_LD_VALUES, parsePage } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
@@ -322,7 +322,7 @@ function computeWarnings(
     warnings.push({
       id: "html-limits-exceeded",
       title: "Some pages were read only in part",
-      message: `These pages are over a parsing limit (${MAX_DOM_DEPTH} nested elements, ${MAX_DOM_NODES} elements or ${MAX_DOM_ATTRIBUTES} attributes). Content past the limit was not scored.`,
+      message: `These pages are over a parsing limit (${MAX_DOM_DEPTH} nested elements, ${MAX_DOM_NODES} elements or ${MAX_DOM_ATTRIBUTES} attributes; fewer or shorter ones when they are nested deeply; or ${MAX_JSON_LD_VALUES} values of JSON-LD). Content past the limit was not scored.`,
       details: partlyRead.join(", "),
     });
   }

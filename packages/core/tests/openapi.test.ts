@@ -237,6 +237,40 @@ describe("probeOpenAPIPaths", () => {
     expect(result?.title).toBe("Swagger UI Discovered");
   });
 
+  it("stops to follow Swagger UI URLs of a slow site", async () => {
+    let now = Date.now();
+    const clock = vi.spyOn(Date, "now").mockImplementation(() => now);
+    let followed = 0;
+    mockFetchText.mockImplementation(async (url) => {
+      if (url.includes("/slow/")) {
+        followed++;
+        now += 10_000;
+        return null;
+      }
+      const spec = `/slow/${encodeURIComponent(new URL(url).pathname)}.json`;
+      return {
+        text: `<div id="swagger-ui"></div><script>SwaggerUIBundle({ url: "${spec}" })</script>`,
+        status: 200,
+      };
+    });
+    await probeOpenAPIPaths("https://example.com", opts);
+    clock.mockRestore();
+    expect(followed).toBe(7);
+  });
+
+  it("reads a changed document again", () => {
+    const spec = {
+      openapi: "3.0.0",
+      paths: { "/a": { get: { parameters: [{ $ref: "#/components/parameters/p" }] } } },
+      components: { parameters: { p: { name: "old", in: "query" } } },
+    };
+    const read = () =>
+      parseOpenAPISpec(spec, "https://example.com/openapi.json")?.endpoints[0].parameters[0].name;
+    expect(read()).toBe("old");
+    spec.components.parameters.p = { name: "new", in: "query" };
+    expect(read()).toBe("new");
+  });
+
   it("does not follow Swagger UI URLs when direct probe succeeds", async () => {
     const swaggerUIHtml = `<html><div id="swagger-ui"></div><script>SwaggerUIBundle({ url: "/internal/spec.json" })</script></html>`;
     const specJson = JSON.stringify({

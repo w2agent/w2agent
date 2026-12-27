@@ -13,9 +13,12 @@ export function mdDescription(value: string): string {
   return oneLine(value).replace(/[\\[\]<>]/g, "\\$&");
 }
 
-/** Table cell for a value that is a web address or plain text. */
+/** Table cell: only the characters that end the cell or start HTML or a link are changed. */
 export function mdCell(value: string): string {
-  return /^https?:\/\//i.test(value) ? mdUrl(value).replace(/\|/g, "%7C") : mdText(value);
+  if (/^https?:\/\//i.test(value)) {
+    return value.replace(/[\s|<>]|\](?=\()/g, encodeURIComponent);
+  }
+  return oneLine(value).replace(/[\\|<]|\](?=\()/g, "\\$&");
 }
 
 /**

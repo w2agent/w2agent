@@ -32,7 +32,7 @@ export const MAX_DOM_ATTRIBUTES = 250_000;
  * work of any such read. Content after the limit, level by level, is dropped.
  */
 export const MAX_NODE_LEVELS = 4_000_000;
-export const MAX_ATTRIBUTE_LEVELS = 100_000_000;
+export const MAX_ATTRIBUTE_LEVELS = 200_000_000;
 
 /** Text joined from several nodes: nested ones repeat the same text, up to MAX_DOM_DEPTH times. */
 const MIN_JOINED_TEXT_LIMIT = 4_000_000;

@@ -27,19 +27,28 @@ function activeProxies(env: NodeJS.ProcessEnv): string[] {
   });
 }
 
+const withoutBrackets = (host: string) => host.replace(/^\[|\]$/g, "");
+
+/** Cloud machines answer on such an address with their credentials. No site has one. */
+const isLinkLocal = (address: string) => /^(169\.254\.|fe[89ab])/i.test(address);
+
 function endpoint({ hostname, port, protocol }: Connected["connectParams"]): string {
-  return `${hostname}:${port || (protocol === "https:" ? 443 : 80)}`;
+  return `${withoutBrackets(hostname)}:${port || (protocol === "https:" ? 443 : 80)}`;
 }
 
 /**
  * The user names a site, but its redirects, links and metadata name other hosts. They must not send
  * this machine to its own network. Until `stop`, every fetch of the process may reach public
- * addresses, `allowedHosts`, and the start host if all its addresses are private (an intranet site).
+ * addresses and `allowedHosts`. If all addresses of the start host are private (an intranet site),
+ * these addresses are allowed too, for that name and the ports of a site only: the owner of any name
+ * can make it private.
  * Each request is checked by name, and each connection by the address that it really has, because a
  * name can change its answer in between.
  *
  * No guard when the start is a private address or localhost: the user works on that network. A DNS
  * answer never turns the guard off, because the owner of the site controls it.
+ *
+ * One run per process: a second run shares the connections and the subscription of the first.
  */
 export async function publicSiteGuard(
   startUrl: string,
@@ -52,13 +61,23 @@ export async function publicSiteGuard(
 
   // A failed lookup decides nothing: fetch looks the name up itself, or its proxy does.
   const addressesOf = (hostname: string) =>
-    resolve(hostname.replace(/^\[|\]$/g, "")).then(
+    resolve(withoutBrackets(hostname)).then(
       (records) => records.map((record) => record.address),
-      () => [],
+      (): string[] => [],
     );
-  const exempt = new Set(allowedHosts.map((host) => host.toLowerCase()));
+  const exempt = new Set(allowedHosts.map((host) => withoutBrackets(host.toLowerCase())));
   const startAddresses = await addressesOf(startHost);
-  if (startAddresses.length > 0 && startAddresses.every(isPrivateHost)) exempt.add(startHost);
+  const isIntranet =
+    startAddresses.length > 0 &&
+    startAddresses.every((address) => isPrivateHost(address) && !isLinkLocal(address));
+  const sitePorts = new Set(["80", "443", new URL(startUrl).port]);
+  const mayReach = (hostname: string, port: string, address: string) =>
+    !isPrivateHost(address) ||
+    exempt.has(withoutBrackets(hostname)) ||
+    (isIntranet &&
+      hostname === startHost &&
+      sitePorts.has(port) &&
+      startAddresses.includes(address));
 
   let noticed = false;
   const refuse = (hostname: string) => {
@@ -79,19 +98,20 @@ export async function publicSiteGuard(
     const remote = `${address}:${socket.remotePort}`;
     // Through a proxy, the connection for a site has the address of the proxy.
     if (proxies.has(endpoint(connectParams))) proxyAddresses.add(remote);
-    if (proxyAddresses.has(remote) || exempt.has(hostname) || !isPrivateHost(address)) return;
+    if (proxyAddresses.has(remote) || mayReach(hostname, String(socket.remotePort), address))
+      return;
     refuse(hostname);
     socket.destroy(new Error(`${hostname} has a private address`));
   };
   subscribe(CONNECTED, onConnected);
 
   const guard = async (url: string) => {
-    const { hostname } = new URL(url);
-    if (exempt.has(hostname)) return true;
-    const isPrivate =
-      isPrivateHost(hostname) || (await addressesOf(hostname)).some((a) => isPrivateHost(a));
-    if (isPrivate) refuse(hostname);
-    return !isPrivate;
+    const { hostname, port, protocol } = new URL(url);
+    const realPort = port || (protocol === "https:" ? "443" : "80");
+    const addresses = isPrivateHost(hostname) ? [hostname] : await addressesOf(hostname);
+    const isAllowed = addresses.every((address) => mayReach(hostname, realPort, address));
+    if (!isAllowed) refuse(hostname);
+    return isAllowed;
   };
   return Object.assign(guard, { stop: () => void unsubscribe(CONNECTED, onConnected) });
 }

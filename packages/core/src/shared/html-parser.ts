@@ -110,23 +110,29 @@ function jsonLdSources($: HtmlQuery): string[] {
 }
 
 /** Values in all JSON-LD of a page. Two bytes of source can become an object of 50 bytes. */
-const MAX_JSON_LD_VALUES = 400_000;
+export const MAX_JSON_LD_VALUES = 400_000;
 
-function parseJsonLd(sources: string[]): unknown[] {
+function parseJsonLd(sources: string[]): { values: unknown[]; truncated: boolean } {
   const values: unknown[] = [];
+  let truncated = false;
   let left = MAX_JSON_LD_VALUES;
   for (const source of sources) {
-    for (let i = 0; i < source.length && left >= 0; i++) {
+    let size = 0;
+    for (let i = 0; i < source.length && size <= left; i++) {
       const code = source.charCodeAt(i);
-      if (code === 44 || code === 91 || code === 123) left--; // , [ {
+      if (code === 44 || code === 91 || code === 123) size++; // , [ {
     }
-    if (left < 0) break;
+    if (size > left) {
+      truncated = true;
+      continue;
+    }
+    left -= size;
     try {
       const value: unknown = JSON.parse(source);
       if (value !== null) values.push(value);
     } catch {}
   }
-  return values;
+  return { values, truncated };
 }
 
 export function parseHTML(html: string): ParsedPage {
@@ -213,7 +219,7 @@ export function parseHTML(html: string): ParsedPage {
     metaDescription,
     h1,
     headings,
-    jsonLd,
+    jsonLd: jsonLd.values,
     ogTags,
     links,
     text,
@@ -230,7 +236,7 @@ export function parseHTML(html: string): ParsedPage {
     charset,
     viewport,
     alternateLinks,
-    truncated: truncated || visible.truncated,
+    truncated: truncated || visible.truncated || jsonLd.truncated,
   };
 }
 
@@ -279,7 +285,7 @@ export function parsePage(page: { html: string }): ParsedPage {
     if (sources.reduce((sum, source) => sum + source.length, 0) > MAX_KEPT_JSON_LD) {
       Object.defineProperty(parsed, "jsonLd", {
         enumerable: true,
-        get: () => parseJsonLd(sources),
+        get: () => parseJsonLd(sources).values,
       });
     }
   }

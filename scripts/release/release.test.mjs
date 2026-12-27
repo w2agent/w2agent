@@ -8,7 +8,7 @@ import { compareRuns } from "./hostile-verdict.mjs";
 import { makeTempDir, ROOT } from "./lib.mjs";
 
 /** Runs publish.mjs with a stand-in for npm. `published` are the versions that npm knows. */
-function publish(flag, versions, published = []) {
+function publish(flag, versions, published = [], tag = `v${versions.w2agent}`) {
   const dir = makeTempDir();
   const log = path.join(dir, "npm.log");
   const npm = path.join(dir, "npm");
@@ -32,7 +32,7 @@ fi
   });
   const result = spawnSync(
     process.execPath,
-    [path.join(ROOT, "scripts/release/publish.mjs"), flag, ...tarballs],
+    [path.join(ROOT, "scripts/release/publish.mjs"), flag, tag, ...tarballs],
     { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: "utf8" },
   );
   const lines = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
@@ -72,12 +72,22 @@ test("nothing is published when the kind of the release and the versions disagre
   }
 });
 
-test("publish.yml gives publish.mjs the prerelease flag and both tarballs", () => {
+test("a tag that is not the version of the commit publishes nothing", () => {
+  const versions = { [CORE]: "0.2.2", w2agent: "0.1.2" };
+  const all = [`${CORE}@0.2.2`, "w2agent@0.1.2"];
+  for (const published of [[], all]) {
+    const { status, tags } = publish("false", versions, published, "v0.1.3");
+    assert.notEqual(status, 0);
+    assert.deepEqual(tags, []);
+  }
+});
+
+test("publish.yml gives publish.mjs the prerelease flag, the tag and both tarballs", () => {
   const workflow = readFileSync(path.join(ROOT, ".github/workflows/publish.yml"), "utf8");
   assert.match(workflow, /types: \[published\]/);
   assert.match(
     workflow,
-    /node scripts\/release\/publish\.mjs "\$\{\{ github\.event\.release\.prerelease \}\}" "\$RUNNER_TEMP"\/core\/\*\.tgz "\$RUNNER_TEMP"\/cli\/\*\.tgz/,
+    /PRERELEASE: \$\{\{ github\.event\.release\.prerelease \}\}\n\s+RELEASE_TAG: \$\{\{ github\.event\.release\.tag_name \}\}\n\s+run: node scripts\/release\/publish\.mjs "\$PRERELEASE" "\$RELEASE_TAG" "\$RUNNER_TEMP"\/core\/\*\.tgz "\$RUNNER_TEMP"\/cli\/\*\.tgz/,
   );
 });
 
@@ -102,6 +112,10 @@ test("the hostile test fails a broken limit, a crash and a clearly worse result"
   const refused = { ...good, outcome: "exit 1", result: undefined };
   assert.deepEqual(compareRuns({ expect: "error" }, { old: refused, new: refused }), []);
   assert.equal(compareRuns({ expect: "error" }, { old: refused, new: good }).length, 1);
+  for (const stderr of ["TypeError: x is not a function", "    at main (file:///a.js:1:2)"]) {
+    const crashed = { ...refused, stderr };
+    assert.equal(compareRuns({ expect: "error" }, { old: refused, new: crashed }).length, 1);
+  }
 });
 
 test("the score comparison names each check that differs, except the measured times", () => {
@@ -118,6 +132,10 @@ test("the score comparison names each check that differs, except the measured ti
   );
   const timeMoved = report(49, check("a", 1), check("response-time", 60));
   assert.deepEqual(compareReports(before, timeMoved), []);
+  const otherMessage = report(20, check("a", 1), check("response-time", 100, "90 ms"));
+  assert.deepEqual(compareReports(before, otherMessage), ["score"]);
+  const lower = { ...timeMoved, categories: [...timeMoved.categories, { score: 10, checks: [] }] };
+  assert.deepEqual(compareReports(before, lower), ["category score", "score"]);
   const sameTime = report(49, check("a", 1), check("response-time", 100, "80 ms"));
   assert.deepEqual(compareReports(before, sameTime), ["score"]);
   assert.deepEqual(compareReports(before, report(50, check("a", 0))), ["a"]);

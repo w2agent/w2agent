@@ -72,7 +72,7 @@ Never run `npm publish` from a package directory: npm does not rewrite the `work
 
 First release of a new package: npm needs the package to exist before a trusted publisher can be configured for it, so publish a prerelease by hand from a `pnpm pack` tarball. The trusted publisher must allow `npm publish`, and a new configuration expires without a successful publish within 2 days. Final versions always come from `publish.yml`; cut the release from a commit whose CI passed.
 
-A prerelease version such as `0.1.2-rc.0` goes to the npm tag `next`, a final version to `latest` (`scripts/release/publish.mjs`). Nothing is published when the version and the kind of the GitHub release disagree.
+A prerelease version such as `0.1.2-rc.0` goes to the npm tag `next`, a final version to `latest` (`scripts/release/publish.mjs`). Nothing is published when the version and the kind of the GitHub release disagree, or when the release tag is not `v` and the version of `w2agent`.
 
 ### Release checklist
 

@@ -14,7 +14,8 @@ export function isPrivateHost(hostname: string): boolean {
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   if (host === "ip6-localhost" || host === "ip6-loopback") return true;
 
-  if (PRIVATE_IPV4_PATTERNS.some((re) => re.test(host))) return true;
+  // A public name can start with the same digits: 10.example.com
+  if (/^\d+\.\d+\.\d+\.\d+$/.test(host)) return PRIVATE_IPV4_PATTERNS.some((re) => re.test(host));
 
   // IPv6 loopback / link-local / unique-local
   if (host === "::1" || host === "::") return true;

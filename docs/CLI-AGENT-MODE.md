@@ -214,12 +214,12 @@ Every other mention of the crawl host is reported in `warnings` (on stderr in hu
 | Start URL | What the run may reach |
 |---|---|
 | `localhost`, `*.localhost` or a private IP address | everything, as before |
-| a name whose addresses are all private (an intranet site) | that host, and public addresses |
+| a name whose addresses are all private (an intranet site) | these addresses under that name, on port 80, 443 and the port of the start URL; and public addresses |
 | any other name | public addresses only |
 
 Each name is checked before the request. The address of each connection is checked again before a request is sent on it, so a name that changes its answer in between does not help the site. Behind a proxy (`NODE_USE_ENV_PROXY`), the proxy looks up the names, so only names that this machine can resolve are checked.
 
-`--allow-host <host>` allows one more private host, for example the login host of an intranet site, or a start host that has a public and a private address. The first refused host is named on stderr with this option.
+`--allow-host <host>` allows one more private host, for example the login host of an intranet site, another port of it, or a start host that has a public and a private address. The first refused host is named on stderr with this option.
 
 Limits: tools that use the core package directly get this protection only when they pass their own `isAllowedTarget`. On Node 20 an HTTPS connection to a refused address is opened and closed, but no request is sent on it.
 

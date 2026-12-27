@@ -1,3 +1,4 @@
+import { channel } from "node:diagnostics_channel";
 import dns from "node:dns";
 import http from "node:http";
 import type { AddressInfo } from "node:net";
@@ -105,6 +106,31 @@ describe("publicSiteGuard by name and DNS answer", () => {
     expect(await guard?.("http://10.0.0.1/")).toBe(false);
   });
 
+  it("keeps the guard for a public name that starts like a private address", async () => {
+    const guard = await guardFor("https://10.site.test/", [], async () => [{ address: PUBLIC }]);
+    expect(await guard?.("http://10.0.0.1/")).toBe(false);
+    expect(await guard?.("https://127.other.test/")).toBe(true);
+  });
+
+  it("allows an intranet start only at its first address and at the ports of a site", async () => {
+    let answer = "10.0.0.1";
+    const guard = await guardFor("http://intranet.test:8080/", [], async () => [
+      { address: answer },
+    ]);
+    expect(await guard?.("http://intranet.test:8080/a")).toBe(true);
+    expect(await guard?.("https://intranet.test/a")).toBe(true);
+    expect(await guard?.("http://intranet.test:6379/")).toBe(false);
+    answer = "127.0.0.1";
+    expect(await guard?.("http://intranet.test:8080/a")).toBe(false);
+  });
+
+  it("never allows a start name with a link-local address, where clouds keep credentials", async () => {
+    const guard = await guardFor("http://site.test/", [], async () => [
+      { address: "169.254.169.254" },
+    ]);
+    expect(await guard?.("http://site.test/")).toBe(false);
+  });
+
   it("allows a private host that the user allowed", async () => {
     const guard = await guardFor("https://intranet.test/", ["Wiki.Intranet.test"]);
     expect(await guard?.("https://wiki.intranet.test/")).toBe(true);
@@ -160,6 +186,44 @@ describe("publicSiteGuard at connect time", () => {
     expect(requests).toEqual([]);
   });
 
+  it("sends nothing when a start name moves from one private address to another", async () => {
+    connectToLoopback();
+    let answer = "10.0.0.1";
+    const guard = await guardFor(`http://site.test:${port}/`, [], async () => [
+      { address: answer },
+    ]);
+    answer = PUBLIC;
+    expect((await page("site.test", guard)).status).toBe(0);
+    expect(requests).toEqual([]);
+  });
+
+  it("allows an IPv6 host with and without brackets", async () => {
+    for (const host of ["[::1]", "::1"]) {
+      const guard = await guardFor("https://site.test/", [host]);
+      expect(await guard?.("http://[::1]:1/")).toBe(true);
+      const socket = { remoteAddress: "::1", remotePort: 1, destroy: vi.fn() };
+      const connectParams = { hostname: "::1", port: 1, protocol: "http:" };
+      channel("undici:client:connected").publish({ socket, connectParams });
+      expect(socket.destroy).not.toHaveBeenCalled();
+      guard?.stop();
+    }
+  });
+
+  it("allows a proxy on an IPv6 address", async () => {
+    const env = { NODE_USE_ENV_PROXY: "1", HTTP_PROXY: "http://[::1]:8080" };
+    await guardFor("https://site.test/", [], resolve, env);
+    const socket = { remoteAddress: "::1", remotePort: 8080, destroy: vi.fn() };
+    const connected = channel("undici:client:connected");
+    connected.publish({ socket, connectParams: { hostname: "::1", port: 8080 } });
+    connected.publish({ socket, connectParams: { hostname: "site.test", port: 443 } });
+    expect(socket.destroy).not.toHaveBeenCalled();
+    connected.publish({
+      socket: { ...socket, remotePort: 9 },
+      connectParams: { hostname: "site.test", port: 9 },
+    });
+    expect(socket.destroy).toHaveBeenCalledOnce();
+  });
+
   it("covers a fetch that was given no guard", async () => {
     connectToLoopback();
     await guardFor("https://site.test/");
@@ -169,7 +233,9 @@ describe("publicSiteGuard at connect time", () => {
 
   it("lets an intranet start and an allowed host through", async () => {
     connectToLoopback();
-    const guard = await guardFor("https://intranet.test/", ["wiki.intranet.test"]);
+    const loopback = async () => [{ address: "127.0.0.1" }];
+    const start = `http://intranet.test:${port}/`;
+    const guard = await guardFor(start, ["wiki.intranet.test"], loopback);
     expect((await page("intranet.test", guard)).status).toBe(200);
     expect((await page("wiki.intranet.test", guard)).status).toBe(200);
   });

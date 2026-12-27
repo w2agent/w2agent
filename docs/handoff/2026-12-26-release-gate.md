@@ -149,3 +149,33 @@ A review of the commit of Task 3 named three gaps. Each was reproduced with a fa
 - Intranet sites that redirect to another private host need `--allow-host` now.
 
 **Touches**: `packages/cli/src/target-guard.ts`, `packages/cli/src/commands/`, `packages/core/src/shared/url-policy.ts`, `docs/CLI-AGENT-MODE.md`, `packages/github-action/tests/action.test.mjs`.
+
+## Task 5: findings of the whole-run review
+
+Two reviewers read the whole run and the guard fix: one fresh Claude reviewer and one of another model family. Each finding was reproduced with a failing test or a direct probe before its fix, except where the table says otherwise. This entry replaces the statements of Tasks 3 and 4 that it contradicts.
+
+| Finding | Result |
+|---|---|
+| A public name that starts like a private address (digits and a dot) counted as private. As a start it turned the guard off; as a link it was refused | Fixed: the IPv4 patterns apply to a complete address only |
+| The first DNS answer of a start name could make that name exempt for each address and port | Fixed: an intranet start is allowed only at the addresses of its first answer and on the ports 80, 443 and its own. Never at a link-local address |
+| IPv6 literals of a proxy or of `--allow-host` did not match, because Node reports them without brackets | Fixed |
+| Two runs in one process share connections and the subscription | Not changed: the CLI has one run per process. Written at the function |
+| `compare-scores.mjs` excused any score change when only the text of the response time check changed | Fixed: only a changed score of that check excuses it, and the scores of the other categories must be equal |
+| A release tag that is not the version of the commit ended green and published nothing | Fixed: it fails |
+| The hostile test accepted a stack trace as an "error message", and repeated a native crash | Fixed |
+| JSON-LD over the limit hid the later blocks without a warning | Fixed: only the large block is skipped, and the page counts as read in part |
+| With `--sections`, other pages could use the text limit of the site first | Fixed |
+| A document that the caller changed was read with old references | Fixed |
+| A name with a hash could still be used twice | Fixed |
+| Long file names and ordinary names in the product catalog changed against 0.1.1 | Fixed: names up to 255 bytes stay, and only characters that end a cell or start HTML or a link are escaped |
+| Many inline images inside 52 levels were over the attribute limit | Limit doubled: a page of 2 MB can have 100 levels. New hostile case |
+| Five fixes had no test that fails without them | Tests added |
+
+**Decisions**
+- The wall limit of the four hostile cases that only wait is now 300 s, not 240 s. The run ends after the sum of its request time limits, which is 232 to 239 s for "100 pages never answer". 0.1.1 does not end at all.
+
+**Open limits**
+- A start name of which the owner controls the DNS can still point to one private address on port 80, 443 or its own port. This is the same as an intranet site, and the CLI cannot tell them apart. The answer goes to the user only.
+- An intranet site whose addresses change during the run, or with links to its other ports, needs `--allow-host`.
+
+**Touches**: `packages/cli/src/target-guard.ts`, `packages/core/src/{audit,generate,shared}`, `scripts/release/`, `.github/workflows/publish.yml`, `AGENTS.md`, `docs/CLI-AGENT-MODE.md`.

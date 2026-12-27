@@ -32,7 +32,19 @@ export function compareReports(old, candidate) {
   if (JSON.stringify(old.platform) !== JSON.stringify(candidate.platform)) {
     differences.push("platform");
   }
-  const timeMovedIt = [...TIMED].some((id) => before.get(id) !== after.get(id));
+  const timedScores = (report) =>
+    report.categories
+      .flatMap((c) => c.checks)
+      .filter((check) => TIMED.has(check.id))
+      .map((check) => check.score)
+      .join();
+  const otherScores = (report) =>
+    report.categories
+      .filter((c) => !c.checks.some((check) => TIMED.has(check.id)))
+      .map((c) => c.score)
+      .join();
+  if (otherScores(old) !== otherScores(candidate)) differences.push("category score");
+  const timeMovedIt = timedScores(old) !== timedScores(candidate);
   if (old.overallScore !== candidate.overallScore && (differences.length > 0 || !timeMovedIt)) {
     differences.push("score");
   }

@@ -106,7 +106,7 @@ await Promise.all([
 async function repeatFailed(runs) {
   if (compareRuns(runs.job, runs).length === 0) return;
   // Load does not cause these.
-  if (/memory|^exit [1-9]/.test(runs.new.outcome)) return;
+  if (/memory|^exit ([1-9]|SIG)/.test(runs.new.outcome)) return;
   for (const [side, cli] of [
     ["new", newCli],
     ["old", oldCli],

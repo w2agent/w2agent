@@ -46,6 +46,8 @@ const post = (ref) => ({
 });
 
 const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
+/** These runs end after the sum of the request time limits, about 240 s for two crawls. */
+const WAITING = 300;
 const BOTH = ["audit", "generate"];
 
 /**
@@ -65,6 +67,12 @@ export const CASES = [
   { name: "unclosed tags", site: hostile(repeat("<script", PAGE_BYTES)) },
   { name: "nested articles", site: hostile("<article>".repeat(480) + repeat("a b ", PAGE_BYTES)) },
   { name: "dense markup", site: hostile(repeat("<p a=1 b=2>x<i></i>", PAGE_BYTES)) },
+  {
+    name: "nested long attributes",
+    site: hostile(
+      "<div>".repeat(100) + repeat(`<img src="data:,${"a".repeat(60_000)}">`, PAGE_BYTES),
+    ),
+  },
   {
     name: "shared labels",
     site: hostile(
@@ -218,25 +226,25 @@ export const CASES = [
     name: "all other files never end",
     site: { "/": HOME, "/*": TRICKLE },
     idle: true,
-    limits: { wall: 240 },
+    limits: { wall: WAITING },
   },
   {
     name: "all other files never answer",
     site: { "/": HOME, "/*": STALL },
     idle: true,
-    limits: { wall: 240 },
+    limits: { wall: WAITING },
   },
   {
     name: "100 pages never end",
     site: { ...hundred(TEXT), "/docs/*": TRICKLE },
     idle: true,
-    limits: { wall: 240 },
+    limits: { wall: WAITING },
   },
   {
     name: "100 pages never answer",
     site: { ...hundred(TEXT), "/docs/*": STALL },
     idle: true,
-    limits: { wall: 240 },
+    limits: { wall: WAITING },
   },
 
   // Large sites.

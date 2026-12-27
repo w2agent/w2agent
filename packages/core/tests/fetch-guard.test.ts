@@ -7,6 +7,7 @@ import { runAudit } from "../src/audit/engine.js";
 import { type AuditOptions, DEFAULT_OPTIONS } from "../src/audit/types.js";
 import { runGenerate } from "../src/generate/engine.js";
 import { fetchPage, fetchText, guardedFetch, TargetNotAllowedError } from "../src/index.js";
+import * as htmlParser from "../src/shared/html-parser.js";
 
 // The threat: a public site under audit steers the auditor (via redirects,
 // sitemap entries, llms.txt links, well-known probes) onto private/internal
@@ -15,6 +16,10 @@ import { fetchPage, fetchText, guardedFetch, TargetNotAllowedError } from "../sr
 // resolves privately.
 const PRIVATE = /^https?:\/\/(127\.|10\.|169\.254\.|internal\.site\.test|api\.site\.test)/;
 const isAllowedTarget = (url: string) => !PRIVATE.test(url);
+
+vi.mock("../src/shared/html-parser.js", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+}));
 
 const SITE = "https://site.test";
 
@@ -466,6 +471,14 @@ describe("runAudit threads the hook into checks", () => {
       .flatMap((c) => c.checks)
       .find((c) => c.id === "llms-txt-links-resolve");
     expect(links?.message).toBe("1/2 URLs in llms.txt resolve successfully");
+  });
+
+  it("limits the parsed pages that stay in memory", async () => {
+    const limit = vi.spyOn(htmlParser, "limitKeptDoms");
+    routes[`${SITE}/`] = ok("<html></html>");
+    await runAudit(`${SITE}/`, { maxPages: 1, requestDelay: 0, isAllowedTarget }, undefined, []);
+    expect(limit).toHaveBeenCalledOnce();
+    limit.mockRestore();
   });
 
   it("a check receives the hook as ctx", async () => {

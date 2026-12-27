@@ -1,6 +1,6 @@
 import type { HtmlQuery } from "../shared/dom.js";
 import { jsonText, parseHTML } from "../shared/html-parser.js";
-import { mdCell, mdText } from "./markdown-text.js";
+import { mdCell } from "./markdown-text.js";
 import type { GenerateContext } from "./types.js";
 
 export interface ExtractedProduct {
@@ -307,7 +307,7 @@ export function generateProductCatalog(products: ExtractedProduct[]): string {
       p.rating !== undefined
         ? `${p.rating}/5${p.reviewCount !== undefined ? ` (${p.reviewCount} reviews)` : ""}`
         : "";
-    return `| ${mdText(p.name)} | ${mdText(priceStr)} | ${mdText(availStr)} | ${ratingStr} | ${mdCell(p.url)} |`;
+    return `| ${mdCell(p.name)} | ${mdCell(priceStr)} | ${mdCell(availStr)} | ${ratingStr} | ${mdCell(p.url)} |`;
   });
 
   return [

@@ -40,4 +40,7 @@ jobs:
           cd ../cli && pnpm pack --pack-destination "$RUNNER_TEMP/cli"
 
       - name: Publish new versions
-        run: node scripts/release/publish.mjs "${{ github.event.release.prerelease }}" "$RUNNER_TEMP"/core/*.tgz "$RUNNER_TEMP"/cli/*.tgz
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/release/publish.mjs "$PRERELEASE" "$RELEASE_TAG" "$RUNNER_TEMP"/core/*.tgz "$RUNNER_TEMP"/cli/*.tgz

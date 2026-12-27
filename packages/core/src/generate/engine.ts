@@ -110,22 +110,29 @@ export async function runGenerate(
 
   // Convert all pages to markdown (deduplicate by normalized URL)
   onProgress?.("Converting pages to markdown...");
-  const markdownPages: PageMarkdown[] = [];
   const seenUrls = new Set<string>();
-  const budget = siteBudget();
-  for (const page of pages) {
-    if (page.status !== 200 || !page.html) continue;
+  const uniquePages = pages.filter((page) => {
+    if (page.status !== 200 || !page.html) return false;
     const normalized = page.url.replace(/\/$/, "");
-    if (seenUrls.has(normalized)) continue;
+    if (seenUrls.has(normalized)) return false;
     seenUrls.add(normalized);
-    const md = htmlToMarkdown(page.html, page.url, page, budget);
-    if (md.markdown.trim()) {
-      markdownPages.push(md);
+    return true;
+  });
+  // Filter by sections if specified (homepage is always kept). These pages use the budget first.
+  const isWanted = (page: { url: string }) => matchesSections(page.url, options.sections);
+  const budget = siteBudget();
+  const converted = new Map<FetchedPage, PageMarkdown>();
+  for (const wanted of [true, false]) {
+    for (const page of uniquePages) {
+      if (isWanted(page) !== wanted) continue;
+      converted.set(page, htmlToMarkdown(page.html, page.url, page, budget));
     }
   }
-
-  // Filter by sections if specified (homepage is always kept)
-  const filteredPages = markdownPages.filter((page) => matchesSections(page.url, options.sections));
+  const markdownPages = uniquePages.flatMap((page) => {
+    const md = converted.get(page);
+    return md?.markdown.trim() ? [md] : [];
+  });
+  const filteredPages = markdownPages.filter(isWanted);
   const baseUrl = new URL(url).origin;
   const files: GeneratedFile[] = [];
   const sectionNames: string[] = [];
@@ -365,15 +372,20 @@ function extractInternalLinks(
   return [...found];
 }
 
-/** File systems allow 255 bytes for a name. */
-const MAX_FILENAME = 120;
+/** File systems allow 255 bytes for a name, here without ".md". */
+const MAX_FILENAME = 252;
 
 /** Two URLs can give the same name, and some file systems ignore case: the later one gets a hash. */
 function urlToFilename(url: string, used: Set<string>): string {
   const full = pathToFilename(url);
-  let name = full.slice(0, MAX_FILENAME);
-  if (name !== full || used.has(name.toLowerCase())) {
-    name += `-${createHash("sha256").update(url).digest("hex").slice(0, 10)}`;
+  let name = full;
+  // A site can choose a path that looks like a name with a hash.
+  for (let i = 0; name.length > MAX_FILENAME || used.has(name.toLowerCase()); i++) {
+    const hash = createHash("sha256")
+      .update(`${url}${i || ""}`)
+      .digest("hex")
+      .slice(0, 10);
+    name = `${full.slice(0, MAX_FILENAME - hash.length - 1)}-${hash}`;
   }
   used.add(name.toLowerCase());
   return name;

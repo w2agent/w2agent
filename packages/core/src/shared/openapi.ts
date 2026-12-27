@@ -188,6 +188,8 @@ export function parseOpenAPISpec(
   if (!version) return null;
 
   const isV2 = typeof version === "string" && version.startsWith("2");
+  // The caller can have changed the document since the last call.
+  resolvedRefs.delete(obj);
   const paths = obj.paths;
   if (!paths || typeof paths !== "object") return null;
 
@@ -269,7 +271,7 @@ function textLength(value: unknown): number {
 const MAX_REF_LENGTH = 2_000;
 const resolvedRefs = new WeakMap<object, Map<string, Record<string, unknown>>>();
 
-/** Thousands of parameters can share one reference, so each is followed once per file. */
+/** Thousands of parameters can share one reference, so each is followed once per call. */
 function resolveRef(ref: unknown, root: Record<string, unknown>): Record<string, unknown> {
   if (typeof ref !== "string" || ref.length > MAX_REF_LENGTH) return {};
   let known = resolvedRefs.get(root);

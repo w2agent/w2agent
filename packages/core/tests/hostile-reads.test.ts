@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { describe, expect, it, vi } from "vitest";
 import { ecommerceChecks } from "../src/audit/checks/ecommerce.js";
 import { protocolChecks } from "../src/audit/checks/protocols.js";
@@ -22,6 +23,17 @@ import {
 import { parseOpenAPISpec } from "../src/shared/openapi.js";
 import { isPrivateHost } from "../src/shared/url-policy.js";
 import { expectLinearCost } from "./helpers/linear-cost.js";
+
+const limits = vi.hoisted((): { markdown?: number } => ({}));
+vi.mock("../src/generate/html-to-markdown.js", async (importOriginal) => {
+  const module = await importOriginal<typeof import("../src/generate/html-to-markdown.js")>();
+  return {
+    ...module,
+    siteBudget: () => ({ ...module.siteBudget(), ...(limits.markdown ? limits : {}) }),
+  };
+});
+const numberedPaths = (name: string, count: number) =>
+  Array.from({ length: count }, (_, i) => `/${name}/${i}`);
 
 vi.setConfig({ testTimeout: 240_000 });
 
@@ -172,10 +184,13 @@ describe("one site that asks for a lot of work", () => {
 });
 
 describe("limits for a whole site", () => {
-  it("does not parse JSON-LD with more values than a real page", () => {
+  it("skips a JSON-LD block with more values than a real page, and says so", () => {
     const block = (json: string) => `<script type="application/ld+json">${json}</script>`;
-    const { jsonLd } = parseHTML(block('{"a":1}') + block(`[${"{},".repeat(400_000)}{}]`));
-    expect(jsonLd).toEqual([{ a: 1 }]);
+    const large = block(`[${"{},".repeat(400_000)}{}]`);
+    const page = parseHTML(block('{"a":1}') + large + block('{"b":2}'));
+    expect(page.jsonLd).toEqual([{ a: 1 }, { b: 2 }]);
+    expect(page.truncated).toBe(true);
+    expect(parseHTML(block('{"a":1}')).truncated).toBe(false);
   });
 
   it("keeps the text of a page that is nested deeply", () => {
@@ -191,6 +206,43 @@ describe("limits for a whole site", () => {
     const first = parsed.jsonLd;
     expect(first).toEqual(parseHTML(json).jsonLd);
     expect(parsed.jsonLd).not.toBe(first);
+  });
+
+  it("drops long attributes that are nested deeply", () => {
+    const image = `<img src="data:image/png;base64,${"A".repeat(60_000)}">`.repeat(32);
+    expect(parseHTML("<div>".repeat(60) + image).truncated).toBe(false);
+    expect(parseHTML("<div>".repeat(300) + image).truncated).toBe(true);
+  });
+
+  it("counts the paragraphs after a question once for each time they are read", () => {
+    const body = "<h2>Is it so?</h2><p><object>".repeat(100) + "word ".repeat(80_000);
+    const faq = generateFaq(context([body]));
+    expect(JSON.stringify(faq ?? "").length).toBeLessThan(4_500_000);
+  });
+
+  it("reads the asked sections first, up to the limit of the site", async () => {
+    const text = "<p>Some words about this page.</p>".repeat(1_000);
+    const paths = [...numberedPaths("docs", 4), ...numberedPaths("shop", 2)];
+    vi.stubGlobal("fetch", async (input: string) => {
+      const { pathname } = new URL(input);
+      if (pathname !== "/" && !paths.includes(pathname)) return new Response("", { status: 404 });
+      const body = pathname === "/" ? paths.map((p) => `<a href="${p}">x</a>`).join("") : text;
+      return new Response(`<title>T</title><main>${body}</main>`, {
+        headers: { "content-type": "text/html" },
+      });
+    });
+    limits.markdown = 70_000;
+    const lengths = async (sections?: string[]) => {
+      const { files } = await runGenerate("https://a.test", { formats: ["markdown"], sections });
+      return files.filter((f) => f.content.length > 20_000).map((f) => f.filename);
+    };
+    try {
+      expect(await lengths()).toHaveLength(2);
+      expect(await lengths(["shop"])).toEqual(["markdown/shop-0.md", "markdown/shop-1.md"]);
+    } finally {
+      limits.markdown = undefined;
+      vi.unstubAllGlobals();
+    }
   });
 
   it("stops at the text and form limit of the site", () => {
@@ -242,11 +294,16 @@ describe("names from a site", () => {
 
   it("gives every page its own file name of a legal length", async () => {
     const long = "/".concat("a".repeat(300));
-    const { files } = await generate([long, `${long}b`, "/a/b", "/a-b", "/A-B"]);
+    const headline = `/blog/${"a-long-headline-".repeat(10)}end`;
+    // The name that the second of "/a-b" and "/a/b" gets, taken by a page of the site.
+    const hash = createHash("sha256").update("https://a.test/a/b").digest("hex").slice(0, 10);
+    const paths = [`/a-b-${hash}`, "/a-b", "/a/b", "/A-B", long, `${long}b`, headline];
+    const { files } = await generate(paths);
     const names = files.map((f) => f.filename).filter((n) => n.startsWith("markdown/"));
-    expect(names).toHaveLength(6);
-    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(6);
-    for (const name of names) expect(name.length).toBeLessThan(200);
+    expect(names).toHaveLength(8);
+    expect(new Set(names.map((n) => n.toLowerCase())).size).toBe(8);
+    for (const name of names) expect(name.replace("markdown/", "").length).toBeLessThan(256);
+    expect(names).toContain(`markdown/${headline.slice(1).replace("/", "-")}.md`);
     expect(names).toContain("markdown/index.md");
   });
 });
@@ -262,8 +319,14 @@ describe("site text in Markdown tables", () => {
       ].map((p: object) => ({ url: "https://a.test/a|b", ...p })) as never,
     );
     expect(table.split("\n")).toHaveLength(5);
-    expect(table).not.toMatch(/(?<!\\)<img|(?<!\\)\[l/);
+    expect(table).not.toMatch(/(?<!\\)<img|(?<!\\)\]\(/);
     expect(table).toContain("| Plain | $2.00 |  |  | https://a.test/p |");
+  });
+
+  it("keeps ordinary names and addresses of products as they are", () => {
+    const product = { name: "Salt & Pepper [2-pack]", url: "https://a.test/p_(1)", price: 5 };
+    const table = generateProductCatalog([product] as never);
+    expect(table).toContain("| Salt & Pepper [2-pack] | $5.00 |  |  | https://a.test/p_(1) |");
   });
 
   it("stays in its cell of the business info", () => {
@@ -274,6 +337,15 @@ describe("site text in Markdown tables", () => {
 });
 
 describe("isPrivateHost", () => {
+  it.each([
+    "10.example.com",
+    "127.0.0.1.example.com",
+    "230.example.com",
+    "100.64.example.com",
+  ])("is false for the public name %s", (host) => {
+    expect(isPrivateHost(host)).toBe(false);
+  });
+
   it.each([
     "[::ffff:7f00:1]",
     "::ffff:10.0.0.1",
