@@ -40,10 +40,11 @@ export function keptFact<T>(
 export function linksLike(matches: (url: URL) => boolean): (page: FetchedPage) => string[] {
   return pageFact((page, { links }) => {
     const found = new Map<string, string>();
+    const base = URL.canParse(page.url) ? new URL(page.url).origin : undefined;
     for (const href of new Set(links.map((link) => link.href))) {
       if (found.size >= MAX_PAGE_LINKS) break;
       try {
-        const url = new URL(href, new URL(page.url).origin);
+        const url = new URL(href, base);
         const key = url.origin + url.pathname;
         if (!found.has(key) && matches(url)) found.set(key, href);
       } catch {

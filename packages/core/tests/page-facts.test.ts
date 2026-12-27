@@ -9,7 +9,7 @@ import { findCrawledSearchAction } from "../src/generate/search-action.js";
 import type { GenerateContext } from "../src/generate/types.js";
 import { detectTools } from "../src/index.js";
 import { parseHTML, parseOnce } from "../src/shared/html-parser.js";
-import { readPageFacts } from "../src/shared/page-facts.js";
+import { linksLike, readPageFacts } from "../src/shared/page-facts.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -43,6 +43,16 @@ describe("a check that reads few links of a page", () => {
     });
     expect(result.status).not.toBe("pass");
     expect(result.message).toContain("/checkout");
+  });
+
+  it("reads the links of a page with a very long address once", () => {
+    const long = page(
+      many((i) => `<a href="/p/${i}">x</a>`),
+      `https://a.test/?${"q".repeat(900_000)}`,
+    );
+    const start = performance.now();
+    expect(linksLike(() => false)(long)).toEqual([]);
+    expect(performance.now() - start).toBeLessThan(1_000);
   });
 
   it("does not take a link to another host for one with the same path", async () => {
