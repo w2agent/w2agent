@@ -70,7 +70,7 @@ Every check returns one of five statuses:
 
 `error` is excluded the same way, and also from impact estimates and `topIssues`. The ids of non-tracked `error` results are listed in the `unmeasured-checks` report warning.
 
-**Parse limits.** HTML is read up to 512 nested nodes, 100,000 elements and comments, and 250,000 attributes per page. The limits are far above ordinary pages and stop a hostile page from exhausting the auditor. Of a page over a limit, only the part inside it is scored, and the page is listed in the `html-limits-exceeded` report warning.
+**Parse limits.** HTML is read up to 512 nested nodes, 100,000 elements and comments, and 250,000 attributes per page. The limits are far above ordinary pages and stop a hostile page from exhausting the auditor. Of a page over a limit, only the part inside it is scored, and the page is listed in the `html-limits-exceeded` report warning. A response body must arrive within 30 seconds of its headers, or within the request timeout if that is longer; otherwise the resource counts as unreadable.
 
 A `skip` result carries a score (usually 0; `forms-structured`, `nextjs-well-known-served`, `shopify-product-schema` and `docusaurus-versioned-docs` return 100), but because skipped results are excluded from every computation below, that number is never used.
 

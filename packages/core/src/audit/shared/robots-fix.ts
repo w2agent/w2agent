@@ -1,11 +1,11 @@
-import robotsParser from "robots-parser";
+import { parseRobots } from "../../shared/robots.js";
 import { BOT_TOKENS, type BotPurpose } from "./bot-tokens.js";
 
 export function findBlockedTokens(
   robotsTxt: string,
   baseUrl: string,
 ): Record<BotPurpose, string[]> {
-  const robots = robotsParser(`${baseUrl}/robots.txt`, robotsTxt);
+  const robots = parseRobots(`${baseUrl}/robots.txt`, robotsTxt);
   const blocked: Record<BotPurpose, string[]> = { user: [], search: [], training: [] };
   for (const bot of BOT_TOKENS) {
     if (bot.robotsToken && robots.isAllowed(`${baseUrl}/`, bot.token) === false) {
@@ -102,7 +102,7 @@ export function endsInOpenGroup(robotsTxt: string): boolean {
 
 function blocksRoot(rule: RobotsRule, baseUrl: string): boolean {
   if (rule.directive !== "Disallow" || !rule.value) return false;
-  const probe = robotsParser(`${baseUrl}/robots.txt`, `User-agent: *\nDisallow: ${rule.value}`);
+  const probe = parseRobots(`${baseUrl}/robots.txt`, `User-agent: *\nDisallow: ${rule.value}`);
   return probe.isAllowed(`${baseUrl}/`, "probe") === false;
 }
 

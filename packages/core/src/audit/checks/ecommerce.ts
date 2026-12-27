@@ -1,6 +1,6 @@
-import robotsParser from "robots-parser";
 import { extractFromJsonLd } from "../../generate/ecommerce.js";
 import { parsePage } from "../../shared/html-parser.js";
+import { parseRobots } from "../../shared/robots.js";
 import type { Check } from "../types.js";
 
 export function validateGtin(gtin: string): boolean {
@@ -166,7 +166,7 @@ export const ecommerceCheckoutAccessible: Check = {
     const blockedPaths: string[] = [];
 
     if (metadata.robotsTxt) {
-      const robots = robotsParser(`${metadata.baseUrl}/robots.txt`, metadata.robotsTxt);
+      const robots = parseRobots(`${metadata.baseUrl}/robots.txt`, metadata.robotsTxt);
       for (const path of checkoutPaths) {
         const fullUrl = `${metadata.baseUrl}${path}`;
         if (!robots.isAllowed(fullUrl, "*")) {

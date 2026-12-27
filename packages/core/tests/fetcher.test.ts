@@ -4,6 +4,7 @@ import {
   fetchText,
   MAX_HTML_BYTES,
   MAX_TEXT_BYTES,
+  MIN_BODY_TIMEOUT_MS,
   readBodyCappedDetailed,
 } from "../src/shared/fetcher.js";
 
@@ -269,5 +270,46 @@ describe("fetchText", () => {
     const result = await promise;
     expect(result).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a body that never ends", () => {
+  const trickle = () => {
+    let timer: ReturnType<typeof setInterval>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        timer = setInterval(() => controller.enqueue(new Uint8Array([32])), 1000);
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+    return new Response(body, { status: 200 });
+  };
+  const url = "https://example.com/";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => trickle()),
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("fetchPage reports a failed page", async () => {
+    const page = fetchPage(url, opts);
+    await vi.advanceTimersByTimeAsync(MIN_BODY_TIMEOUT_MS + 1);
+    expect(await page).toMatchObject({ status: 0, fetchFailure: { cause: "body-read-failed" } });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("fetchText returns null", async () => {
+    const text = fetchText(url, opts);
+    await vi.advanceTimersByTimeAsync(MIN_BODY_TIMEOUT_MS + 1);
+    expect(await text).toBeNull();
   });
 });

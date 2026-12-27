@@ -48,7 +48,7 @@ URL
 
 1. **Crawl** (`packages/core/src/audit/crawler.ts`): Fetches homepage, robots.txt, sitemap.xml, llms.txt, .well-known files, and OpenAPI probes in parallel. Then discovers and selects additional pages using smart scoring (`discoverPages()` + `selectPages()`). Respects `Crawl-delay` from robots.txt (capped at 10s).
 
-   Checks read a page through `parsePage(page)` (`packages/core/src/shared/html-parser.ts`), which parses it once per audit. All HTML goes through `loadHtml()` in `packages/core/src/shared/dom.ts`: it enforces the limits on depth, elements and attributes. Do not import an HTML parser elsewhere, and do not scan page source with a regular expression that can restart at every `<`; use `packages/core/src/shared/html-scan.ts`.
+   Checks read a page through `parsePage(page)` (`packages/core/src/shared/html-parser.ts`), which parses it once per audit. All HTML goes through `loadHtml()` in `packages/core/src/shared/dom.ts`: it enforces the limits on depth, elements and attributes. Read `robots.txt` rules through `parseRobots()` in `packages/core/src/shared/robots.ts`, not robots-parser directly. Do not import an HTML parser elsewhere, and do not scan page source with a regular expression that can restart at every `<`; use `packages/core/src/shared/html-scan.ts`.
 
 2. **Detect Platform** (`packages/core/src/adapters/registry.ts`): Iterates all registered adapters, each running `detect(pages, metadata)`. Highest confidence result wins. Returns platform ID, confidence score, and version if detectable.
 

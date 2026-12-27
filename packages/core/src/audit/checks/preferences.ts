@@ -1,4 +1,4 @@
-import robotsParser from "robots-parser";
+import { parseRobots } from "../../shared/robots.js";
 import type { Check, CheckResult, FetchedPage, SiteMetadata } from "../types.js";
 
 /**
@@ -380,6 +380,12 @@ function parseContentUsagePreferences(value: string): Record<string, DictionaryM
 /** REP allows CR, LF and CRLF line endings; a CR-only file must not be one line. */
 const ROBOTS_LINE_BREAK = /\r\n|\r|\n/;
 
+/**
+ * Characters of `signals` in one report. A key names every agent of its group, so agents and
+ * signals multiply. Only the listing stops at the limit: every line still counts for the opt-out.
+ */
+const MAX_SIGNAL_DATA = 4_000_000;
+
 interface RobotsLine {
   key: string;
   value: string;
@@ -387,6 +393,26 @@ interface RobotsLine {
   agents: string[] | undefined;
   insideManagedBlock: boolean;
 }
+
+/** Reads a group's agents once, because every line of the group asks again. */
+function oncePerGroup<T>(read: (agents: string[]) => T): (agents: string[]) => T {
+  const known = new WeakMap<string[], { value: T }>();
+  return (agents) => {
+    let entry = known.get(agents);
+    if (!entry) {
+      entry = { value: read(agents) };
+      known.set(agents, entry);
+    }
+    return entry.value;
+  };
+}
+
+const namesEveryAgent = oncePerGroup((agents) =>
+  agents.some((agent) => agent.trim().toLowerCase() === "*"),
+);
+const scopeOfAgents = oncePerGroup((agents) =>
+  agents.length > 0 ? `${agents.join("|")}.` : "(unnamed).",
+);
 
 /**
  * One pass over robots.txt that keeps RFC 9309 §2.2.1 group membership, because
@@ -446,13 +472,12 @@ function directiveLines(lines: RobotsLine[], directive: string): RobotsLine[] {
 /** A group a generic agent selects: the preamble, or a group naming "*". */
 function isGenericGroup(line: RobotsLine): boolean {
   if (line.agents === undefined) return true;
-  return line.agents.some((agent) => agent.trim().toLowerCase() === "*");
+  return namesEveryAgent(line.agents);
 }
 
 /** Key segment identifying a non-generic group in `signals`. */
 function agentScope(line: RobotsLine): string {
-  const agents = line.agents ?? [];
-  return agents.length > 0 ? `${agents.join("|")}.` : "(unnamed).";
+  return scopeOfAgents(line.agents ?? []);
 }
 
 /**
@@ -462,7 +487,7 @@ function agentScope(line: RobotsLine): string {
  */
 function coversRoot(pattern: string, baseUrl: string): boolean {
   try {
-    const probe = robotsParser(`${baseUrl}/robots.txt`, `User-agent: *\nDisallow: ${pattern}`);
+    const probe = parseRobots(`${baseUrl}/robots.txt`, `User-agent: *\nDisallow: ${pattern}`);
     return probe.isAllowed(`${baseUrl}/`, "probe") === false;
   } catch {
     return false;
@@ -551,6 +576,11 @@ export function analyzeUsagePreferences(
   const robotsLines = scanRobots(robotsTxt);
   const baseUrl = metadata.baseUrl;
   const signals: Record<string, string> = {};
+  let signalDataLeft = MAX_SIGNAL_DATA;
+  const addSignal = (key: string, value: string): void => {
+    signalDataLeft -= key.length + value.length;
+    if (signalDataLeft >= 0) signals[key] = value;
+  };
   const found = new Set<UsagePreferenceSource>();
   let forbidsTraining = false;
   let permitsTraining = false;
@@ -573,7 +603,7 @@ export function analyzeUsagePreferences(
     const inScope = isGenericGroup(line);
     const scope = inScope ? "" : agentScope(line);
     for (const [key, signal] of Object.entries(parsed)) {
-      signals[`robots-content-signal.${scope}${key}`] = signal;
+      addSignal(`robots-content-signal.${scope}${key}`, signal);
       if (key !== CONTENT_SIGNAL_TRAINING_KEY) continue;
       if (signal === "no") recordTraining(inScope, true);
       if (signal === "yes") recordTraining(inScope, false);
@@ -589,7 +619,7 @@ export function analyzeUsagePreferences(
     const inScope = genericGroup && (path === undefined || coversRoot(path, baseUrl));
     const scope = `${genericGroup ? "" : agentScope(line)}${path === undefined ? "" : `${path}.`}`;
     for (const [key, member] of Object.entries(parsed)) {
-      signals[`robots-content-usage.${scope}${key}`] = member.raw;
+      addSignal(`robots-content-usage.${scope}${key}`, member.raw);
       if (key !== AIPREF_TRAINING_KEY) continue;
       if (member.token === "n") recordTraining(inScope, true);
       if (member.token === "y") recordTraining(inScope, false);

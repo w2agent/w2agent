@@ -700,3 +700,67 @@ describe("parseOpenAPISpec path-item parameters", () => {
     expect(Object.keys(ep?.requestBody?.properties ?? {})).toEqual(["opProp"]);
   });
 });
+
+describe("a hostile spec", () => {
+  const deep = JSON.parse(`${"[".repeat(5_000)}${"]".repeat(5_000)}`);
+
+  it("keeps only text where text is expected", () => {
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.1.0",
+        info: { title: deep, description: deep },
+        servers: [{ url: deep }],
+        paths: {
+          "/a": {
+            post: {
+              parameters: [
+                { name: deep, in: "query" },
+                { name: "q", in: "query", description: deep, schema: { type: deep } },
+                { name: "r", in: "query", schema: { type: ["string", "null"] } },
+              ],
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: { properties: { p: { type: deep, description: deep } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec).toMatchObject({ title: undefined, description: undefined, serverUrl: undefined });
+    const [endpoint] = spec?.endpoints ?? [];
+    expect(endpoint.parameters).toEqual([
+      { name: "q", in: "query", type: undefined, required: false, description: undefined },
+      { name: "r", in: "query", type: ["string", "null"], required: false, description: undefined },
+    ]);
+    expect(endpoint.requestBody?.properties).toEqual({
+      p: { type: undefined, description: undefined },
+    });
+  });
+
+  it("limits a schema that every endpoint shares, and keeps whole endpoints", () => {
+    const post = {
+      requestBody: {
+        content: { "application/json": { schema: { $ref: "#/components/schemas/S" } } },
+      },
+    };
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.0.0",
+        components: {
+          schemas: {
+            S: { properties: { a: { type: "string", description: "x".repeat(100_000) } } },
+          },
+        },
+        paths: Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`/p${i}`, { post }])),
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec?.endpoints.length).toBe(39);
+    expect(spec?.endpoints.at(-1)?.requestBody?.properties.a.description).toHaveLength(100_000);
+  });
+});

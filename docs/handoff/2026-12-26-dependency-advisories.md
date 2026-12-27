@@ -120,3 +120,64 @@ A host may legally hold `&`, `'`, `"`, `$`, `;`, `(` or a backtick. The crawled 
 - `cmd.exe` and PowerShell were not run. The allowed characters have no meaning there.
 
 Touches: `packages/core/src/shared/command-url.ts`, the adapter templates, `packages/cli/src/agent/output.ts`, their tests.
+
+## Task 3: findings of the whole-run review
+
+Two reviewers and one security review read the branch. Each finding below was reproduced before the fix. The 180 page shapes of task 1 had missed them: that test had no `robots.txt` with many agents in one group, no OpenAPI body, no slow server and no nested forms.
+
+| Finding | Before | After |
+|---|---|---|
+| A login form whose password field is after a limit became a public form tool. New in this branch. | tool written | no tool |
+| Radio fields and forms were not counted in the form limit. New in this branch. | not limited | counted |
+| Hundreds of nested forms around many inputs, audit of 2 MB | more than 40 s | 5.7 s |
+| `robots.txt`, one group with many agents and many rules, less than 1 MB | out of memory | 0.1 s |
+| 16,000 cart links against 16,000 robots rules | 15 s, quadratic | 1.0 s |
+| 30,000 agents and 30,000 `Content-Signal` lines | minutes | 0.1 s |
+| OpenAPI file where every operation shares one large schema | out of memory | 0.7 s |
+| OpenAPI title that is a deeply nested list, `generate` | crash | ignored |
+| A server that sends its headers and then no body, or one byte now and then | no end | the request ends after 30 s |
+| A URL with a w2agent API key in its path, in a printed command | key shown | placeholder |
+
+The robots, OpenAPI and slow server problems are older than this branch. They are fixed here because the purpose is that a hostile site cannot stop an audit.
+
+### Decisions
+
+- **Forms fail closed.** A page over any limit, of the parser or of the form data, gets no form tools. A partly read form can be a login.
+- **All growth of the form data goes through two functions,** one for a field and one for an option, and each form's own attributes are counted. The simpler design, only the limits on elements and depth, is not enough: 100,000 elements and 512 levels still allow 50 million field copies.
+- **`parseRobots` in `packages/core/src/shared/robots.ts`** gives robots-parser only the rules of the agent that is asked for. robots-parser copies each rule to each agent. A test compares both on 3,000 random files.
+- **OpenAPI:** the 15 probed paths are read one after the other, and reading stops at the first valid file. Text fields accept only text. Parameters without a name are ignored.
+- **A body has 30 seconds,** or the request timeout if that is longer. A body that takes longer counts as unreadable, like a broken connection.
+
+### What happens at each limit
+
+| Limit | When it is reached | Decision that depends on it |
+|---|---|---|
+| 512 levels, 100,000 elements, 250,000 attributes per page | the rest of the page is not read; the report lists the page | forms: none offered |
+| Form data, 4,000,000 characters per page | no form is offered | the same |
+| Joined text, 4,000,000 characters or the page size | the text is cut | none |
+| Markdown, 4,000,000 characters or twice the page | the text is cut | none |
+| `<details>` answers, 4,000,000 characters | further answers are left out | none |
+| OpenAPI data, 4,000,000 characters or 200 endpoints | further endpoints are left out; an endpoint is never cut | the origin check of the server URL runs before it |
+| OpenAPI links on the homepage, 50 links or 60 s | further links are not followed | none; the origin check runs first |
+| MCP candidates, 2 | further links are not probed | none |
+| Robots matching, 2,000,000,000 pattern × path characters | the URL counts as blocked | cart and booking checks: fail closed. The agent access check asks only for `/` and cannot reach it |
+| Listed usage signals, 4,000,000 characters | further signals are not listed | the training opt-out is read from every line, also after the limit |
+| Body time, 30 s | the resource counts as unreadable | none |
+
+Core makes no decision from `noindex`. The credential filters read the whole URL and have no limit.
+
+### Rejected
+
+- **`<url>` in the WordPress notes is shell syntax** (reviewer). It is fixed text that tells the reader to put in a value, used across the docs. No value from a site is in it.
+
+### Known differences
+
+- parse5 8 writes `<` and `>` in attribute values as `&lt;` and `&gt;`, as the current HTML standard says. Markdown shows it only where page source is copied, for example a `<textarea>`. No saved page has this.
+- A `<loc>` in a sitemap may now hold the line separator U+2028. The old expression refused it.
+
+### Deferred
+
+- `parsePage(page).$` is shared by all checks. A check that removes nodes would change it for the others. No check does.
+- A server that delays every response can still make an audit slow: each request has its own limit, and there is no limit for the whole run. With every path stalled, the audit ended after 95 s.
+
+Touches: `packages/core/src/shared` (`robots.ts`, `fetcher.ts`, `openapi.ts`, `command-url.ts`), `packages/core/src/generate/html-to-markdown.ts`, the checks that read robots.txt, forms and usage preferences, their tests.
