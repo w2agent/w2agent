@@ -1,6 +1,6 @@
 {
   "name": "w2agent",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "MIT",
   "description": "CLI tool for w2agent — generate llms.txt, agent cards, and MCP declarations for any website",
   "author": "w2agent",

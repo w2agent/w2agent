@@ -10,21 +10,21 @@
 
 > use w2agent to make my site agent-ready
 
-它会按照 [docs/AGENT-PLAYBOOK.md](docs/AGENT-PLAYBOOK.md) 执行（也打包成了 [w2agent skill](skills/w2agent/SKILL.md)）。流程固定在 `w2agent@0.1.1`：
+它会按照 [docs/AGENT-PLAYBOOK.md](docs/AGENT-PLAYBOOK.md) 执行（也打包成了 [w2agent skill](skills/w2agent/SKILL.md)）。流程固定在 `w2agent@0.1.2`：
 
 ```bash
-npx w2agent@0.1.1 audit <local url> --json                 # 基线评分（<local url> = 你的本地服务）
-npx w2agent@0.1.1 integrate <local url> --dry-run --json \
+npx w2agent@0.1.2 audit <local url> --json                 # 基线评分（<local url> = 你的本地服务）
+npx w2agent@0.1.2 integrate <local url> --dry-run --json \
   --project-dir . --site-url <production origin>            # 生成方案，不写入任何文件
-npx w2agent@0.1.1 integrate <local url> --install --json \
+npx w2agent@0.1.2 integrate <local url> --install --json \
   --project-dir . --site-url <production origin>            # 应用
 # 然后：执行 postInstallSteps，重新构建并重启本地服务
-npx w2agent@0.1.1 audit <local url> --json                 # 复审
+npx w2agent@0.1.2 audit <local url> --json                 # 复审
 ```
 
 应用之前，Agent 会先把方案展示给用户。参数、JSON 文档和退出码见 [docs/CLI-AGENT-MODE.md](docs/CLI-AGENT-MODE.md)。
 
-首次运行 `npx` 之前，agent 先执行 `npm view w2agent@0.1.1 version` 确认该版本已发布。如果 npm 返回 404：如果本地有 w2agent 仓库（例如克隆在站点旁边），从源码构建（`pnpm install && pnpm --filter w2agent... build`），再运行 `node <checkout>/packages/cli/dist/index.js`；否则停止并告知所有者。不要尝试其他包名。
+首次运行 `npx` 之前，agent 先执行 `npm view w2agent@0.1.2 version` 确认该版本已发布。如果 npm 返回 404：如果本地有 w2agent 仓库（例如克隆在站点旁边），从源码构建（`pnpm install && pnpm --filter w2agent... build`），再运行 `node <checkout>/packages/cli/dist/index.js`；否则停止并告知所有者。不要尝试其他包名。
 
 为你的 Agent 安装该 playbook：
 
@@ -77,10 +77,10 @@ claude plugin install w2agent@w2agent
 
 | 步骤 | 命令 | 执行内容 |
 |------|---------|-------------|
-| **1. 审计** | `npx w2agent@0.1.1 audit <url>` | 通过 57 项检查（50 项计分）评估 AI 就绪性，找出阻碍 Agent 的问题。 |
-| **2. 生成** | `npx w2agent@0.1.1 generate <url>` | 生成 llms.txt、agent-card.json、schema-org.json 等文件。 |
-| **3. 集成** | `npx w2agent@0.1.1 integrate <url>` | 安装平台原生文件（WordPress 插件、Next.js 中间件）。 |
-| **4. 部署（可选，托管）** | `npx w2agent@0.1.1 agentize <url>` | 将网站托管为实时 Agent 服务器，地址为 `<slug>.agent.w2agent.dev`。 |
+| **1. 审计** | `npx w2agent@0.1.2 audit <url>` | 通过 57 项检查（50 项计分）评估 AI 就绪性，找出阻碍 Agent 的问题。 |
+| **2. 生成** | `npx w2agent@0.1.2 generate <url>` | 生成 llms.txt、agent-card.json、schema-org.json 等文件。 |
+| **3. 集成** | `npx w2agent@0.1.2 integrate <url>` | 安装平台原生文件（WordPress 插件、Next.js 中间件）。 |
+| **4. 部署（可选，托管）** | `npx w2agent@0.1.2 agentize <url>` | 将网站托管为实时 Agent 服务器，地址为 `<slug>.agent.w2agent.dev`。 |
 
 完整的分步方法论——网站分析、Agent 架构决策、输出验证和质量评估——请参阅 [AGENTIZE.md](docs/AGENTIZE.md)。
 
@@ -92,7 +92,7 @@ claude plugin install w2agent@w2agent
 | 在用户投诉之前，无法知道你的网站对 Agent 不可访问 | `audit` 在几秒内运行 57 项检查，精准显示阻碍 Agent 的问题 |
 | 每个平台需要不同的集成文件 | 自动检测平台，一条命令生成对应的原生文件（WordPress 插件、Next.js 中间件、Shopify Liquid） |
 | 手写 llms.txt 繁琐且容易出错 | `generate` 自动生成 llms.txt、agent-card.json、schema-org.json 等 10 种格式 |
-| 部署 Agent 服务器需要自行搭建基础设施 | `npx w2agent@0.1.1 agentize` 直接托管你的网站为 Agent 服务器，无需管理服务器 |
+| 部署 Agent 服务器需要自行搭建基础设施 | `npx w2agent@0.1.2 agentize` 直接托管你的网站为 Agent 服务器，无需管理服务器 |
 | CI/CD 流水线无法以 AI 就绪性作为门控条件 | `--ci --threshold 80` 在评分下降时返回退出码 1，阻断构建 |
 | AI 框架期望不同格式（llms.txt、OpenClaw、WebMCP、Skill.md） | 一次爬取生成 10 种输出格式，按需全部生成或选择特定格式 |
 
@@ -102,19 +102,19 @@ claude plugin install w2agent@w2agent
 
 ```bash
 # 审计网站 AI 就绪性
-npx w2agent@0.1.1 audit https://example.com
-npx w2agent@0.1.1 audit https://example.com --depth 10 --verbose
-npx w2agent@0.1.1 audit https://example.com --ci --threshold 80  # CI 门控
+npx w2agent@0.1.2 audit https://example.com
+npx w2agent@0.1.2 audit https://example.com --depth 10 --verbose
+npx w2agent@0.1.2 audit https://example.com --ci --threshold 80  # CI 门控
 
 # 生成 llms.txt 及所有 AI 就绪文件
-npx w2agent@0.1.1 generate https://example.com
-npx w2agent@0.1.1 generate https://example.com --format llms-txt
-npx w2agent@0.1.1 generate https://example.com --max-pages 200 --output ./output/
+npx w2agent@0.1.2 generate https://example.com
+npx w2agent@0.1.2 generate https://example.com --format llms-txt
+npx w2agent@0.1.2 generate https://example.com --max-pages 200 --output ./output/
 
 # 生成平台专用集成文件
-npx w2agent@0.1.1 integrate https://example.com
-npx w2agent@0.1.1 integrate https://example.com --platform wordpress
-npx w2agent@0.1.1 integrate https://example.com --install        # 安装到项目中
+npx w2agent@0.1.2 integrate https://example.com
+npx w2agent@0.1.2 integrate https://example.com --platform wordpress
+npx w2agent@0.1.2 integrate https://example.com --install        # 安装到项目中
 ```
 
 ### 部署（可选）——在 w2agent.dev 上托管 Agent
@@ -122,9 +122,9 @@ npx w2agent@0.1.1 integrate https://example.com --install        # 安装到项�
 将你的网站托管为实时 Agent 服务器（需要免费 API Key）：
 
 ```bash
-npx w2agent@0.1.1 login                             # 一次性授权
-npx w2agent@0.1.1 agentize https://example.com      # 部署 → example-com.agent.w2agent.dev
-npx w2agent@0.1.1 agentize https://example.com --slug my-docs
+npx w2agent@0.1.2 login                             # 一次性授权
+npx w2agent@0.1.2 agentize https://example.com      # 部署 → example-com.agent.w2agent.dev
+npx w2agent@0.1.2 agentize https://example.com --slug my-docs
 ```
 
 你的 Agent 端点立即上线。将其添加到 Claude Desktop：
@@ -143,8 +143,8 @@ npx w2agent@0.1.1 agentize https://example.com --slug my-docs
 
 ```bash
 # 生成可部署的 MCP 服务器项目
-npx w2agent@0.1.1 agent deploy https://example.com --self-host vercel
-npx w2agent@0.1.1 agent deploy https://example.com --self-host cf   # Cloudflare Workers
+npx w2agent@0.1.2 agent deploy https://example.com --self-host vercel
+npx w2agent@0.1.2 agent deploy https://example.com --self-host cf   # Cloudflare Workers
 
 # 在 ./w2agent-output/mcp-server/ 输出项目（见其中的 README.md）
 cd w2agent-output/mcp-server && npm install
@@ -157,7 +157,7 @@ cd w2agent-output/mcp-server && npm install
 
 | | 托管版（`agentize`） | 自托管版（`agent deploy`） |
 |---|---|---|
-| **部署方式** | `npx w2agent@0.1.1 login` + 一条命令 | 生成后部署到自有基础设施 |
+| **部署方式** | `npx w2agent@0.1.2 login` + 一条命令 | 生成后部署到自有基础设施 |
 | **域名** | `<slug>.agent.w2agent.dev` | 自定义域名 |
 | **重新爬取** | 自动（通过控制台按需触发） | 手动（重新生成；Cloudflare 需在重写后的 `wrangler.toml` 中重新填入同一个 KV 命名空间 id，再运行 `bash setup.sh` 并部署） |
 | **目录收录** | 支持（可选加入） | 不支持 |
@@ -166,7 +166,7 @@ cd w2agent-output/mcp-server && npm install
 
 ## 可选：用 `agentize` 托管 Agent
 
-以下内容均为可选。`agentize` 把网站托管为 w2agent.dev 上的实时 Agent 服务器，需要先执行 `npx w2agent@0.1.1 login`，不属于上面的本地流程。
+以下内容均为可选。`agentize` 把网站托管为 w2agent.dev 上的实时 Agent 服务器，需要先执行 `npx w2agent@0.1.2 login`，不属于上面的本地流程。
 
 ### Agent 网络
 
@@ -404,7 +404,7 @@ steps:
   - uses: actions/setup-node@v4
     with:
       node-version: 22
-  - run: npx w2agent@0.1.1 audit ${{ vars.SITE_URL }} --ci --threshold 80
+  - run: npx w2agent@0.1.2 audit ${{ vars.SITE_URL }} --ci --threshold 80
 ```
 
 ## 许可证

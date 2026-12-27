@@ -12,15 +12,15 @@ Do not read the w2agent source code (`packages/core` and so on) to learn the CLI
 
 ## 2. Run the CLI
 
-Pinned version: `w2agent@0.1.1`. The runner is:
+Pinned version: `w2agent@0.1.2`. The runner is:
 
 ```bash
-npx -y w2agent@0.1.1 <command>
+npx -y w2agent@0.1.2 <command>
 ```
 
-Check that the version is on npm before you run it. Run `npm view w2agent@0.1.1 version` first. If it prints `0.1.1`, use the runner above. Do not run `npx` on a version you have not checked.
+Check that the version is on npm before you run it. Run `npm view w2agent@0.1.2 version` first. If it prints `0.1.2`, use the runner above. Do not run `npx` on a version you have not checked.
 
-If `npm view` answers 404 for `w2agent@0.1.1`:
+If `npm view` answers 404 for `w2agent@0.1.2`:
 
 - If a w2agent checkout exists locally (the owner may have cloned it next to the site, not in your cwd), build the CLI from source and run `node <checkout>/packages/cli/dist/index.js <command>`. Narrowest build that works (needs Node 20.19.0+ and pnpm):
   ```bash
@@ -39,8 +39,8 @@ Examples below write `w2agent`. Substitute your runner for it. `next` arrays in 
 4. Plan: `w2agent integrate <local url> --dry-run --json --project-dir <site dir> --site-url <production origin>`. Always pass `--project-dir`. This writes nothing.
 5. Print the plan for the user: `changes`, `warnings`, `postInstallSteps`. Then get [approval](#approval).
 6. Apply: run the argv in `next[0]` (it is the same command with `--install`).
-7. Before you do the `postInstallSteps`, find the step that wires a generated build script into the site's build: the `prebuild` script that runs `w2agent-build.mjs` (Next.js, Nuxt, Astro) or Astro's `integrations` entry for `w2agent-integration.mjs`. That script runs `npx --no -- w2agent`, so it uses only a CLI installed in the project and never downloads one. Never change `--no` to `-y` and never edit the generated script's npx call. Run `npm view w2agent@0.1.1 version`.
-   - If it succeeds: add `w2agent@0.1.1` as a devDependency (`npm install -D w2agent@0.1.1`), then do the `postInstallSteps` (including the `prebuild` script), rebuild and restart the local server.
+7. Before you do the `postInstallSteps`, find the step that wires a generated build script into the site's build: the `prebuild` script that runs `w2agent-build.mjs` (Next.js, Nuxt, Astro) or Astro's `integrations` entry for `w2agent-integration.mjs`. That script runs `npx --no -- w2agent`, so it uses only a CLI installed in the project and never downloads one. Never change `--no` to `-y` and never edit the generated script's npx call. Run `npm view w2agent@0.1.2 version`.
+   - If it succeeds: add `w2agent@0.1.2` as a devDependency (`npm install -D w2agent@0.1.2`), then do the `postInstallSteps` (including the `prebuild` script), rebuild and restart the local server.
    - If npm answers 404: do not wire the hook (the `prebuild` script or the Astro `integrations` entry) and do not add a devDependency that points at a local checkout path: that path is not portable, so it is not committed. Do the other steps, then rebuild and restart the local server. The files `integrate` wrote already serve. In the final report, list "install w2agent as a devDependency, then add the `prebuild` script" as an owner step, and say why it was skipped.
 8. Verify: run the `next` argv from the installed document (`audit <local url> --json`). Compare with the baseline.
 9. Close remaining gaps with the loop in [Closing gaps](#closing-gaps): at most two fix rounds, each followed by a re-audit.
@@ -73,7 +73,7 @@ Use what you find and say where it came from. If you find none, ask the owner. I
 
 - Do not hand-write what `integrate` generates: `llms.txt`, markdown routes, middleware, and the robots or sitemap rules it emits. Run it.
 - Never rewrite, move or restructure existing user files (for example, do not move page copy into new modules). Edits you make by hand are minimal and additive.
-- Change `package.json` scripts or dependencies only as `postInstallSteps` say, plus the one pinned `w2agent@0.1.1` devDependency from step 7. Anything else needs approval.
+- Change `package.json` scripts or dependencies only as `postInstallSteps` say, plus the one pinned `w2agent@0.1.2` devDependency from step 7. Anything else needs approval.
 - Stay inside the user's project and the w2agent checkout. Do not edit the w2agent repository itself.
 - On a failure, branch on `error.reason`. If `userActionRequired` is true, stop and tell the owner. Do not retry it. One exception: on `no_platform_detected`, if the project files show the framework (for example `next` in `package.json` dependencies means `nextjs`), retry once with `--platform <name>`, using a value that `w2agent schema` lists for `--platform`. If they do not show it, stop and ask.
 
