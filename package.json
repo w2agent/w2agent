@@ -11,7 +11,10 @@
     "clean": "turbo clean",
     "eval:agents": "node evals/agent-onboarding/run.mjs",
     "test:evals": "node --test 'evals/agent-onboarding/test/*.test.mjs'",
-    "test:agent-surfaces": "node --test scripts/agent-surfaces.test.mjs"
+    "test:agent-surfaces": "node --test scripts/agent-surfaces.test.mjs",
+    "test:release": "node --test scripts/release/release.test.mjs",
+    "release:hostile": "node scripts/release/hostile.mjs",
+    "release:scores": "node scripts/release/compare-scores.mjs"
   },
   "devDependencies": {
     "@biomejs/biome": "^2.4.5",

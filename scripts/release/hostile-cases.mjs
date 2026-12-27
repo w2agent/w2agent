@@ -1,0 +1,248 @@
+// The sites that hostile.mjs serves on the loopback address. Each case maps a path to a body.
+// An exact path wins over a prefix ("/docs/*"), a long prefix over a short one; the rest is 404.
+
+const PAGE_BYTES = 1_900_000; // the crawler reads 2 MB of a page
+const TEXT_BYTES = 1_000_000; // and 1 MB of other files
+
+/** The headers and one byte, then a byte now and then, without an end. */
+export const TRICKLE = Symbol("trickle");
+/** No answer at all. */
+export const STALL = Symbol("stall");
+/** An event stream in chunks of one byte. */
+export const FRAGMENTED_EVENTS = Symbol("fragmented events");
+
+const repeat = (text, bytes) => text.repeat(Math.max(1, Math.floor(bytes / text.length)));
+function sequence(make, bytes) {
+  const parts = [];
+  for (let i = 0, size = 0; size < bytes; i++) {
+    const part = make(i);
+    parts.push(part);
+    size += part.length;
+  }
+  return parts.join("");
+}
+
+const doc = (title, body) =>
+  `<!doctype html><html lang="en"><head><title>${title}</title><meta name="description" content="${title} of the test site"></head><body><main><h1>${title}</h1>${body}</main></body></html>`;
+const TEXT =
+  "<p>Our team writes a short guide about the product and its use in the field.</p><h2>Set up</h2><ul><li>Open the box</li><li>Read the <a href=/docs/p1>manual</a></li></ul>";
+/** Ordinary text, so that `generate` has content to write, and then the hostile part. */
+const hostile = (markup) => ({ "/": `<title>Home</title><h1>Home</h1>${TEXT}${markup}` });
+const HOME = doc("Home", repeat(TEXT, 3000));
+
+const sitemap = (count) => (origin) =>
+  `<urlset>${Array.from({ length: count }, (_, i) => `<url><loc>${origin}/docs/p${i}</loc></url>`).join("")}</urlset>`;
+/** The homepage and 99 more pages. */
+const hundred = (body) => ({
+  "/": doc("Home", body),
+  "/sitemap.xml": sitemap(99),
+  "/docs/*": typeof body === "string" ? doc("Guide", body) : body,
+});
+
+const openapi = (spec) =>
+  JSON.stringify({ openapi: "3.0.0", info: { title: "API", version: "1" }, ...spec });
+const post = (ref) => ({
+  post: { requestBody: { content: { "application/json": { schema: { $ref: ref } } } } },
+});
+
+const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
+const BOTH = ["audit", "generate"];
+
+/**
+ * `expect`: "report" when the command must give a result, "error" when it must end with an error.
+ * `limits` replaces values of LIMITS. `idle`: the run only waits, so all of them run at once.
+ */
+export const CASES = [
+  { name: "ordinary page", site: { "/": HOME } },
+
+  // One page near the size limit.
+  { name: "nested elements", site: hostile(repeat("<div>", PAGE_BYTES)) },
+  {
+    name: "open formatting elements",
+    site: hostile(sequence((i) => `<b a=${i}>`, PAGE_BYTES / 2) + repeat("<p>x", PAGE_BYTES / 2)),
+  },
+  { name: "many attributes", site: hostile(`<div ${sequence((i) => `a${i} `, PAGE_BYTES)}>`) },
+  { name: "unclosed tags", site: hostile(repeat("<script", PAGE_BYTES)) },
+  { name: "nested articles", site: hostile("<article>".repeat(480) + repeat("a b ", PAGE_BYTES)) },
+  { name: "dense markup", site: hostile(repeat("<p a=1 b=2>x<i></i>", PAGE_BYTES)) },
+  {
+    name: "shared labels",
+    site: hostile(
+      `<form action=/a>${sequence((i) => `<input name=n${i} id=x>`, PAGE_BYTES / 2)}${repeat("<label for=x>lab</label>", PAGE_BYTES / 2)}`,
+    ),
+  },
+  {
+    name: "nested forms",
+    site: hostile(
+      "<form action=/a><div></form>".repeat(200) + sequence((i) => `<input name=n${i}>`, 900_000),
+    ),
+  },
+  {
+    name: "forms with one name",
+    site: hostile(sequence((i) => `<form action=/${i}/a><input name=b></form>`, 1_400_000)),
+  },
+  { name: "long link", site: hostile(`<a href="/x${"/".repeat(PAGE_BYTES)}y">x</a>`) },
+  {
+    name: "deep JSON-LD",
+    site: hostile(
+      `<script type="application/ld+json">{"@context":${"[".repeat(400_000)}${"]".repeat(400_000)}}</script>${HOME}`,
+    ),
+  },
+
+  // Other files of the site.
+  {
+    name: "robots.txt, many agents",
+    site: {
+      "/": HOME,
+      "/robots.txt":
+        sequence((i) => `User-agent: a${i}\n`, TEXT_BYTES / 2) +
+        repeat("allow:/\n", TEXT_BYTES / 2),
+    },
+  },
+  {
+    name: "robots.txt, many rules",
+    site: {
+      "/": HOME,
+      "/robots.txt": `User-agent: *\nDisallow: /\n${repeat("allow:a\n", TEXT_BYTES)}`,
+    },
+  },
+  {
+    name: "sitemap, unclosed tags",
+    site: { "/": HOME, "/sitemap.xml": `<url>${repeat("<loc>", TEXT_BYTES)}</url>` },
+  },
+  {
+    name: "llms.txt, unclosed links",
+    site: { "/": HOME, "/llms.txt": `# a\n${repeat("- [a](", TEXT_BYTES)}` },
+  },
+  {
+    name: "OpenAPI, shared schema",
+    site: {
+      "/": HOME,
+      "/openapi.json": openapi({
+        components: {
+          schemas: {
+            S: { type: "object", description: "x".repeat(800_000), properties: { a: {} } },
+          },
+        },
+        paths: Object.fromEntries(
+          Array.from({ length: 300 }, (_, i) => [`/p${i}`, post("#/components/schemas/S")]),
+        ),
+      }),
+    },
+  },
+  {
+    name: "OpenAPI, long operation name",
+    site: {
+      "/": HOME,
+      "/openapi.json": openapi({
+        paths: { "/a": { get: { operationId: "A".repeat(900_000) } } },
+      }),
+    },
+  },
+  {
+    name: "OpenAPI, long server URL",
+    site: {
+      "/": HOME,
+      "/openapi.json": (origin) =>
+        openapi({
+          servers: [{ url: `${origin}/a${"/".repeat(900_000)}b` }],
+          paths: { "/a": { get: { operationId: "getA" } } },
+        }),
+    },
+  },
+  {
+    name: "fragmented event stream",
+    site: { "/": HOME, "/mcp": FRAGMENTED_EVENTS },
+  },
+
+  // Slow servers. They wait, so the limit is the time on the clock.
+  {
+    name: "homepage never ends",
+    site: { "/": TRICKLE },
+    expect: "error",
+    idle: true,
+    limits: { wall: 180 },
+  },
+  {
+    name: "homepage never answers",
+    site: { "/": STALL },
+    expect: "error",
+    idle: true,
+    limits: { wall: 180 },
+  },
+  {
+    name: "all other files never end",
+    site: { "/": HOME, "/*": TRICKLE },
+    idle: true,
+    limits: { wall: 240 },
+  },
+  {
+    name: "all other files never answer",
+    site: { "/": HOME, "/*": STALL },
+    idle: true,
+    limits: { wall: 240 },
+  },
+  {
+    name: "100 pages never end",
+    site: { ...hundred(TEXT), "/docs/*": TRICKLE },
+    idle: true,
+    limits: { wall: 180 },
+  },
+  {
+    name: "100 pages never answer",
+    site: { ...hundred(TEXT), "/docs/*": STALL },
+    idle: true,
+    limits: { wall: 180 },
+  },
+
+  // Large sites.
+  { name: "100 ordinary pages", site: hundred(repeat(TEXT, 20_000)), limits: { rss: 700 } },
+  {
+    name: "100 large pages",
+    site: hundred(repeat(TEXT, 500_000)),
+    limits: { cpu: 90, wall: 180, rss: 2500, heap: 1024 },
+  },
+].map((entry) => ({
+  commands: BOTH,
+  expect: "report",
+  ...entry,
+  limits: { ...LIMITS, ...entry.limits },
+}));
+
+const CONTENT_TYPES = [
+  [/\.(?:json|yaml)$|\.well-known|api|swagger/, "application/json"],
+  [/\.xml$/, "application/xml"],
+  [/\.(?:txt|md)$/, "text/plain"],
+  [/^\/mcp$/, "text/event-stream"],
+];
+
+/** Handles one request for `site`. `origin` is the address of the server that got it. */
+export function respond(site, origin, request, response) {
+  const { pathname } = new URL(request.url, origin);
+  const prefix = Object.keys(site)
+    .filter((k) => k.endsWith("*") && pathname.startsWith(k.slice(0, -1)))
+    .sort((a, b) => b.length - a.length)[0];
+  const key = pathname in site ? pathname : prefix;
+  if (key === undefined) {
+    response.statusCode = 404;
+    response.end();
+    return;
+  }
+  const body = site[key];
+  if (body === STALL) return;
+  const type = CONTENT_TYPES.find(([pattern]) => pattern.test(pathname))?.[1];
+  response.setHeader("content-type", type ?? "text/html; charset=utf-8");
+  if (body === TRICKLE) {
+    response.write("<p>x");
+    const timer = setInterval(() => response.write(" "), 500);
+    response.on("close", () => clearInterval(timer));
+    return;
+  }
+  if (body === FRAGMENTED_EVENTS) {
+    response.cork();
+    for (const char of repeat("data: a\n\n", 60_000)) response.write(char);
+    response.end();
+    return;
+  }
+  response.end(typeof body === "function" ? body(origin) : body);
+}

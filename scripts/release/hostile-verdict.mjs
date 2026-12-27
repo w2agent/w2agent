@@ -1,0 +1,41 @@
+/** True when a run broke a limit, crashed, or did not end the way the case expects. */
+export function isBad(job, run) {
+  if (job.expect === "error") return !/^exit [1-9]/.test(run.outcome);
+  return run.outcome !== "exit 0" || !run.result;
+}
+
+/**
+ * The reasons why the new version must not be released: it is bad, or clearly worse than the old
+ * one. The margins are wide because the two runs share a busy machine.
+ */
+export function compareRuns(job, { old, new: candidate }) {
+  if (isBad(job, candidate)) {
+    const wanted = job.expect === "error" ? "an error message was expected" : "no usable result";
+    const reason = candidate.outcome.startsWith("exit ") ? `, ${wanted}` : "";
+    return [`${candidate.outcome}${reason}`];
+  }
+  if (isBad(job, old)) return [];
+
+  const problems = [];
+  if (candidate.cpu > old.cpu * 1.5 + 1) {
+    problems.push(`CPU time ${old.cpu.toFixed(1)} s to ${candidate.cpu.toFixed(1)} s`);
+  }
+  if (candidate.rss > old.rss * 1.3 + 150) {
+    problems.push(`memory ${Math.round(old.rss)} MB to ${Math.round(candidate.rss)} MB`);
+  }
+  if (candidate.wall > old.wall * 1.5 + 20) {
+    problems.push(`time ${old.wall.toFixed(0)} s to ${candidate.wall.toFixed(0)} s`);
+  }
+  const before = old.result ?? {};
+  const after = candidate.result ?? {};
+  // The response time check can move the score a little.
+  if (before.rubric === after.rubric && Math.abs(before.score - after.score) > 2) {
+    problems.push(`score ${before.score} to ${after.score}`);
+  }
+  if (after.pages < before.pages) problems.push(`${before.pages} pages to ${after.pages}`);
+  if (after.files < before.files) problems.push(`${before.files} files to ${after.files}`);
+  if (after.kilobytes < before.kilobytes * 0.8) {
+    problems.push(`${before.kilobytes} KB to ${after.kilobytes} KB of files`);
+  }
+  return problems;
+}

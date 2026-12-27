@@ -1,0 +1,124 @@
+import assert from "node:assert/strict";
+import { execFileSync, spawnSync } from "node:child_process";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import path from "node:path";
+import { test } from "node:test";
+import { compareReports } from "./compare-scores.mjs";
+import { compareRuns } from "./hostile-verdict.mjs";
+import { makeTempDir, ROOT } from "./lib.mjs";
+
+/** Runs publish.mjs with a stand-in for npm. `published` are the versions that npm knows. */
+function publish(flag, versions, published = []) {
+  const dir = makeTempDir();
+  const log = path.join(dir, "npm.log");
+  const npm = path.join(dir, "npm");
+  writeFileSync(
+    npm,
+    `#!/bin/sh
+if [ "$1" = view ]; then
+  case " ${published.join(" ")} " in *" $2 "*) echo found ;; *) exit 1 ;; esac
+else
+  echo "$@" >> "${log}"
+fi
+`,
+  );
+  chmodSync(npm, 0o755);
+  const tarballs = Object.entries(versions).map(([name, version], i) => {
+    const root = path.join(dir, String(i));
+    mkdirSync(path.join(root, "package"), { recursive: true });
+    writeFileSync(path.join(root, "package/package.json"), JSON.stringify({ name, version }));
+    execFileSync("tar", ["-czf", `${root}.tgz`, "-C", root, "package"]);
+    return `${root}.tgz`;
+  });
+  const result = spawnSync(
+    process.execPath,
+    [path.join(ROOT, "scripts/release/publish.mjs"), flag, ...tarballs],
+    { env: { ...process.env, PATH: `${dir}:${process.env.PATH}` }, encoding: "utf8" },
+  );
+  const lines = existsSync(log) ? readFileSync(log, "utf8").trim().split("\n") : [];
+  return { status: result.status, tags: lines.map((line) => line.match(/--tag (\S+)/)?.[1]) };
+}
+
+const CORE = "@w2agent/core";
+
+test("a prerelease goes to the npm tag next", () => {
+  const versions = { [CORE]: "0.2.2-rc.0", w2agent: "0.1.2-rc.0" };
+  assert.deepEqual(publish("true", versions), { status: 0, tags: ["next", "next"] });
+});
+
+test("a final release goes to latest", () => {
+  const versions = { [CORE]: "0.2.2", w2agent: "0.1.2" };
+  assert.deepEqual(publish("false", versions), { status: 0, tags: ["latest", "latest"] });
+});
+
+test("a version that is on npm is skipped, also a final core in a prerelease", () => {
+  const versions = { [CORE]: "0.2.2", w2agent: "0.1.3-rc.0" };
+  assert.deepEqual(publish("true", versions, [`${CORE}@0.2.2`]), { status: 0, tags: ["next"] });
+});
+
+test("nothing is published when the kind of the release and the versions disagree", () => {
+  const final = { [CORE]: "0.2.2", w2agent: "0.1.2" };
+  const mixed = { [CORE]: "0.2.2-rc.0", w2agent: "0.1.2" };
+  for (const [flag, versions, published] of [
+    ["true", final],
+    ["true", mixed],
+    ["false", mixed],
+    ["false", mixed, [`${CORE}@0.2.2-rc.0`]],
+    ["", final],
+  ]) {
+    const { status, tags } = publish(flag, versions, published);
+    assert.notEqual(status, 0);
+    assert.deepEqual(tags, []);
+  }
+});
+
+test("publish.yml gives publish.mjs the prerelease flag and both tarballs", () => {
+  const workflow = readFileSync(path.join(ROOT, ".github/workflows/publish.yml"), "utf8");
+  assert.match(workflow, /types: \[published\]/);
+  assert.match(
+    workflow,
+    /node scripts\/release\/publish\.mjs "\$\{\{ github\.event\.release\.prerelease \}\}" "\$RUNNER_TEMP"\/core\/\*\.tgz "\$RUNNER_TEMP"\/cli\/\*\.tgz/,
+  );
+});
+
+test("the hostile test fails a broken limit, a crash and a clearly worse result", () => {
+  const job = { expect: "report" };
+  const good = { outcome: "exit 0", cpu: 2, rss: 300, wall: 5, result: { score: 50, pages: 9 } };
+  const judge = (change, old = good) => compareRuns(job, { old, new: { ...good, ...change } });
+  assert.deepEqual(judge({}), []);
+  assert.deepEqual(judge({ cpu: 3, rss: 500, wall: 20 }), []);
+  assert.equal(judge({ outcome: "CPU limit" }).length, 1);
+  assert.equal(judge({ outcome: "exit 1" }).length, 1);
+  assert.equal(judge({ result: undefined }).length, 1);
+  assert.equal(judge({ cpu: 10 }).length, 1);
+  assert.equal(judge({ rss: 900 }).length, 1);
+  assert.equal(judge({ wall: 60 }).length, 1);
+  assert.equal(judge({ result: { score: 40, pages: 9 } }).length, 1);
+  assert.equal(judge({ result: { score: 50, pages: 3 } }).length, 1);
+  // A crash of the old version does not excuse one of the new version.
+  assert.equal(judge({ outcome: "out of memory" }, { ...good, outcome: "CPU limit" }).length, 1);
+  assert.deepEqual(judge({ cpu: 19 }, { ...good, outcome: "CPU limit" }), []);
+
+  const refused = { ...good, outcome: "exit 1", result: undefined };
+  assert.deepEqual(compareRuns({ expect: "error" }, { old: refused, new: refused }), []);
+  assert.equal(compareRuns({ expect: "error" }, { old: refused, new: good }).length, 1);
+});
+
+test("the score comparison names each check that differs, except the measured times", () => {
+  const check = (id, score, message = "") => ({ id, score, status: "pass", message });
+  const report = (overallScore, ...checks) => ({
+    overallScore,
+    rubricVersion: "3.2",
+    categories: [{ checks }],
+  });
+  const before = report(50, check("a", 1), check("response-time", 100, "80 ms"));
+  assert.deepEqual(
+    compareReports(before, report(50, check("a", 1), check("response-time", 100, "90 ms"))),
+    [],
+  );
+  const timeMoved = report(49, check("a", 1), check("response-time", 60));
+  assert.deepEqual(compareReports(before, timeMoved), []);
+  const sameTime = report(49, check("a", 1), check("response-time", 100, "80 ms"));
+  assert.deepEqual(compareReports(before, sameTime), ["score"]);
+  assert.deepEqual(compareReports(before, report(50, check("a", 0))), ["a"]);
+});
