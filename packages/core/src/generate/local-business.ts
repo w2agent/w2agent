@@ -349,7 +349,7 @@ function limitBusiness(
   pageUrl: string,
 ): Partial<ExtractedLocalBusiness> {
   const { address } = business;
-  const hoursText = (value: string) => value.slice(0, MAX_HOURS_TEXT);
+  const hoursText = (value: string) => fieldText(value, MAX_HOURS_TEXT);
   return {
     ...business,
     name: fieldText(business.name),

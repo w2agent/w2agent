@@ -67,6 +67,9 @@ export const mcpDiscovery: Check = {
 const API_LINK_TEXT =
   /\b(rest|graphql)\s+api\b|\bapi\s+(reference|docs?|documentation|explorer)\b/i;
 
+/** Nested links repeat their text, up to the whole page for each. */
+const MAX_LINK_TEXT = 10_000;
+
 const apiReferences = pageFact((_page, { $, links }) => {
   const found = links.filter(
     ({ href, text }) =>
@@ -74,7 +77,7 @@ const apiReferences = pageFact((_page, { $, links }) => {
       href.includes("swagger") ||
       href.includes("api-docs") ||
       href.includes("graphql") ||
-      API_LINK_TEXT.test(text),
+      API_LINK_TEXT.test(text.slice(0, MAX_LINK_TEXT)),
   );
   return found.length + ($('link[rel="api"]').length > 0 ? 1 : 0);
 });
@@ -459,7 +462,7 @@ async function scriptHasWebmcp(
   }
 }
 
-/** Script URLs of one page that are looked at. Few of them are fetched. */
+/** Different script URLs of one page that are looked at. Few of them are fetched. */
 const MAX_PAGE_SCRIPTS = 1_000;
 
 const webmcpScripts = pageFact((page, { $ }) => {
@@ -476,12 +479,16 @@ const webmcpScripts = pageFact((page, { $ }) => {
     const feature = originTrialFeature($meta.attr("content") ?? "");
     if (feature) trials.add(`origin-trial token for ${feature} on ${page.url}`);
   });
-  const sources = $("script[src]").toArray().slice(0, MAX_PAGE_SCRIPTS);
+  const sources = new Set(
+    $("script[src]")
+      .toArray()
+      .map((script) => $(script).attr("src") ?? ""),
+  );
   return {
     inline,
     trials,
     base: $("base[href]").first().attr("href"),
-    external: sources.map((script) => $(script).attr("src") ?? ""),
+    external: [...sources].slice(0, MAX_PAGE_SCRIPTS),
   };
 });
 

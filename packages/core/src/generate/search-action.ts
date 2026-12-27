@@ -1,5 +1,4 @@
 import type { FetchedPage } from "../audit/types.js";
-import { parseHTML } from "../shared/html-parser.js";
 import { pageFact } from "../shared/page-facts.js";
 import { isOriginAllowed } from "../shared/url-policy.js";
 
@@ -12,6 +11,7 @@ const DEFAULT_PLACEHOLDER = "search_term_string";
 const MAX_TEMPLATE_LENGTH = 2048;
 const MAX_DEPTH = 8;
 const MAX_NODES = 5000;
+const MAX_CANDIDATES = 100;
 const PROBE = "w2aprobe0queryvalue0";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -140,26 +140,44 @@ function fromSearchActions<T>(
   return undefined;
 }
 
+/** The templates of a page that could be accepted, in order. */
+function candidates(jsonLd: unknown[]): SearchActionTemplate[] {
+  const found: SearchActionTemplate[] = [];
+  fromSearchActions(jsonLd, (node) => {
+    const placeholder = placeholderName(node["query-input"]);
+    const token = `{${placeholder}}`;
+    for (const template of templatesOf(node.target)) {
+      if (found.length >= MAX_CANDIDATES) return true;
+      if (template.length <= MAX_TEMPLATE_LENGTH && template.includes(token)) {
+        found.push({ template, placeholder });
+      }
+    }
+    return undefined;
+  });
+  return found;
+}
+
+function firstAccepted(
+  templates: SearchActionTemplate[],
+  baseOrigin: string,
+  allowedHosts: string[] | undefined,
+): SearchActionTemplate | null {
+  for (const { template: raw, placeholder } of templates) {
+    const template = acceptTemplate(raw, placeholder, baseOrigin, allowedHosts);
+    if (template) return { template, placeholder };
+  }
+  return null;
+}
+
 export function findSearchAction(
   jsonLd: unknown[],
   baseOrigin: string,
   allowedHosts: string[] | undefined,
 ): SearchActionTemplate | null {
-  const found = fromSearchActions(jsonLd, (node) => {
-    const placeholder = placeholderName(node["query-input"]);
-    for (const raw of templatesOf(node.target)) {
-      const template = acceptTemplate(raw, placeholder, baseOrigin, allowedHosts);
-      if (template) return { template, placeholder };
-    }
-    return undefined;
-  });
-  return found ?? null;
+  return firstAccepted(candidates(jsonLd), baseOrigin, allowedHosts);
 }
 
-/** Few pages have a SearchAction, so the others are not parsed again to look for one. */
-const hasSearchAction = pageFact(
-  (_page, { jsonLd }) => fromSearchActions(jsonLd, () => true) === true,
-);
+const pageCandidates = pageFact((_page, { jsonLd }) => candidates(jsonLd));
 
 /** First validated SearchAction in the JSON-LD of a status-200 crawled page. */
 export function findCrawledSearchAction(
@@ -168,8 +186,8 @@ export function findCrawledSearchAction(
   allowedHosts: string[] | undefined,
 ): SearchActionTemplate | null {
   for (const page of rawPages) {
-    if (page.status !== 200 || !page.html || !hasSearchAction(page)) continue;
-    const found = findSearchAction(parseHTML(page.html).jsonLd, baseOrigin, allowedHosts);
+    if (page.status !== 200 || !page.html) continue;
+    const found = firstAccepted(pageCandidates(page), baseOrigin, allowedHosts);
     if (found) return found;
   }
   return null;

@@ -4,8 +4,11 @@
  */
 export const MAX_FIELD_TEXT = 10_000;
 
-export function fieldText<T extends string | undefined>(value: T): T {
-  return value && value.length > MAX_FIELD_TEXT ? (value.slice(0, MAX_FIELD_TEXT) as T) : value;
+export function fieldText<T extends string | undefined>(value: T, max = MAX_FIELD_TEXT): T {
+  if (!value || value.length <= max) return value;
+  const cut = value.slice(0, max).replace(/[\uD800-\uDBFF]$/, "");
+  // V8 keeps the whole string for a slice of it. The bytes make a string of its own.
+  return Buffer.from(cut, "utf16le").toString("utf16le") as T;
 }
 
 /** A URL that is cut would name something else, so one over the limit is left out. */

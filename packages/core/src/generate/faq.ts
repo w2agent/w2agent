@@ -41,7 +41,9 @@ export function faqReader(): {
     add(page, parsed) {
       if (page.status !== 200 || !page.html) return;
       const kept: FaqEntry[] = [];
-      for (const entry of extractFaqEntries(parsed)) {
+      for (const entry of deduplicateByQuestion(
+        filterLowQualityEntries(extractFaqEntries(parsed)),
+      )) {
         siteTextLeft -= entry.question.length + entry.answer.length;
         if (siteTextLeft < 0) break;
         kept.push(entry);
@@ -64,7 +66,7 @@ export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
   const entries = siteFaqEntries(ctx);
   const allEntries = ctx.rawPages.flatMap((page) => entries.get(page) ?? []);
 
-  const deduped = deduplicateByQuestion(filterLowQualityEntries(allEntries));
+  const deduped = deduplicateByQuestion(allEntries);
 
   if (deduped.length === 0) return null;
 
@@ -86,10 +88,10 @@ export function faqMainEntity(entries: FaqEntry[]): FaqPageSchema["mainEntity"] 
   }));
 }
 
-/** The question/answer entries of each page, filtered and deduped like the site-wide FAQ. */
+/** The question/answer entries of each page. */
 export function pageFaqEntries(ctx: GenerateContext): (page: FetchedPage) => FaqEntry[] {
   const entries = siteFaqEntries(ctx);
-  return (page) => deduplicateByQuestion(filterLowQualityEntries(entries.get(page) ?? []));
+  return (page) => entries.get(page) ?? [];
 }
 
 function collapse(text: string): string {

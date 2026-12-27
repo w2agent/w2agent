@@ -10,7 +10,15 @@ import { detectTools, generateMcpServer } from "../src/generate/mcp-server.js";
 import { generateRobotsTxt } from "../src/generate/robots-txt.js";
 import type { GenerateContext, GenerateFormat } from "../src/generate/types.js";
 import { generateWebMcp } from "../src/generate/webmcp.js";
-import { allAdapters, detectPlatform, runAudit, runGenerate } from "../src/index.js";
+import {
+  allAdapters,
+  allChecks,
+  clearChecks,
+  detectPlatform,
+  registerChecks,
+  runAudit,
+  runGenerate,
+} from "../src/index.js";
 import { limitKeptDoms, MAX_KEPT_DOM_HTML, parsePage } from "../src/shared/html-parser.js";
 import { expectLinearCost } from "./helpers/linear-cost.js";
 
@@ -542,14 +550,25 @@ describe("DOMs that an audit keeps", () => {
     });
     const pages = Array.from({ length: 14 }, (_, i) => page(i));
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 404 }));
+    clearChecks();
+    registerChecks(allChecks);
     loads.count = 0;
     const report = await runAudit(URL, {
       maxPages: pages.length,
       prefetchedPages: pages,
       prefetchedMetadata: { baseUrl: "https://a.test", wellKnown: {} },
     });
+    clearChecks();
     expect(report.pagesScanned).toBe(pages.length);
+    expect(report.categories.length).toBeGreaterThan(3);
     expect(loads.count).toBeLessThanOrEqual(pages.length + 2);
+  });
+
+  it("lose the DOM that an earlier audit kept", () => {
+    const page = { html: "<p>x</p>" };
+    const { $ } = parsePage(page);
+    limitKeptDoms([{ html: "x".repeat(MAX_KEPT_DOM_HTML) }, page]);
+    expect(parsePage(page).$).not.toBe($);
   });
 
   it("read long lists and JSON-LD with many values again, and keep the rest", () => {

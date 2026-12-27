@@ -12,13 +12,16 @@ interface Connected {
   connectParams: { hostname: string; port?: string | number; protocol?: string };
 }
 
+/** Connections to a proxy. fetch sends each request for a site through one of them. */
+const proxySockets = new WeakSet<object>();
+
 /** The proxies that Node's fetch uses. Node reads these variables only when it is told to. */
 function activeProxies(env: NodeJS.ProcessEnv): string[] {
   const enabled =
     env.NODE_USE_ENV_PROXY === "1" ||
     [...process.execArgv, env.NODE_OPTIONS ?? ""].some((arg) => arg.includes("--use-env-proxy"));
   if (!enabled) return [];
-  return [env.HTTP_PROXY, env.http_proxy, env.HTTPS_PROXY, env.https_proxy].flatMap((value) => {
+  return [env.http_proxy ?? env.HTTP_PROXY, env.https_proxy ?? env.HTTPS_PROXY].flatMap((value) => {
     try {
       return value ? [endpoint(new URL(value))] : [];
     } catch {
@@ -89,17 +92,17 @@ export async function publicSiteGuard(
   };
 
   const proxies = new Set(activeProxies(env));
-  const proxyAddresses = new Set<string>();
   const onConnected = (message: unknown) => {
     const { socket, connectParams } = message as Connected;
     const { hostname } = connectParams;
     if (socket.remoteAddress === undefined) return;
     const address = canonicalHost(socket.remoteAddress);
-    const remote = `${address}:${socket.remotePort}`;
-    // Through a proxy, the connection for a site has the address of the proxy.
-    if (proxies.has(endpoint(connectParams))) proxyAddresses.add(remote);
-    if (proxyAddresses.has(remote) || mayReach(hostname, String(socket.remotePort), address))
-      return;
+    // Through a proxy, a site has the address of the proxy: its connection is the socket of the
+    // proxy itself, or TLS on top of it. The address alone could be a direct connection.
+    if (proxies.has(endpoint(connectParams))) proxySockets.add(socket);
+    const { _parent: below } = socket as { _parent?: object | null };
+    if (proxySockets.has(socket) || (below && proxySockets.has(below))) return;
+    if (mayReach(hostname, String(socket.remotePort), address)) return;
     refuse(hostname);
     socket.destroy(new Error(`${hostname} has a private address`));
   };

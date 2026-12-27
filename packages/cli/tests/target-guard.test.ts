@@ -72,6 +72,9 @@ describe("publicSiteGuard by name and DNS answer", () => {
     ["http://169.254.169.254/latest", false],
     ["http://localhost:8080/", false],
     ["http://[::ffff:7f00:1]/", false],
+    ["http://[::ffff:0:7f00:1]/", false],
+    ["http://[fec0::2]/", false],
+    ["http://[2606:4700::1]/", true],
     ["https://mixed.test/", false],
     ["https://intranet.test/", false],
     ["https://other.test/", true],
@@ -219,11 +222,13 @@ describe("publicSiteGuard at connect time", () => {
     const connected = channel("undici:client:connected");
     connected.publish({ socket, connectParams: { hostname: "::1", port: 8080 } });
     connected.publish({ socket, connectParams: { hostname: "site.test", port: 443 } });
+    // TLS to the site, on top of the connection to the proxy.
+    const tunnel = { ...socket, _parent: socket };
+    connected.publish({ socket: tunnel, connectParams: { hostname: "site.test", port: 443 } });
     expect(socket.destroy).not.toHaveBeenCalled();
-    connected.publish({
-      socket: { ...socket, remotePort: 9 },
-      connectParams: { hostname: "site.test", port: 9 },
-    });
+    // A direct connection to the address of the proxy is no use of the proxy.
+    const direct = { ...socket };
+    connected.publish({ socket: direct, connectParams: { hostname: "site.test", port: 8080 } });
     expect(socket.destroy).toHaveBeenCalledOnce();
   });
 

@@ -9,6 +9,9 @@ const PRIVATE_IPV4_PATTERNS: RegExp[] = [
   /^(22[4-9]|2[3-5][0-9])\./, // multicast and reserved
 ];
 
+/** The first six groups of an IPv6 address that holds an IPv4 address. */
+const IPV4_PREFIXES = new Set(["0:0:0:0:0:ffff", "0:0:0:0:ffff:0", "64:ff9b:0:0:0:0"]);
+
 const IPV4 = /^\d+\.\d+\.\d+\.\d+$/;
 
 /**
@@ -27,7 +30,7 @@ const CLOUD_METADATA = new Set([
 
 /**
  * One spelling for each host name or address: lower case, no brackets or zone, short IPv6, and IPv4
- * inside IPv6 (::ffff:0:0/96 and 64:ff9b::/96) as IPv4. Compare addresses only in this form.
+ * inside IPv6 (::ffff:0:0/96, ::ffff:0:0:0/96 and 64:ff9b::/96) as IPv4. Compare addresses only in this form.
  */
 export function canonicalHost(hostname: string): string {
   const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
@@ -44,7 +47,7 @@ export function canonicalHost(hostname: string): string {
     ? [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail]
     : head;
   const prefix = groups.slice(0, 6).join(":");
-  if (prefix !== "0:0:0:0:0:ffff" && prefix !== "64:ff9b:0:0:0:0") return address;
+  if (!IPV4_PREFIXES.has(prefix)) return address;
   const [high, low] = groups.slice(6).map((group) => parseInt(group, 16));
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
@@ -69,8 +72,8 @@ export function isPrivateHost(hostname: string): boolean {
   // A public name can start with the same digits: 10.example.com
   if (IPV4.test(host)) return PRIVATE_IPV4_PATTERNS.some((re) => re.test(host));
 
-  // IPv6 loopback and fc00::/7, unique local
-  return host === "::1" || host === "::" || /^f[cd][0-9a-f]{0,2}:/.test(host);
+  // IPv6 loopback, fc00::/7 (unique local) and fec0::/10 (site-local, no longer in use)
+  return host === "::1" || host === "::" || /^(f[cd][0-9a-f]{0,2}|fe[c-f][0-9a-f]):/.test(host);
 }
 
 export function isOriginAllowed(

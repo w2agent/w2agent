@@ -17,7 +17,7 @@ export function validateGtin(gtin: string): boolean {
 }
 
 const CHECKOUT_PATH_RE = /\/(cart|checkout|bag|basket)(\/|$|\?)/i;
-const checkoutLinks = linksLike(/cart|checkout|bag|basket/i);
+const checkoutLinks = linksLike(({ pathname }) => CHECKOUT_PATH_RE.test(pathname));
 
 export const ecommerceProductSchema: Check = {
   id: "ecommerce-product-schema",

@@ -276,7 +276,7 @@ export const readProduct = keptFact((page, parsed) => {
       description: fieldText(product.description),
       image: fieldUrl(product.image),
       currency: fieldText(product.currency),
-      availability: fieldText(product.availability),
+      availability: fieldUrl(product.availability),
       brand: fieldText(product.brand),
       sku: fieldText(product.sku),
       gtin: fieldText(product.gtin),

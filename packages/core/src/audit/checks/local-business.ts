@@ -21,7 +21,8 @@ const BOOKING_PLATFORMS = [
 
 const BOOKING_PATH_RE = /\/(book|appointment|reserve|schedule)(\/|$|\?)/i;
 const bookingLinks = linksLike(
-  new RegExp(["book|appointment|reserve|schedule", ...BOOKING_PLATFORMS].join("|"), "i"),
+  ({ hostname, pathname }) =>
+    BOOKING_PATH_RE.test(pathname) || BOOKING_PLATFORMS.some((p) => hostname.includes(p)),
 );
 const hasBookingEmbed = pageFact((_page, { $ }) =>
   $("iframe[src]")

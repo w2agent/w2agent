@@ -205,7 +205,9 @@ describe("limits for a whole site", () => {
     const parsed = parsePage(pages[1]);
     const first = parsed.jsonLd;
     expect(first).toEqual(parseHTML(json).jsonLd);
+    expect(parsePage(pages[2]).jsonLd).toEqual(first);
     expect(parsed.jsonLd).not.toBe(first);
+    expect(parsed.jsonLd).toEqual(first);
   });
 
   it("drops long attributes that are nested deeply", () => {

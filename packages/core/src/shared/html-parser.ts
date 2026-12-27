@@ -266,7 +266,10 @@ export function limitKeptDoms(pages: { html: string }[]): void {
   let total = 0;
   for (const page of pages) {
     total += (page.html ?? "").length;
-    if (total > MAX_KEPT_DOM_HTML) pagesWithoutDom.add(page);
+    if (total > MAX_KEPT_DOM_HTML && !pagesWithoutDom.has(page)) {
+      pagesWithoutDom.add(page);
+      parsedPages.delete(page); // an earlier audit can have parsed it with its DOM
+    }
   }
 }
 
@@ -274,6 +277,13 @@ export function limitKeptDoms(pages: { html: string }[]): void {
 const MAX_KEPT_JSON_LD_VALUES = 5_000;
 const MAX_KEPT_ENTRIES = 2_000;
 const LISTS = ["h1", "headings", "links", "images", "alternateLinks", "ogTags"] as const;
+
+/** The result of an earlier `parsePage`, or a new one that is not kept. */
+export function parseOnce(page: { html: string }): ParsedPage {
+  const html = page.html ?? "";
+  const cached = parsedPages.get(page);
+  return cached?.html === html ? cached.parsed : parseHTML(html);
+}
 
 /** `parseHTML` once per page object. The result is shared: callers must not change `$`. */
 export function parsePage(page: { html: string }): ParsedPage {

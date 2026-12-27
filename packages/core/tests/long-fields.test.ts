@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { MAX_FIELD_TEXT } from "../src/generate/field-text.js";
+import { fieldText, MAX_FIELD_TEXT } from "../src/generate/field-text.js";
 import { readBusiness } from "../src/generate/local-business.js";
 import { runGenerate } from "../src/index.js";
 
@@ -32,6 +32,7 @@ async function generate(head: (i: number) => string, count = PAGES) {
       "skill-md",
       "openclaw",
       "webmcp",
+      "faq",
     ],
   });
   return files;
@@ -126,6 +127,7 @@ describe("a single value of a page", () => {
     const size = (name: string) => files.find((f) => f.filename === name)?.content.length ?? 0;
     expect(size("schema-org.json")).toBeGreaterThan(1_000_000);
     expect(size("schema-org.json")).toBeLessThan(21_000_000);
+    expect(size("faq.json")).toBeGreaterThan(300_000);
   });
 
   it("is limited in every value that is kept for a page", () => {
@@ -151,6 +153,12 @@ describe("a single value of a page", () => {
     expect(part.email).toHaveLength(MAX_FIELD_TEXT);
     for (const value of Object.values(part.address ?? {}))
       expect(value).toHaveLength(MAX_FIELD_TEXT);
+  });
+
+  it("is not cut in the middle of a character", () => {
+    const start = "a".repeat(MAX_FIELD_TEXT - 1);
+    expect(fieldText(`${start}\u{1F600}b`)).toBe(start);
+    expect(fieldText(`${start.slice(1)}\u{1F600}b`)).toBe(`${start.slice(1)}\u{1F600}`);
   });
 
   it("stays whole up to the limit", async () => {

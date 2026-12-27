@@ -312,3 +312,5 @@ for (const file of result.files) {
   console.log(file.filename, file.size);
 }
 ```
+
+`runGenerate` rejects with an `AuditError` (`kind` is `timeout` or `unreachable`) when no page of the site answers, unless you set `platform`. A title, description or other single value of a page is cut at 10,000 characters, and a longer URL is left out.
