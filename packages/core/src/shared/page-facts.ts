@@ -33,21 +33,22 @@ export function keptFact<T>(
 }
 
 /**
- * The different links of a page that `matches` accepts. A page can hold 100,000 links, and more than
+ * The links of a page that `matches` accepts, one for each path. A page can hold 100,000 links, and more than
  * these tell a check nothing new. The host of a relative link is `relative.invalid`.
  */
 export function linksLike(matches: (url: URL) => boolean): (page: FetchedPage) => string[] {
   return pageFact((_page, { links }) => {
-    const found = new Set<string>();
+    const found = new Map<string, string>();
     for (const href of new Set(links.map((link) => link.href))) {
       if (found.size >= MAX_PAGE_LINKS) break;
       try {
-        if (matches(new URL(href, "http://relative.invalid"))) found.add(href);
+        const url = new URL(href, "http://relative.invalid");
+        if (matches(url)) found.set(url.origin + url.pathname, href);
       } catch {
         // not a URL
       }
     }
-    return [...found];
+    return [...found.values()];
   });
 }
 

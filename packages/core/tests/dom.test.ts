@@ -234,6 +234,7 @@ describe("a search of the whole document", () => {
     "h1, h2",
     "form button",
     "form > button",
+    "a.x<main",
     "#g",
     "[href]",
     "link[href]:not([as=image i])",

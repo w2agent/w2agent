@@ -200,12 +200,14 @@ describe("limits for a whole site", () => {
 
   it("keeps large JSON-LD of pages past the DOM limit as source only", () => {
     const json = `<script type="application/ld+json">[${"{},".repeat(20_000)}{}]</script>`;
-    const pages = [page("x".repeat(MAX_KEPT_DOM_HTML)), page(json), page(json)];
+    const other = json.replaceAll("{}", "[]");
+    const pages = [page("x".repeat(MAX_KEPT_DOM_HTML)), page(json), page(other)];
     limitKeptDoms(pages);
     const parsed = parsePage(pages[1]);
     const first = parsed.jsonLd;
     expect(first).toEqual(parseHTML(json).jsonLd);
-    expect(parsePage(pages[2]).jsonLd).toEqual(first);
+    expect(parsed.jsonLd).toBe(first);
+    expect(parsePage(pages[2]).jsonLd).toEqual(parseHTML(other).jsonLd);
     expect(parsed.jsonLd).not.toBe(first);
     expect(parsed.jsonLd).toEqual(first);
   });

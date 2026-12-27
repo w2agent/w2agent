@@ -213,7 +213,7 @@ function indexText(root: Document): TextIndex {
 }
 
 /** A selector for elements of one name, without a list or a combinator. */
-const ONE_TAG = /^([a-z][a-z0-9-]*)(?:[[.#:][^\s,>+~]*)?$/;
+const ONE_TAG = /^([a-z][a-z0-9-]*)(?:[[.#:][^\s,<>+~]*)?$/;
 
 type Matcher = (node: AnyNode) => boolean;
 const matchers = new Map<string, Matcher>();

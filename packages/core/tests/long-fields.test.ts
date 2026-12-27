@@ -5,6 +5,7 @@ import { runGenerate } from "../src/index.js";
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.useRealTimers();
 });
 
 const PAGES = 5;
@@ -21,7 +22,9 @@ async function generate(head: (i: number) => string, count = PAGES) {
       headers: { "content-type": "text/html" },
     });
   });
-  const { files } = await runGenerate("https://a.test/", {
+  // The crawler waits 200 ms before each page.
+  vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+  const result = runGenerate("https://a.test/", {
     maxPages: count + 5,
     formats: [
       "llms-txt",
@@ -35,7 +38,8 @@ async function generate(head: (i: number) => string, count = PAGES) {
       "faq",
     ],
   });
-  return files;
+  await vi.advanceTimersByTimeAsync(count * 1_000);
+  return (await result).files;
 }
 
 const business = (extra: object) =>
@@ -128,6 +132,22 @@ describe("a single value of a page", () => {
     expect(size("schema-org.json")).toBeGreaterThan(1_000_000);
     expect(size("schema-org.json")).toBeLessThan(21_000_000);
     expect(size("faq.json")).toBeGreaterThan(300_000);
+  });
+
+  it("does not use the limit of the questions for entries that no file gets", async () => {
+    const faq = (question: string, answer: string) =>
+      `<script type="application/ld+json">${JSON.stringify({
+        "@type": "FAQPage",
+        mainEntity: { "@type": "Question", name: question, acceptedAnswer: { text: answer } },
+      })}</script>`;
+    const files = await generate(
+      (i) =>
+        i < 14
+          ? faq("Short?", "word ".repeat(300_000))
+          : faq("Is it really so?", "Yes, it is so. ".repeat(3)),
+      15,
+    );
+    expect(files.find((f) => f.filename === "faq.json")?.content).toContain("Is it really so?");
   });
 
   it("is limited in every value that is kept for a page", () => {

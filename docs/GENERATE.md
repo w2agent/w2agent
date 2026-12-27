@@ -313,4 +313,4 @@ for (const file of result.files) {
 }
 ```
 
-`runGenerate` rejects with an `AuditError` (`kind` is `timeout` or `unreachable`) when no page of the site answers, unless you set `platform`. A title, description or other single value of a page is cut at 10,000 characters, and a longer URL is left out.
+`runGenerate` rejects with an `AuditError` (`kind` is `timeout` or `unreachable`) when no page of the site answers, unless you set `platform`. A title, a description, and each text field of a product or business is cut at 10,000 characters. An image, menu, booking or canonical URL over that length is left out.

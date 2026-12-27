@@ -148,7 +148,8 @@ function candidates(jsonLd: unknown[]): SearchActionTemplate[] {
     const token = `{${placeholder}}`;
     for (const template of templatesOf(node.target)) {
       if (found.length >= MAX_CANDIDATES) return true;
-      if (template.length <= MAX_TEMPLATE_LENGTH && template.includes(token)) {
+      const isKnown = found.some((f) => f.template === template && f.placeholder === placeholder);
+      if (!isKnown && template.length <= MAX_TEMPLATE_LENGTH && template.includes(token)) {
         found.push({ template, placeholder });
       }
     }

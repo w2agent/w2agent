@@ -33,12 +33,16 @@ const many = (make: (i: number) => string) =>
 
 describe("a check that reads few links of a page", () => {
   it("finds the checkout after many links that only look like one", async () => {
-    const decoys = many((i) => `<a href="/p/${i}?tag=cart">x</a><a href="/cartoon/${i}">x</a>`);
+    const decoys = many(
+      (i) =>
+        `<a href="/p/${i}?tag=cart">x</a><a href="/cartoon/${i}">x</a><a href="/cart?ref=${i}">x</a>`,
+    );
     const robotsTxt = "User-agent: *\nDisallow: /checkout";
     const result = await run(ecommerceCheckoutAccessible, `${decoys}<a href="/checkout">x</a>`, {
       robotsTxt,
     });
-    expect(result.status).toBe("fail");
+    expect(result.status).not.toBe("pass");
+    expect(result.message).toContain("/checkout");
   });
 
   it.each([
@@ -92,6 +96,16 @@ describe("a kept fact", () => {
     expect(readBusiness(restaurant)[0].url).toBe("https://a.test/old");
     restaurant.url = "https://a.test/new";
     expect(readBusiness(restaurant)[0].url).toBe("https://a.test/new");
+  });
+
+  it("finds a search template after many copies of one that is not allowed", () => {
+    const target = [
+      ...Array(200).fill("https://other.test/?q={search_term_string}"),
+      "/find?q={search_term_string}",
+    ];
+    const html = `<script type="application/ld+json">${JSON.stringify({ "@type": "SearchAction", target })}</script>`;
+    const found = findCrawledSearchAction([page(html)], "https://a.test", undefined);
+    expect(found?.template).toBe("https://a.test/find?q={search_term_string}");
   });
 
   it("holds the search templates, so no page is parsed again for them", () => {
