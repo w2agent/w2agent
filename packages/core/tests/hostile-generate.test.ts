@@ -1,5 +1,7 @@
 import ts from "typescript";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { ecommerceChecks } from "../src/audit/checks/ecommerce.js";
+import { localBusinessChecks } from "../src/audit/checks/local-business.js";
 import { crawlPages } from "../src/audit/crawler.js";
 import { buildMcpCandidates } from "../src/audit/shared/mcp-probe.js";
 import { robotsAccessFixSnippet } from "../src/audit/shared/robots-fix.js";
@@ -541,7 +543,13 @@ describe("DOMs that an audit keeps", () => {
   });
 
   it("do not parse a page again for a check, however many pages there are", async () => {
-    const json = JSON.stringify([{ "@type": "Product", name: "x" }, ...Array(6_000).fill({})]);
+    const json = JSON.stringify({
+      "@type": ["Product", "Restaurant"],
+      name: "x",
+      offers: { price: 1 },
+      telephone: "1",
+      items: Array(6_000).fill({}),
+    });
     const jsonLd = `<script type="application/ld+json">${json}</script>`;
     const page = (i: number): FetchedPage => ({
       url: i === 0 ? URL : `${URL}p${i}`,
@@ -553,7 +561,7 @@ describe("DOMs that an audit keeps", () => {
     const pages = Array.from({ length: 14 }, (_, i) => page(i));
     vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 404 }));
     clearChecks();
-    registerChecks(allChecks);
+    registerChecks([...allChecks, ...ecommerceChecks, ...localBusinessChecks]);
     const parse = vi.spyOn(JSON, "parse");
     loads.count = 0;
     const report = await runAudit(URL, {
@@ -563,7 +571,9 @@ describe("DOMs that an audit keeps", () => {
     });
     clearChecks();
     expect(report.pagesScanned).toBe(pages.length);
-    expect(report.categories.length).toBeGreaterThan(3);
+    const ids = report.categories.flatMap(({ checks }) => checks.map(({ id }) => id));
+    expect(ids).toContain("ecommerce-product-schema");
+    expect(ids).toContain("local-business-hours-jsonld");
     expect(loads.count).toBeLessThanOrEqual(pages.length + 2);
     // Once in `parseHTML` and once for the facts of a page that keeps only the source.
     const reads = parse.mock.calls.filter(([text]) => text === json).length;
