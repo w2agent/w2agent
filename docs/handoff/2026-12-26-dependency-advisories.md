@@ -209,3 +209,22 @@ Not changed, with the reason:
 - A server URL of `null`, `0` or `false` means "no server", as before this branch. The generated server then uses the site itself.
 - When the first linked OpenAPI file is refused, later links are not tried, as before this branch.
 - `https://x.test/w2a_key/../safe` is shown as `https://x.test/safe`. The key is not in it.
+
+## Audit
+
+Corrections to earlier entries:
+
+- Task 1 says that 180 page shapes gave no timeout and no crash. That was true for those shapes, and they were not enough: see Task 3. The final code was tested with 375 page runs at 200 KB and 2 MB, 194 crash shapes and 61 runs against a hostile server. None hung, crashed or ran out of memory.
+- Task 1b says that after the form limit "no more fields are read". Since Task 3 the page gets no form tools at all.
+- The first full test run on Task 2 stopped at a formatting error, so the tests had not run on that commit. They ran on every later round.
+
+Results on the final code (`4bd0776`):
+
+- Build, lint, all package tests and the agent surface tests pass: core 3458, CLI 444. The 93 network integration tests and 140 eval tests passed on `87107b9`, before Task 3, and were not run again.
+- `npm install` of both packed files in an empty folder: 0 advisories. 0.1.0 has 12 (11 high, 1 moderate). 34 packages instead of 47, and 7.9 MB instead of 19.7 MB.
+- Packed size: `w2agent` 60 KB (was 60 KB), `@w2agent/core` 376 KB (was 357 KB). The only new files are the four new modules in `dist/shared`.
+- `w2agent --version` and an audit of example.com work from that install on Node 24 and Node 22.24. Node 20.19 was not tested.
+- Old and new CLI on six public sites: equal scores. Only the measured response times differ, and the response time check that uses them.
+- 44 saved pages: the only difference is the new function in the WordPress plugin.
+
+Deferred, from the last review: three tests would miss an unlikely regression. The type list test checks the result and not the order of the checks; the two call-count tests in `robots.test.ts` do not see work done while the file is first read, or a search that does not use `Set.has`.
