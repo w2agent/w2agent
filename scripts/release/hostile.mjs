@@ -51,7 +51,8 @@ function readResult(command, run) {
   const files = outputFiles(path.join(run.dir, "out"));
   if (files.length === 0) return undefined;
   const kilobytes = Math.round(files.reduce((sum, { size }) => sum + size, 0) / 1024);
-  return { files: files.length, kilobytes };
+  const pages = outputFiles(path.join(run.dir, "out/markdown")).length;
+  return { files: files.length, kilobytes, pages };
 }
 
 async function runCase(cli, { site, limits, command }) {

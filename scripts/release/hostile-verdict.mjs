@@ -8,9 +8,7 @@ export function isBad(job, run) {
     return run.outcome !== "exit 1" || CRASH.test(output) || !job.message.test(output);
   }
   if (run.outcome !== "exit 0" || !run.result) return true;
-  const { pages, files } = run.result;
-  // `generate` writes a file for each page.
-  return (pages ?? files) < (job.minPages ?? 0);
+  return job.minPages !== undefined && !(run.result.pages >= job.minPages);
 }
 
 /**

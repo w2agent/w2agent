@@ -116,8 +116,10 @@ test("the hostile test fails a broken limit, a crash and a clearly worse result"
   // Also when the old version gives nothing to compare with.
   const failed = { ...good, outcome: "out of memory", result: undefined };
   assert.equal(compareRuns(large, { old: failed, new: good }).length, 1);
-  const one = { ...good, result: { files: 1, kilobytes: 1 } };
-  assert.equal(compareRuns(large, { old: failed, new: one }).length, 1);
+  for (const result of [{ files: 101, pages: 90 }, { files: 101 }, { score: 50 }]) {
+    const partial = { ...good, result };
+    assert.equal(compareRuns(large, { old: failed, new: partial }).length, 1);
+  }
 
   const refusal = { expect: "error", message: /did not respond/ };
   const text = "a.test did not respond in time.";
