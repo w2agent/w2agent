@@ -198,3 +198,27 @@ A review of the commit of Task 5 found that the guard read an address in two way
 **Recheck of Task 5 by the other model family**: the open part of the link-local rule is the subject of this task. Also fixed: a host of `--allow-host` waited for a local DNS answer; a stack trace without a location passed the hostile test; the FAQ tests used a question that the quality filter drops, so they did not test the limit. Not changed: the 300 s limit (reason in Task 5); a different order of equal categories counts as a difference in `release:scores`, which only makes it stricter; catalog names keep `*` and `&`, as in 0.1.1; titles of up to 100 pages stay in memory after the text limit. The attribute limit allows a full 2 MB page a little under 100 levels.
 
 **Recheck of this task by the other model family**: the shared decoder, the exact addresses and the FAQ tests are confirmed. Fixed after it: a metadata address as start URL turned the guard off, now only that address is allowed; `wiki.` and `wiki` counted as one name; a NAT64 address with a zero high word was not decoded, now all eight groups are read; an allowed start host was looked up. Not changed: same-origin actions of a site opened through a local NAT64 address are refused, as for each private address.
+
+## Audit
+
+Results for the code of commit 0225734, versions 0.1.2 and 0.2.2. Later commits of this run change only this file.
+
+| Check | Result |
+|---|---|
+| Hostile test, candidate against 0.1.1 | PASS, 78 of 78, 347 s. An earlier run on a busier machine took 488 s |
+| Hostile test, 0.1.1 as the new version against 0.1.0 | FAIL as it must, 8 of 14 selected cases, exit 1 |
+| Scores of 40 public sites against 0.1.1 | 40 compared, 0 different. One site served different pages during the run: six more runs of it, three per version, gave one score |
+| Reports of 40 saved pages against 0.1.1 | Identical |
+| Generated files of these pages against 0.1.1 | 569 identical. Different: the query limit in `mcp-server/server.ts`, and one page that 0.1.1 lost because another page had its file name |
+| Packed files on Node 20.20, 22.24 and 24.14 | Clean install, `audit` and `generate` work, `npm audit` reports 0 |
+
+**Corrections to earlier entries**
+- The statements of Task 3 on `publicSiteGuard`, and of Task 4 on DNS answers and intranet starts, are replaced by Tasks 5 and 6.
+- The FAQ limit of Task 3 had no test that could fail until Task 6. Nine fixes, these included, were each removed once at the end: a test failed each time.
+- "A few minutes" for the hostile test is 6 to 8 minutes.
+
+**Deferred from the last recheck**: `--allow-host` with an IPv4 address and a final dot does not match. It fails closed, and the notice shows the right spelling.
+
+**Models**: rule 2 asks for two model families. The first choice for the second family declined the security brief, so another model of that family (gpt-6.2-sol) did that review and all fix rechecks.
+
+**Open, because they need publishing**: rule 3 (trial version on `next`, real install) and rule 4 (one day between).
