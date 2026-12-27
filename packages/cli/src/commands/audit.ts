@@ -28,6 +28,7 @@ import {
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { formatJson } from "../output/json.js";
 import { formatReport, formatVerboseReport } from "../output/terminal.js";
+import { publicSiteGuard } from "../target-guard.js";
 
 export function isPlausibleUrl(url: string): boolean {
   let host: string;
@@ -193,12 +194,14 @@ export function registerAuditCommand(program: Command): void {
         Array.isArray(opts.allowHost) && opts.allowHost.length > 0 ? opts.allowHost : undefined;
       const timeout = parsePositiveInt(opts.timeout) as number;
 
+      const isAllowedTarget = await publicSiteGuard(url, allowedOffOriginHosts);
       const auditOptions = mergeConfigWithOptions(config, {
         maxPages: parsePositiveInt(opts.depth),
         timeout,
         categories,
         verbose: opts.verbose ?? false,
         ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+        ...(isAllowedTarget ? { isAllowedTarget } : {}),
       }) as AuditOptions;
 
       clearChecks();

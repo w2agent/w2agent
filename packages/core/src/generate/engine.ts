@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { crawlSite, slowPageBudget } from "../audit/crawler.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
@@ -10,7 +11,7 @@ import { generateAgentCard } from "./agent-card.js";
 import { generateAgentsMd } from "./agents-md.js";
 import { buildEcommerceArtifacts, generateProductCatalog } from "./ecommerce.js";
 import { generateFaq } from "./faq.js";
-import { htmlToMarkdown } from "./html-to-markdown.js";
+import { htmlToMarkdown, siteBudget } from "./html-to-markdown.js";
 import { generateLlmsFullTxt } from "./llms-full-txt.js";
 import { extractSiteInfo, generateLlmsTxt } from "./llms-txt.js";
 import { buildLocalBusinessArtifacts, generateBusinessInfoTable } from "./local-business.js";
@@ -111,12 +112,13 @@ export async function runGenerate(
   onProgress?.("Converting pages to markdown...");
   const markdownPages: PageMarkdown[] = [];
   const seenUrls = new Set<string>();
+  const budget = siteBudget();
   for (const page of pages) {
     if (page.status !== 200 || !page.html) continue;
     const normalized = page.url.replace(/\/$/, "");
     if (seenUrls.has(normalized)) continue;
     seenUrls.add(normalized);
-    const md = htmlToMarkdown(page.html, page.url, page);
+    const md = htmlToMarkdown(page.html, page.url, page, budget);
     if (md.markdown.trim()) {
       markdownPages.push(md);
     }
@@ -158,8 +160,9 @@ export async function runGenerate(
   // Generate per-page markdown files
   if (options.formats.includes("markdown")) {
     onProgress?.("Generating markdown files...");
+    const usedNames = new Set<string>();
     for (const page of filteredPages) {
-      const filename = `${urlToFilename(page.url)}.md`;
+      const filename = `${urlToFilename(page.url, usedNames)}.md`;
       const content = `${yamlFrontmatter(page)}\n\n${page.markdown}\n`;
       files.push(makeFile(`markdown/${filename}`, content));
     }
@@ -362,7 +365,21 @@ function extractInternalLinks(
   return [...found];
 }
 
-function urlToFilename(url: string): string {
+/** File systems allow 255 bytes for a name. */
+const MAX_FILENAME = 120;
+
+/** Two URLs can give the same name, and some file systems ignore case: the later one gets a hash. */
+function urlToFilename(url: string, used: Set<string>): string {
+  const full = pathToFilename(url);
+  let name = full.slice(0, MAX_FILENAME);
+  if (name !== full || used.has(name.toLowerCase())) {
+    name += `-${createHash("sha256").update(url).digest("hex").slice(0, 10)}`;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function pathToFilename(url: string): string {
   try {
     const path = new URL(url).pathname;
     if (path === "/" || path === "") return "index";

@@ -903,13 +903,14 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   toolLines.push(
     `server.tool("search-site", "Search site content by keywords", { query: z.string().describe("Search query") }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {`,
   );
-  toolLines.push(`  const terms = query.toLowerCase().split(/\\s+/);`);
+  toolLines.push(`  const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);`);
   toolLines.push(`  const scored = pages.map((p: any) => {`);
   toolLines.push(`    let score = 0;`);
+  toolLines.push(`    const markdown = p.markdown?.toLowerCase();`);
   toolLines.push(`    for (const term of terms) {`);
   toolLines.push(`      if (p.title?.toLowerCase().includes(term)) score += 3;`);
   toolLines.push(`      if (p.description?.toLowerCase().includes(term)) score += 2;`);
-  toolLines.push(`      if (p.markdown?.toLowerCase().includes(term)) score += 1;`);
+  toolLines.push(`      if (markdown?.includes(term)) score += 1;`);
   toolLines.push(`    }`);
   toolLines.push(`    return { ...p, score };`);
   toolLines.push(
@@ -933,7 +934,9 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
     toolLines.push(
       `server.tool("search-faq", "Search FAQ question/answer pairs", { query: z.string().describe("Search query") }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {`,
     );
-    toolLines.push(`  const terms = query.toLowerCase().split(/\\s+/);`);
+    toolLines.push(
+      `  const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);`,
+    );
     toolLines.push(`  const entries = faq.mainEntity || [];`);
     toolLines.push(`  const matches = entries.filter((e: any) => {`);
     toolLines.push(`    const text = (e.name + " " + e.acceptedAnswer?.text).toLowerCase();`);
@@ -1377,13 +1380,14 @@ function generateSharedToolRegistrations(detected: McpDetectedTools, baseUrl: st
   });
 
   server.tool("search-site", "Search site content", { query: z.string() }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {
-    const terms = query.toLowerCase().split(/\\s+/);
+    const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);
     const scored = pages.map((p: any) => {
       let score = 0;
+      const markdown = p.markdown?.toLowerCase();
       for (const term of terms) {
         if (p.title?.toLowerCase().includes(term)) score += 3;
         if (p.description?.toLowerCase().includes(term)) score += 2;
-        if (p.markdown?.toLowerCase().includes(term)) score += 1;
+        if (markdown?.includes(term)) score += 1;
       }
       return { ...p, score };
     }).filter((p: any) => p.score > 0).sort((a: any, b: any) => b.score - a.score).slice(0, 10);
@@ -1403,7 +1407,7 @@ ${
   detected.hasFaq
     ? `
   server.tool("search-faq", "Search FAQ", { query: z.string() }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {
-    const terms = query.toLowerCase().split(/\\s+/);
+    const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);
     const entries = (faq as any).mainEntity || [];
     const matches = entries.filter((e: any) => {
       const text = (e.name + " " + e.acceptedAnswer?.text).toLowerCase();

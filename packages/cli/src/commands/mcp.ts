@@ -7,6 +7,7 @@ import ora from "ora";
 import { failWith } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { apiUrlProblem, getApiUrl, isHeaderSafeToken } from "../auth.js";
+import { publicSiteGuard } from "../target-guard.js";
 
 export function registerMcpCommand(program: Command): void {
   const mcp = program
@@ -40,12 +41,14 @@ export function registerMcpCommand(program: Command): void {
       const allowedOffOriginHosts: string[] | undefined =
         Array.isArray(opts.allowHost) && opts.allowHost.length > 0 ? opts.allowHost : undefined;
 
+      const isAllowedTarget = await publicSiteGuard(url, allowedOffOriginHosts);
       const generateOptions: Partial<GenerateOptions> = {
         maxPages: parseInt(opts.maxPages, 10),
         timeout: parseInt(opts.timeout, 10),
         formats: ["mcp-server"],
         ...(selfHost ? { mcpSelfHost: selfHost } : {}),
         ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+        ...(isAllowedTarget ? { isAllowedTarget } : {}),
       };
 
       const spinner = ora("Crawling site and generating agent server...").start();

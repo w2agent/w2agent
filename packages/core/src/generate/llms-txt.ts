@@ -119,7 +119,7 @@ function getSectionName(url: string): string {
       faq: "FAQ",
     };
 
-    return sectionMap[first] || capitalize(first);
+    return Object.hasOwn(sectionMap, first) ? sectionMap[first] : capitalize(first);
   } catch {
     return "Pages";
   }

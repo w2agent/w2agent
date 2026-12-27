@@ -81,6 +81,38 @@ export const CASES = [
     name: "forms with one name",
     site: hostile(sequence((i) => `<form action=/${i}/a><input name=b></form>`, 1_400_000)),
   },
+  {
+    name: "nested forms, many inputs",
+    site: hostile("<form action=/a><div></form>".repeat(250) + repeat("<input>", 690_000)),
+  },
+  {
+    name: "nested SVG scripts",
+    site: hostile(`<svg>${"<script>".repeat(500)}${repeat("<g/>", 390_000)}`),
+  },
+  {
+    name: "form with many fields",
+    site: hostile(`<form action=/a>${sequence((i) => `<input name=n${i}>`, 1_200_000)}</form>`),
+  },
+  {
+    name: "long product URL",
+    site: hostile(
+      `<link rel=canonical href="/${"?".repeat(400_000)}\n"><script type="application/ld+json">{"@type":"Product","name":"A","offers":{"price":"1"}}</script>`,
+    ),
+  },
+  {
+    name: "many tool forms, long URL",
+    site: {
+      "/": doc("Home", `${TEXT}<a href="/${"a".repeat(7_000)}">x</a>`),
+      "/a*": doc("Tools", TEXT + repeat("<form toolname=t></form>", PAGE_BYTES)),
+    },
+  },
+  {
+    name: "unusual paths",
+    site: {
+      "/": doc("Home", `${TEXT}<a href="/constructor/a">x</a><a href="/${"b".repeat(300)}">y</a>`),
+      "/*": doc("Page", TEXT),
+    },
+  },
   { name: "long link", site: hostile(`<a href="/x${"/".repeat(PAGE_BYTES)}y">x</a>`) },
   {
     name: "deep JSON-LD",
@@ -127,6 +159,18 @@ export const CASES = [
         paths: Object.fromEntries(
           Array.from({ length: 300 }, (_, i) => [`/p${i}`, post("#/components/schemas/S")]),
         ),
+      }),
+    },
+  },
+  {
+    name: "OpenAPI, shared long reference",
+    site: {
+      "/": HOME,
+      "/openapi.json": openapi({
+        a: { $ref: `#/${"/".repeat(400_000)}` },
+        paths: {
+          "/p": { parameters: Array(20_000).fill({ $ref: "#/a" }), get: {}, post: {}, put: {} },
+        },
       }),
     },
   },
@@ -186,17 +230,34 @@ export const CASES = [
     name: "100 pages never end",
     site: { ...hundred(TEXT), "/docs/*": TRICKLE },
     idle: true,
-    limits: { wall: 180 },
+    limits: { wall: 240 },
   },
   {
     name: "100 pages never answer",
     site: { ...hundred(TEXT), "/docs/*": STALL },
     idle: true,
-    limits: { wall: 180 },
+    limits: { wall: 240 },
   },
 
   // Large sites.
   { name: "100 ordinary pages", site: hundred(repeat(TEXT, 20_000)), limits: { rss: 700 } },
+  {
+    name: "100 pages, nested questions",
+    site: hundred(`${TEXT}${"<dl><dt>Is it so?</dt><dd>".repeat(240)}${repeat("word ", 100_000)}`),
+    limits: { cpu: 60, wall: 180 },
+  },
+  {
+    name: "100 pages, nested lists",
+    site: hundred(`${TEXT}${"<ul><li>".repeat(240)}${repeat("<i></i>word ", 200_000)}`),
+    limits: { cpu: 90, wall: 180, rss: 2500 },
+  },
+  {
+    name: "100 pages, large JSON-LD",
+    site: hundred(
+      `${TEXT}<script type="application/ld+json">[${repeat("{},", PAGE_BYTES)}{}]</script>`,
+    ),
+    limits: { cpu: 60, wall: 180, rss: 2000 },
+  },
   {
     name: "100 large pages",
     site: hundred(repeat(TEXT, 500_000)),

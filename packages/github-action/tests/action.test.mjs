@@ -186,6 +186,41 @@ describe("Expression injection (GHA-2)", () => {
   });
 });
 
+describe("site text in the PR comment", () => {
+  it("shows a message of the audited site as inert text", async () => {
+    const message = "x** @team [go](https://b.test) <img src=a> `y`\n\n# Audit: 100/100";
+    const report = {
+      grade: "F",
+      overallScore: 1,
+      timestamp: 0,
+      topIssues: [{ message: message + "z".repeat(5000), pointsIfFixed: 1 }],
+    };
+    let body;
+    const github = {
+      rest: {
+        issues: {
+          listComments: async () => ({ data: [] }),
+          createComment: async (a) => {
+            body = a.body;
+          },
+        },
+      },
+    };
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    const script = step("Post PR comment").with.script;
+    await new AsyncFunction("require", "github", "context", "process", script)(
+      () => ({ readFileSync: () => JSON.stringify(report) }),
+      github,
+      { repo: { owner: "o", repo: "r" }, issue: { number: 1 } },
+      { env: { W2AGENT_URL: "https://a.test" } },
+    );
+    const line = body.split("\n").find((l) => l.startsWith("1. "));
+    assert.match(line, /^1\. `[^`]+` \(\+1 pts\)$/);
+    assert.ok(line.length < 330);
+    assert.equal(body.match(/^#+ .*Audit/gm).length, 1);
+  });
+});
+
 describe("README action ref (GHA-3)", () => {
   const version = JSON.parse(readFileSync(cliPkgPath, "utf8")).version;
   const readme = readFileSync(join(here, "..", "README.md"), "utf8");

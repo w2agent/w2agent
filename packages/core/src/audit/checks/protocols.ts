@@ -1,8 +1,9 @@
 import { Buffer } from "node:buffer";
 import type { HtmlNode, HtmlQuery, HtmlSelection } from "../../shared/dom.js";
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
-import { isCodeScript, parsePage } from "../../shared/html-parser.js";
+import { isCodeScript, parsePage, scriptText } from "../../shared/html-parser.js";
 import { pageFact } from "../../shared/page-facts.js";
+import { DetailRows } from "../shared/detail-rows.js";
 import { parseJsonObject } from "../shared/json.js";
 import type { Check } from "../types.js";
 
@@ -338,7 +339,7 @@ export const webmcpDeclarative: Check = {
   tracked: true,
   run: (pages) => {
     let plainTaskForms = 0;
-    const webmcpDetails: string[] = [];
+    const toolRows = new DetailRows();
 
     for (const page of pages) {
       const parsed = parsePage(page);
@@ -349,7 +350,7 @@ export const webmcpDeclarative: Check = {
         const $form = parsed.$(form);
         const toolname = $form.attr("toolname");
         if (toolname) {
-          webmcpDetails.push(`${page.url}: <form toolname="${toolname}">`);
+          toolRows.add(`${page.url}: <form toolname="${toolname}">`);
         } else if (classifyForm(parsed.$, $form, inputType) === "task") {
           plainTaskForms++;
         }
@@ -370,7 +371,7 @@ export const webmcpDeclarative: Check = {
 </form>`,
     };
 
-    if (webmcpDetails.length === 0) {
+    if (toolRows.count === 0) {
       return {
         ...base,
         status: "skip",
@@ -379,13 +380,13 @@ export const webmcpDeclarative: Check = {
       };
     }
 
-    const toolForms = webmcpDetails.length;
+    const toolForms = toolRows.count;
     return {
       ...base,
       status: "pass",
       score: 100,
       message: `${toolForms}/${plainTaskForms + toolForms} task forms declare WebMCP tools`,
-      details: webmcpDetails.join("\n"),
+      details: toolRows.join("\n"),
     };
   },
 };
@@ -466,8 +467,8 @@ export const webmcpImperative: Check = {
   severity: "info",
   tracked: true,
   run: async (pages, metadata, ctx) => {
-    const found: string[] = [];
-    const trialFeatures: string[] = [];
+    const found = new DetailRows();
+    const trials = new DetailRows();
     const externalScripts = new Set<string>();
     let siteBase: URL | undefined;
     try {
@@ -480,18 +481,18 @@ export const webmcpImperative: Check = {
         .$("script:not([src])")
         .toArray()
         .some((script) => {
-          const code = parsed.$(script).html() ?? "";
+          const code = scriptText(script);
           return (
             isCodeScript(parsed.$(script).attr("type"), code) && WEBMCP_SCRIPT_PATTERN.test(code)
           );
         });
-      if (inline) found.push(`inline script on ${page.url}`);
+      if (inline) found.add(`inline script on ${page.url}`);
 
       parsed.$("meta[http-equiv][content]").each((_, meta) => {
         const $meta = parsed.$(meta);
         if (lowerAttr($meta, "http-equiv") !== "origin-trial") return;
         const feature = originTrialFeature($meta.attr("content") ?? "");
-        if (feature) trialFeatures.push(`origin-trial token for ${feature} on ${page.url}`);
+        if (feature) trials.add(`origin-trial token for ${feature} on ${page.url}`);
       });
 
       if (!siteBase || externalScripts.size >= MAX_EXTERNAL_SCRIPTS) continue;
@@ -514,14 +515,14 @@ export const webmcpImperative: Check = {
       }
     }
 
-    if (found.length === 0 && siteBase) {
+    if (found.count === 0 && siteBase) {
       const site = siteBase;
       const scripts = [...externalScripts];
       const hits = await Promise.all(
         scripts.map((url) => scriptHasWebmcp(url, site, ctx?.isAllowedTarget)),
       );
       scripts.forEach((url, i) => {
-        if (hits[i]) found.push(`script ${url}`);
+        if (hits[i]) found.add(`script ${url}`);
       });
     }
 
@@ -549,7 +550,7 @@ mc?.registerTool({
 });`,
     };
 
-    if (found.length === 0 && trialFeatures.length === 0) {
+    if (found.count === 0 && trials.count === 0) {
       return {
         ...base,
         status: "skip",
@@ -558,15 +559,15 @@ mc?.registerTool({
       };
     }
 
-    const details = [...found, ...trialFeatures];
-    if (found.length === 0) details.push("origin-trial token only, no registration code found");
+    const details = [found, trials].filter((rows) => rows.count > 0).map((rows) => rows.join("\n"));
+    if (found.count === 0) details.push("origin-trial token only, no registration code found");
     return {
       ...base,
       status: "pass",
       score: 100,
       message:
-        found.length > 0
-          ? `WebMCP tool registration code found in ${found.length} place(s)`
+        found.count > 0
+          ? `WebMCP tool registration code found in ${found.count} place(s)`
           : "WebMCP origin-trial token found (no registration code found)",
       details: details.join("\n"),
     };

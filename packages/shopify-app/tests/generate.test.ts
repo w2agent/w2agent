@@ -24,6 +24,26 @@ function mockAdmin(shop: object, products: object[], pages: object[]) {
 }
 
 describe("generateLlmsTxt", () => {
+  it("reads a long description with unclosed tags in a short time", async () => {
+    const admin = mockAdmin(
+      { name: "S", primaryDomain: { url: "https://s.test" } },
+      [
+        {
+          title: "P",
+          handle: "p",
+          onlineStoreUrl: "https://s.test/products/p",
+          descriptionHtml: `<p>Good <b>tea</b></p>${"<".repeat(500_000)}`,
+        },
+      ],
+      [],
+    );
+    const start = process.cpuUsage();
+    const text = await generateLlmsTxt(admin as never);
+    // The quadratic pattern needed over a minute.
+    expect(process.cpuUsage(start).user / 1e6).toBeLessThan(10);
+    expect(text).toContain("[P](https://s.test/products/p): Good tea");
+  });
+
   it("full store — formats shop, products, and pages", async () => {
     const admin = mockAdmin(
       {

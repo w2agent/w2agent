@@ -1,4 +1,4 @@
-import { isCodeScript } from "../../shared/html-parser.js";
+import { isCodeScript, scriptText } from "../../shared/html-parser.js";
 import { pageFact } from "../../shared/page-facts.js";
 
 /** What platform detection needs from a page. It holds no DOM: see `pageFact`. */
@@ -63,7 +63,7 @@ export const pageMarkers = pageFact((_page, { $ }): PageMarkers => {
     .filter(Boolean);
   const codeScripts = $("script:not([src])")
     .toArray()
-    .map((el) => ({ type: $(el).attr("type"), code: $(el).html() ?? "" }))
+    .map((el) => ({ type: $(el).attr("type"), code: scriptText(el) }))
     .filter((s) => isCodeScript(s.type, s.code))
     .map((s) => s.code);
   // Stripping is slow on a large script, and it never joins text into one of these names.
@@ -81,7 +81,7 @@ export const pageMarkers = pageFact((_page, { $ }): PageMarkers => {
     generators,
     nextData:
       nextData.length > 0
-        ? { version: (nextData.first().html() ?? "").match(/"nextVersion":"([^"]+)"/)?.[1] }
+        ? { version: scriptText(nextData.get(0)).match(/"nextVersion":"([^"]+)"/)?.[1] }
         : undefined,
     nuxtData: $("script#__NUXT_DATA__").length > 0,
     nuxtGlobal: codeHas("window.__NUXT__", /\bwindow\.__NUXT__\s*=(?!=)/),

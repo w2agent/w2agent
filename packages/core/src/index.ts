@@ -134,6 +134,7 @@ export {
 export { executeInstallPlan, formatInstallSummary } from "./install/executor.js";
 export { planInstall } from "./install/planner.js";
 export type { InstallAction, InstallActionType, InstallPlan } from "./install/types.js";
+export { isPrivateHost } from "./shared/url-policy.js";
 export type { SiteTypeCheckAdapter } from "./site-types/checks.js";
 export { getSiteTypeChecks, registerSiteTypeChecks } from "./site-types/checks.js";
 export { ecommerceDetector } from "./site-types/ecommerce.js";

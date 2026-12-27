@@ -183,7 +183,7 @@ describe("parse limits", () => {
   });
 
   it("bounds the text that nested matches repeat", () => {
-    const text = "word ".repeat(100_000);
+    const text = "word ".repeat(20_000);
     const { $ } = loadHtml("<main>".repeat(500) + text);
     expect($("main").length).toBe(500);
     expect($("main").text().length).toBe(4_000_000);

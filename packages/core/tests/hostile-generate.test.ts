@@ -283,8 +283,9 @@ describe("lists longer than a call can have arguments", () => {
     expect(files.find((f) => f.filename.endsWith("server.ts"))?.content).toContain('"p199999"');
   });
 
+  // More than a page of 2 MB can hold.
   it("in the FAQ of one page", () => {
-    const entries = Array.from({ length: 200_000 }, (_, i) => ({
+    const entries = Array.from({ length: 50_000 }, (_, i) => ({
       "@type": "Question",
       name: `What is number ${i}?`,
       acceptedAnswer: { text: `It is the number ${i} of this long list.` },

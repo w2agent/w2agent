@@ -1,5 +1,6 @@
 import type { HtmlQuery } from "../shared/dom.js";
 import { jsonText, parseHTML } from "../shared/html-parser.js";
+import { mdCell, mdText } from "./markdown-text.js";
 import type { GenerateContext } from "./types.js";
 
 export interface ExtractedProduct {
@@ -25,8 +26,15 @@ export interface EcommerceArtifacts {
   products: ExtractedProduct[];
 }
 
+/** `/\?.*$/` starts again at every "?" when a line break follows, which takes minutes on a long URL. */
+function withoutQuery(url: string): string {
+  const lastLine = Math.max(...["\n", "\r", "\u2028", "\u2029"].map((c) => url.lastIndexOf(c)));
+  const query = url.indexOf("?", lastLine + 1);
+  return query === -1 ? url : url.slice(0, query);
+}
+
 export function generateProductId(url: string, sku?: string, gtin?: string): string {
-  const input = sku ?? gtin ?? url.toLowerCase().replace(/\/$/, "").replace(/\?.*$/, "");
+  const input = sku ?? gtin ?? withoutQuery(url.toLowerCase().replace(/\/$/, ""));
   let hash = 5381;
   for (let i = 0; i < input.length; i++) {
     hash = ((hash << 5) + hash) ^ input.charCodeAt(i);
@@ -299,7 +307,7 @@ export function generateProductCatalog(products: ExtractedProduct[]): string {
       p.rating !== undefined
         ? `${p.rating}/5${p.reviewCount !== undefined ? ` (${p.reviewCount} reviews)` : ""}`
         : "";
-    return `| ${p.name} | ${priceStr} | ${availStr} | ${ratingStr} | ${p.url} |`;
+    return `| ${mdText(p.name)} | ${mdText(priceStr)} | ${mdText(availStr)} | ${ratingStr} | ${mdCell(p.url)} |`;
   });
 
   return [

@@ -17,6 +17,25 @@ function makeReport(overrides: Partial<AuditReport> = {}): AuditReport {
   };
 }
 
+describe("site text in a report", () => {
+  const message = "a\u001b]0;title\u0007b\u009b2Jc\r\nrun this";
+  const issue = { id: "x", message, pointsIfFixed: 1, category: "c", fixSnippet: "" };
+  const check = { id: "x", name: "X", status: "fail", score: 0, message } as unknown as CheckResult;
+  const report = makeReport({
+    topIssues: [issue] as never,
+    categories: [{ id: "c", name: "C", score: 0, checks: [check] }] as never,
+  });
+
+  it.each([
+    ["short", formatReport],
+    ["verbose", formatVerboseReport],
+  ])("cannot control the terminal or start a line in the %s report", (_, format) => {
+    const output = format(report);
+    for (const code of ["\u001b]", "\u0007", "\u009b", "\r"]) expect(output).not.toContain(code);
+    expect(output).toContain("a]0;titleb2Jc run this");
+  });
+});
+
 describe("formatReport warnings", () => {
   it("shows no warnings section when empty", () => {
     const output = formatReport(makeReport({ warnings: [] }));

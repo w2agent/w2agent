@@ -172,8 +172,10 @@ runs:
           const categories = Array.isArray(report.categories) ? report.categories : [];
           const topIssues = Array.isArray(report.topIssues) ? report.topIssues : [];
           const rows = categories.map(c => `| ${c.name} | ${c.score} |`).join('\n');
+          // A message can hold text of the audited site. In a code span, links, images and mentions stay text.
+          const siteText = (text) => `\`${String(text).replace(/[\s`]+/g, ' ').trim().slice(0, 300)}\``;
           const issues = topIssues.slice(0, 5)
-            .map((issue, i) => `${i + 1}. **${issue.message}** (+${issue.pointsIfFixed} pts)`)
+            .map((issue, i) => `${i + 1}. ${siteText(issue.message)} (+${issue.pointsIfFixed} pts)`)
             .join('\n');
 
           // Derive slug for badge and leaderboard link (matches platform generateSlug)

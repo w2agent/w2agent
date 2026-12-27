@@ -68,3 +68,56 @@ This replaces the entry "Deferred: `audit -d 100` still holds every DOM" and the
 - Raising limits so that a case passes.
 
 **Touches**: `scripts/release/`, `AGENTS.md`, `package.json`, `.github/workflows/{ci,publish}.yml`.
+
+## Task 3: whole-code review (rule 2) and its fixes
+
+Two model families read all code that reads websites or writes files, in three areas each: Claude Opus 5.6 (with its own probes) and gpt-6.2-sol (reading only). gpt-6.3-astra was asked first. It declined this kind of review for all three areas; its one partial answer lists 11 accuracy findings, which are below. Each finding was reproduced before it was accepted.
+
+**Serious, fixed.** One site could crash a run, or make it use minutes of CPU time or gigabytes. All of these are in 0.1.0 and 0.1.1 too, as far as they were run there.
+
+| Problem | Fix |
+|---|---|
+| Content in many nested ancestors was read once per ancestor: forms, scripts inside SVG, `details`, lists, question lists | The parser bounds the sum of all depths (`MAX_NODE_LEVELS`, `MAX_ATTRIBUTE_LEVELS`). This closes the whole group, not single checks |
+| The source of nested SVG scripts was serialized per level | `scriptText` reads only the text of the script itself |
+| A shared OpenAPI reference was followed again for each use | Followed once per file, with a limit on its length |
+| Product id from a long canonical URL took quadratic time | One search |
+| WebMCP files of a wide form took quadratic time | One map per form |
+| Report details could exceed the longest string that JavaScript allows | `DetailRows` counts all rows and keeps the first 20,000 characters |
+| A page path equal to a built-in object property stopped `generate` | Own properties only |
+| Parsed JSON-LD of 100 pages stayed in memory | At most 400,000 values per page, and large JSON-LD of pages past the DOM limit is parsed when needed |
+| `generate` had limits per page but none per site for Markdown, forms and FAQ text | `siteBudget`, `MAX_SITE_TEXT` |
+| Redirects and links of a public site could make the CLI send requests to the private network of the user | `publicSiteGuard` in the CLI: a public start refuses private hosts, by name and by address. No guard when the user names a private host. `--allow-host` still allows one |
+
+**Moderate, fixed**
+- A long page path gave a file name that the file system refuses, and `generate` stopped half way. Two paths could give one name, and one page was lost.
+- Site text in the pull request comment of the GitHub Action was live Markdown. It is a code span now.
+- Site text could hold control characters for the terminal.
+- Site text could leave its cell in `product-catalog.md` and `business-info.md`.
+- Swagger UI links had no time limit together.
+- The search tools of a generated MCP server had no limit on the number of words.
+- `isPrivateHost` missed some forms of private addresses.
+- A robots.txt that is too costly to match was reported as blocking checkout and booking pages.
+- The Shopify app removed tags with a quadratic pattern.
+- `release:scores` compared the wrong error field, and `release:hostile` repeated runs that had crashed.
+
+**Not accepted as serious, with the reason**
+- Generated MCP servers offer the public forms and API operations of the site without a login. They send no credentials, so a caller can do only what any visitor can do on the site. A login would be a product decision.
+- Generated WebMCP files keep a form that posts to another origin. The form is on the page of the owner with that target, and the browser of the visitor sends the same request without the tool.
+- Output folders follow symlinks and replace files. Only the user can create those links; a site cannot. `integrate --install` refuses both.
+- A generated server does not check addresses again at run time. The owner deploys it for hosts that the owner allowed.
+
+**Open, not serious**
+- Accuracy after partial reads: an oversized robots.txt loses its "truncated" mark, so later rules are not seen by the access checks, the preference checks and the generated robots.txt; a few checks report "not found" when the time ran out; a failed control request for `.well-known` files; error statuses of secondary pages whose body failed. A fix can change scores, so it needs a rubric decision.
+- Logins inside URLs that a site itself publishes are copied into generated files and reports. `deploy` sends the URL as typed.
+- `generate -o` and `agent deploy` replace files without a message.
+- `w2agent.config.yaml` accepts more keys than the documented ones.
+- The Action finds its comment by a marker that any commenter can write, uses a fixed path in `/tmp`, and third-party actions are not pinned to a commit. The publish job builds and publishes in one job.
+- WordPress: the settings page shows the saved key to administrators; a post that a membership plugin hides can still give an excerpt; many robots groups are copied quadratically.
+- Shopify app: no limits on response size and total text, repeated deliveries count again, the llms.txt of the app does not escape Markdown, the image runs as root.
+- Hosted commands (`deploy`, `login`, `agent status`) have no size limit for answers of the w2agent API.
+- Generated webhook handlers: no deadline for the outgoing request, and the secret is not compared in constant time.
+- `integrate --site-url` accepts unusual characters in a host name that the user types.
+
+**Assumptions**: a page over the new parser limits is reported by the existing "read in part" warning. No saved page and none of the 40 public sites reaches them.
+
+**Touches**: `packages/core`, `packages/cli`, `packages/github-action/action.yml`, `packages/shopify-app/app/lib/generate.ts`, `scripts/release`.

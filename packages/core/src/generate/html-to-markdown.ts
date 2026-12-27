@@ -28,10 +28,24 @@ class MarkdownLines {
 /** Twice the largest page the crawler reads. */
 const MIN_MARKDOWN_LIMIT = 4_000_000;
 
+/**
+ * Characters that all pages of a site may still add. Every generator keeps the pages in memory and
+ * writes their text more than once, so a limit per page is not enough.
+ */
+export interface SiteBudget {
+  markdown: number;
+  forms: number;
+}
+
+export function siteBudget(): SiteBudget {
+  return { markdown: 60_000_000, forms: 20_000_000 };
+}
+
 export function htmlToMarkdown(
   html: string,
   url: string,
   options: { htmlTruncated?: boolean } = {},
+  budget: SiteBudget = siteBudget(),
 ): PageMarkdown {
   const { $, truncated } = loadHtml(html);
 
@@ -41,13 +55,14 @@ export function htmlToMarkdown(
 
   // A password or required file input decides that a form is not offered as a tool. In a page that
   // was read in part, that input may be in the missing part.
-  const forms = truncated || options.htmlTruncated ? undefined : extractForms($);
+  const forms = truncated || options.htmlTruncated ? undefined : extractForms($, budget);
 
   $("script, style, noscript, iframe, svg, template").remove();
 
   const mainContent = extractMainContent($);
-  const limit = Math.max(MIN_MARKDOWN_LIMIT, html.length * 2);
+  const limit = Math.min(Math.max(MIN_MARKDOWN_LIMIT, html.length * 2), budget.markdown);
   const markdown = convertToMarkdown($, mainContent, limit);
+  budget.markdown -= markdown.length;
 
   return { url, title, description, markdown, forms };
 }
@@ -77,8 +92,9 @@ const MAX_FORM_DATA = 4_000_000;
 /** Reading a control costs something even when it adds no field. */
 const CONTROL_COST = 20;
 
-function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
-  let dataLeft = MAX_FORM_DATA;
+function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undefined {
+  const limit = Math.min(MAX_FORM_DATA, budget.forms);
+  let dataLeft = limit;
   const charge = (value: unknown) => {
     dataLeft -= JSON.stringify(value).length;
   };
@@ -222,7 +238,9 @@ function extractForms($: HtmlQuery): ExtractedForm[] | undefined {
     }
   });
 
-  return forms.length > 0 && dataLeft >= 0 ? forms : undefined;
+  if (forms.length === 0 || dataLeft < 0) return undefined;
+  budget.forms -= limit - dataLeft;
+  return forms;
 }
 
 function extractMainContent($: HtmlQuery): HtmlSelection {

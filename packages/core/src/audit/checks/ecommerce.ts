@@ -1,6 +1,7 @@
 import { extractFromJsonLd } from "../../generate/ecommerce.js";
 import { parsePage } from "../../shared/html-parser.js";
 import { parseRobots } from "../../shared/robots.js";
+import { DetailRows } from "../shared/detail-rows.js";
 import type { Check } from "../types.js";
 
 export function validateGtin(gtin: string): boolean {
@@ -163,22 +164,23 @@ export const ecommerceCheckoutAccessible: Check = {
       };
     }
 
-    const blockedPaths: string[] = [];
+    const blockedPaths = new DetailRows();
 
     if (metadata.robotsTxt) {
       const robots = parseRobots(`${metadata.baseUrl}/robots.txt`, metadata.robotsTxt);
       for (const path of checkoutPaths) {
         const fullUrl = `${metadata.baseUrl}${path}`;
-        if (!robots.isAllowed(fullUrl, "*")) {
-          blockedPaths.push(path);
+        // Undefined when the rules are too costly to match: that is no evidence of a block.
+        if (robots.isAllowed(fullUrl, "*") === false) {
+          blockedPaths.add(path);
         }
       }
     }
 
     const score =
-      blockedPaths.length === 0
+      blockedPaths.count === 0
         ? 100
-        : Math.round(((checkoutPaths.size - blockedPaths.length) / checkoutPaths.size) * 100);
+        : Math.round(((checkoutPaths.size - blockedPaths.count) / checkoutPaths.size) * 100);
 
     return {
       id: "ecommerce-checkout-accessible",
@@ -189,9 +191,9 @@ export const ecommerceCheckoutAccessible: Check = {
       maxScore: 100,
       weight: 1.5,
       message:
-        blockedPaths.length === 0
+        blockedPaths.count === 0
           ? `${checkoutPaths.size} checkout URL(s) found and accessible to agents`
-          : `${blockedPaths.length} checkout path(s) blocked by robots.txt: ${blockedPaths.join(", ")}`,
+          : `${blockedPaths.count} checkout path(s) blocked by robots.txt: ${blockedPaths.join(", ")}`,
       severity: "warning",
     };
   },

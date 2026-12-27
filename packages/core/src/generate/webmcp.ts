@@ -33,12 +33,15 @@ function inferToolName(form: FormWithPage, index: number, usedNames: Set<string>
   return claimName(name, usedNames);
 }
 
-// The crawled field a parameter came from: the first one that is not a non-parameter
+// The crawled field each parameter came from: the first one that is not a non-parameter
 // control, which is the same field formToolSpec keeps for that name.
-function sourceField(form: FormWithPage, name: string): ExtractedFormField | undefined {
-  return form.fields.find(
-    (f) => f.name === name && !NON_PARAMETER_TYPES.has((f.type ?? "text").toLowerCase()),
-  );
+function sourceFields(form: FormWithPage): Map<string, ExtractedFormField> {
+  const fields = new Map<string, ExtractedFormField>();
+  for (const field of form.fields) {
+    if (NON_PARAMETER_TYPES.has((field.type ?? "text").toLowerCase())) continue;
+    if (!fields.has(field.name)) fields.set(field.name, field);
+  }
+  return fields;
 }
 
 function fieldToJsonSchema(
@@ -106,10 +109,11 @@ function generateDeclarativeHtml(forms: FormWithPage[], names: string[]): string
       `<form action="${escapeAttr(form.action)}" method="${form.spec.method}" toolname="${escapeAttr(name)}" tooldescription="${escapeAttr(desc)}"${autosubmit}>`,
     );
 
+    const sources = sourceFields(form);
     for (const field of form.spec.fields) {
       const n = escapeAttr(field.name);
       const d = escapeAttr(field.label);
-      const source = sourceField(form, field.name);
+      const source = sources.get(field.name);
       if (field.kind === "select") {
         lines.push(`  <select name="${n}" toolparamdescription="${d}">`);
         for (const o of field.options ?? []) {
@@ -360,9 +364,10 @@ function generateImperativeJs(forms: FormWithPage[], names: string[], baseUrl: s
 
     const properties: Record<string, unknown> = {};
     const required: string[] = [];
+    const sources = sourceFields(form);
     for (const field of form.spec.fields) {
       properties[field.name] = {
-        ...fieldToJsonSchema(field, sourceField(form, field.name)),
+        ...fieldToJsonSchema(field, sources.get(field.name)),
         description: field.label,
       };
       if (field.required) required.push(field.name);

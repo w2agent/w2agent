@@ -6,8 +6,10 @@ export interface FaqEntry {
   answer: string;
 }
 
-/** Nested <details> each repeat the text inside them: this bounds the total for one page. */
-const MAX_DETAILS_TEXT = 4_000_000;
+/** Nested elements each repeat the text inside them: this bounds the total for one page. */
+const MAX_PAGE_TEXT = 4_000_000;
+/** Characters of all entries of a site. */
+const MAX_SITE_TEXT = 20_000_000;
 
 interface FaqPageSchema {
   "@context": "https://schema.org";
@@ -21,12 +23,17 @@ interface FaqPageSchema {
 
 export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
   const allEntries: FaqEntry[] = [];
+  let siteTextLeft = MAX_SITE_TEXT;
 
   for (const page of ctx.rawPages) {
     if (page.status !== 200 || !page.html) continue;
 
     const parsed = parseHTML(page.html);
-    for (const entry of extractFaqEntries(parsed)) allEntries.push(entry);
+    for (const entry of extractFaqEntries(parsed)) {
+      siteTextLeft -= entry.question.length + entry.answer.length;
+      if (siteTextLeft < 0) break;
+      allEntries.push(entry);
+    }
   }
 
   const deduped = deduplicateByQuestion(filterLowQualityEntries(allEntries));
@@ -71,7 +78,7 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 2: <details>/<summary> elements
   const fromDetails: FaqEntry[] = [];
-  let textLeft = MAX_DETAILS_TEXT;
+  let textLeft = MAX_PAGE_TEXT;
   $("details").each((_, el) => {
     textLeft -= $(el).text().length;
     if (textLeft < 0) return false;
@@ -92,7 +99,10 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 3: <dt>/<dd> elements whose term is a question
   const fromDl: FaqEntry[] = [];
+  textLeft = MAX_PAGE_TEXT;
   $("dt").each((_, el) => {
+    textLeft -= $(el).text().length + $(el).next("dd").text().length;
+    if (textLeft < 0) return false;
     const question = collapse($(el).text());
     if (!question.endsWith("?")) return;
     const answer = collapse($(el).next("dd").text());
@@ -104,7 +114,10 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 4: Headings ending with "?" (one is an article title, not an FAQ)
   const fromHeadings: FaqEntry[] = [];
+  textLeft = MAX_PAGE_TEXT;
   $("h1, h2, h3, h4, h5, h6").each((_, el) => {
+    textLeft -= $(el).text().length;
+    if (textLeft < 0) return false;
     const text = collapse($(el).text());
     if (!text.endsWith("?")) return;
 
@@ -112,6 +125,8 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
     let next = $(el).next();
     while (next.length > 0 && !next.is("h1, h2, h3, h4, h5, h6")) {
       if (next.is("p")) {
+        textLeft -= next.text().length;
+        if (textLeft < 0) return false;
         const pText = collapse(next.text());
         if (pText) paragraphs.push(pText);
       }

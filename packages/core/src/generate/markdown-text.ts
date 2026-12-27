@@ -13,6 +13,11 @@ export function mdDescription(value: string): string {
   return oneLine(value).replace(/[\\[\]<>]/g, "\\$&");
 }
 
+/** Table cell for a value that is a web address or plain text. */
+export function mdCell(value: string): string {
+  return /^https?:\/\//i.test(value) ? mdUrl(value).replace(/\|/g, "%7C") : mdText(value);
+}
+
 /**
  * One-line text that starts a Markdown line: `mdDescription` plus a backslash before a leading
  * block marker (heading, quote, list, rule, fence, table, setext underline), so it stays text.

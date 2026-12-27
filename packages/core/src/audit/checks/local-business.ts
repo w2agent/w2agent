@@ -5,6 +5,7 @@ import {
 } from "../../generate/local-business.js";
 import { parsePage } from "../../shared/html-parser.js";
 import { parseRobots } from "../../shared/robots.js";
+import { DetailRows } from "../shared/detail-rows.js";
 import type { Check } from "../types.js";
 
 const BOOKING_PLATFORMS = [
@@ -220,22 +221,23 @@ export const localBusinessBookingAccessible: Check = {
       };
     }
 
-    const blockedPaths: string[] = [];
+    const blockedPaths = new DetailRows();
 
     if (metadata.robotsTxt) {
       const robots = parseRobots(`${metadata.baseUrl}/robots.txt`, metadata.robotsTxt);
       for (const path of bookingPaths) {
         const fullUrl = `${metadata.baseUrl}${path}`;
-        if (!robots.isAllowed(fullUrl, "*")) {
-          blockedPaths.push(path);
+        // Undefined when the rules are too costly to match: that is no evidence of a block.
+        if (robots.isAllowed(fullUrl, "*") === false) {
+          blockedPaths.add(path);
         }
       }
     }
 
     const score =
-      blockedPaths.length === 0
+      blockedPaths.count === 0
         ? 100
-        : Math.round(((bookingPaths.size - blockedPaths.length) / bookingPaths.size) * 100);
+        : Math.round(((bookingPaths.size - blockedPaths.count) / bookingPaths.size) * 100);
 
     return {
       id: "local-business-booking-accessible",
@@ -246,9 +248,9 @@ export const localBusinessBookingAccessible: Check = {
       maxScore: 100,
       weight: 1.5,
       message:
-        blockedPaths.length === 0
+        blockedPaths.count === 0
           ? `${bookingPaths.size} booking URL(s) found and accessible to agents`
-          : `${blockedPaths.length} booking path(s) blocked by robots.txt: ${blockedPaths.join(", ")}`,
+          : `${blockedPaths.count} booking path(s) blocked by robots.txt: ${blockedPaths.join(", ")}`,
       severity: "warning",
     };
   },

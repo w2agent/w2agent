@@ -121,7 +121,9 @@ export async function probeOpenAPIPaths(
   }
 
   // Phase 1b: follow Swagger UI extracted URLs
-  for (const specUrl of swaggerUISpecUrls) {
+  const swaggerDeadline = Date.now() + LINK_CANDIDATES_BUDGET_MS;
+  for (const specUrl of new Set(swaggerUISpecUrls)) {
+    if (Date.now() > swaggerDeadline) break;
     const result = await fetchText(specUrl, options);
     if (!result || result.status !== 200) continue;
     try {
@@ -263,11 +265,27 @@ function textLength(value: unknown): number {
   return length;
 }
 
-function resolveRef(
-  ref: string,
-  root: Record<string, unknown>,
-  depth = 0,
-): Record<string, unknown> {
+/** Longer than any pointer that a tool writes. */
+const MAX_REF_LENGTH = 2_000;
+const resolvedRefs = new WeakMap<object, Map<string, Record<string, unknown>>>();
+
+/** Thousands of parameters can share one reference, so each is followed once per file. */
+function resolveRef(ref: unknown, root: Record<string, unknown>): Record<string, unknown> {
+  if (typeof ref !== "string" || ref.length > MAX_REF_LENGTH) return {};
+  let known = resolvedRefs.get(root);
+  if (!known) {
+    known = new Map();
+    resolvedRefs.set(root, known);
+  }
+  let value = known.get(ref);
+  if (!value) {
+    value = followRef(ref, root);
+    known.set(ref, value);
+  }
+  return value;
+}
+
+function followRef(ref: string, root: Record<string, unknown>, depth = 0): Record<string, unknown> {
   if (depth > MAX_REF_DEPTH) return {};
   if (!ref.startsWith("#/")) return {};
   const parts = ref.slice(2).split("/");
@@ -277,13 +295,15 @@ function resolveRef(
     if (current === undefined) return {};
   }
   const cur = current as Record<string, unknown> | undefined;
-  if (cur?.$ref) return resolveRef(cur.$ref as string, root, depth + 1);
+  if (typeof cur?.$ref === "string") {
+    return cur.$ref.length > MAX_REF_LENGTH ? {} : followRef(cur.$ref, root, depth + 1);
+  }
   return cur ?? {};
 }
 
 function maybeResolve(obj: unknown, root: Record<string, unknown>): Record<string, unknown> {
   if (obj && typeof obj === "object" && "$ref" in obj) {
-    return resolveRef((obj as Record<string, unknown>).$ref as string, root);
+    return resolveRef((obj as Record<string, unknown>).$ref, root);
   }
   return (obj as Record<string, unknown>) ?? {};
 }
@@ -295,12 +315,16 @@ function mergeParameters(
 ): Record<string, unknown>[] {
   const merged = new Map<string, Record<string, unknown>>();
   const unkeyed: Record<string, unknown>[] = [];
+  // One long key per object, not one per use of it.
+  const keys = new Map<Record<string, unknown>, string>();
   for (const list of [pathLevel, operationLevel]) {
     if (!Array.isArray(list)) continue;
     for (const raw of list) {
       const p = maybeResolve(raw, root);
       if (typeof p.name === "string" && typeof p.in === "string") {
-        merged.set(`${p.in}\0${p.name}`, p);
+        const key = keys.get(p) ?? `${p.in}\0${p.name}`;
+        keys.set(p, key);
+        merged.set(key, p);
       } else {
         unkeyed.push(p);
       }

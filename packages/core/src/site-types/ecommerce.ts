@@ -1,5 +1,5 @@
 import type { FetchedPage, SiteMetadata } from "../audit/types.js";
-import { isCodeScript } from "../shared/html-parser.js";
+import { isCodeScript, scriptText } from "../shared/html-parser.js";
 import { pageFact } from "../shared/page-facts.js";
 import type { SiteTypeDetectionResult, SiteTypeDetector } from "./types.js";
 
@@ -19,7 +19,7 @@ const pageSignals = pageFact((page, parsed) => {
       });
   const codeScripts = $("script:not([src])")
     .toArray()
-    .map((el) => ({ type: $(el).attr("type"), code: $(el).html() ?? "" }))
+    .map((el) => ({ type: $(el).attr("type"), code: scriptText(el) }))
     .filter((s) => isCodeScript(s.type, s.code))
     .map((s) => s.code);
   const inCode = (pattern: RegExp) => codeScripts.some((c) => pattern.test(c));

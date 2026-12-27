@@ -5,9 +5,21 @@ interface AdminClient {
   ): Promise<Response>;
 }
 
+/** Same as `/<[^>]*>/g`, which reads the rest of the text again at every "<" without a ">". */
+function stripTags(html: string): string {
+  let text = "";
+  let from = 0;
+  while (true) {
+    const open = html.indexOf("<", from);
+    const close = open === -1 ? -1 : html.indexOf(">", open);
+    if (close === -1) return text + html.slice(from);
+    text += html.slice(from, open);
+    from = close + 1;
+  }
+}
+
 function stripHtml(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, "")
+  return stripTags(html)
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")

@@ -16,6 +16,8 @@ import type { Command } from "commander";
 import ora from "ora";
 import { currentArgv, failWith, npxCommand } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
+import { plainText } from "../output/terminal.js";
+import { publicSiteGuard } from "../target-guard.js";
 import { publishedUrlProblem } from "./url-option.js";
 
 export function registerGenerateCommand(program: Command): void {
@@ -74,6 +76,7 @@ export function registerGenerateCommand(program: Command): void {
       const allowedOffOriginHosts: string[] | undefined =
         Array.isArray(opts.allowHost) && opts.allowHost.length > 0 ? opts.allowHost : undefined;
 
+      const isAllowedTarget = await publicSiteGuard(url, allowedOffOriginHosts);
       const generateOptions: Partial<GenerateOptions> = {
         maxPages: parseInt(opts.maxPages, 10),
         timeout: parseInt(opts.timeout, 10),
@@ -83,6 +86,7 @@ export function registerGenerateCommand(program: Command): void {
         mcpEndpoint: opts.mcpEndpoint,
         a2aEndpoint: opts.a2aEndpoint,
         ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+        ...(isAllowedTarget ? { isAllowedTarget } : {}),
       };
 
       const spinner = ora("Starting generation...").start();
@@ -99,6 +103,7 @@ export function registerGenerateCommand(program: Command): void {
               maxPages: parseInt(opts.maxPages, 10),
               timeout: parseInt(opts.timeout, 10),
               ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+              ...(isAllowedTarget ? { isAllowedTarget } : {}),
             } as AuditOptions,
             (status) => {
               spinner.text = status;
@@ -297,7 +302,9 @@ export function registerGenerateCommand(program: Command): void {
         if (unfixableChecks.length > 0) {
           console.log(chalk.bold("  Manual fixes needed:"));
           for (const check of unfixableChecks) {
-            console.log(`  ${chalk.yellow("!")} ${check.message} ${chalk.gray(`(${check.id})`)}`);
+            console.log(
+              `  ${chalk.yellow("!")} ${plainText(check.message)} ${chalk.gray(`(${check.id})`)}`,
+            );
           }
           console.log("");
         }

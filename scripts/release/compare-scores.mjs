@@ -60,7 +60,7 @@ async function main() {
     const run = await runCli(cli.bin, ["audit", url, "--json", "--depth", "5"], LIMITS, workDir);
     try {
       const report = JSON.parse(run.stdout);
-      return report.categories ? report : { failure: report.error?.code ?? run.outcome };
+      return report.categories ? report : { failure: report.error?.reason ?? run.outcome };
     } catch {
       return { failure: run.outcome };
     }

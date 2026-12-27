@@ -28,6 +28,7 @@ import {
   sanitizeNext,
 } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
+import { publicSiteGuard } from "../target-guard.js";
 import { isPlausibleUrl, parsePositiveInt } from "./audit.js";
 import {
   applyArgv,
@@ -162,6 +163,7 @@ export function registerIntegrateCommand(program: Command): void {
         Array.isArray(opts.allowHost) && opts.allowHost.length > 0 ? opts.allowHost : undefined;
 
       const timeout = parsePositiveInt(opts.timeout) as number;
+      const isAllowedTarget = await publicSiteGuard(url, allowedOffOriginHosts);
       const spinner = json ? undefined : ora("Starting integration generation...").start();
 
       try {
@@ -173,6 +175,7 @@ export function registerIntegrateCommand(program: Command): void {
             formats: ["llms-txt", "full", "robots-txt", "agent-card", "webmcp"],
             a2aEndpoint: opts.a2aEndpoint,
             ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+            ...(isAllowedTarget ? { isAllowedTarget } : {}),
             ...(forcedPlatform ? { platform: forcedPlatform } : {}),
           },
           (status) => {

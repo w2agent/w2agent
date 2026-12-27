@@ -99,6 +99,36 @@ export function isCodeScript(type: string | undefined, content: string): boolean
   return !NEXT_FLIGHT_PAYLOAD.test(content);
 }
 
+/** Source of a script element. Inside `<svg>`, scripts nest and hold elements, which are no source. */
+export function scriptText(node: unknown): string {
+  const { children = [] } = node as TextWalkNode;
+  return children.map((child) => (child.type === "text" ? (child.data ?? "") : "")).join("");
+}
+
+function jsonLdSources($: HtmlQuery): string[] {
+  return $('script[type="application/ld+json"]').toArray().map(scriptText);
+}
+
+/** Values in all JSON-LD of a page. Two bytes of source can become an object of 50 bytes. */
+const MAX_JSON_LD_VALUES = 400_000;
+
+function parseJsonLd(sources: string[]): unknown[] {
+  const values: unknown[] = [];
+  let left = MAX_JSON_LD_VALUES;
+  for (const source of sources) {
+    for (let i = 0; i < source.length && left >= 0; i++) {
+      const code = source.charCodeAt(i);
+      if (code === 44 || code === 91 || code === 123) left--; // , [ {
+    }
+    if (left < 0) break;
+    try {
+      const value: unknown = JSON.parse(source);
+      if (value !== null) values.push(value);
+    } catch {}
+  }
+  return values;
+}
+
 export function parseHTML(html: string): ParsedPage {
   const { $, budget, truncated } = loadHtml(html);
 
@@ -118,13 +148,7 @@ export function parseHTML(html: string): ParsedPage {
     });
   });
 
-  const jsonLd: unknown[] = [];
-  $('script[type="application/ld+json"]').each((_, el) => {
-    try {
-      const value: unknown = JSON.parse($(el).html() || "");
-      if (value !== null) jsonLd.push(value);
-    } catch {}
-  });
+  const jsonLd = parseJsonLd(jsonLdSources($));
 
   const ogTags: Record<string, string> = {};
   $('meta[property^="og:"], meta[property^="article:"]').each((_, el) => {
@@ -219,7 +243,8 @@ export const MAX_KEPT_DOM_HTML = 20_000_000;
 
 /**
  * Limits the memory of an audit. Pages after the first `MAX_KEPT_DOM_HTML` characters keep
- * everything `parsePage` reads except `$`, which is parsed again when a check asks for it.
+ * everything `parsePage` reads except `$` and large JSON-LD, which are parsed again when a check
+ * asks for them.
  */
 export function limitKeptDoms(pages: { html: string }[]): void {
   let total = 0;
@@ -228,6 +253,9 @@ export function limitKeptDoms(pages: { html: string }[]): void {
     if (total > MAX_KEPT_DOM_HTML) pagesWithoutDom.add(page);
   }
 }
+
+/** Parsed JSON can be 50 times larger than its source. Smaller blocks stay parsed. */
+const MAX_KEPT_JSON_LD = 50_000;
 
 /** `parseHTML` once per page object. The result is shared: callers must not change `$`. */
 export function parsePage(page: { html: string }): ParsedPage {
@@ -247,6 +275,13 @@ export function parsePage(page: { html: string }): ParsedPage {
         return lastDom.$;
       },
     });
+    const sources = jsonLdSources(lastDom.$);
+    if (sources.reduce((sum, source) => sum + source.length, 0) > MAX_KEPT_JSON_LD) {
+      Object.defineProperty(parsed, "jsonLd", {
+        enumerable: true,
+        get: () => parseJsonLd(sources),
+      });
+    }
   }
   parsedPages.set(page, { html, parsed });
   return parsed;

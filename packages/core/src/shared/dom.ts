@@ -26,6 +26,13 @@ export const MAX_DOM_DEPTH = 512;
 export const MAX_DOM_NODES = 100_000;
 /** Attributes per parse. Re-created elements copy theirs. */
 export const MAX_DOM_ATTRIBUTES = 250_000;
+/**
+ * Every element counted once per ancestor, and the characters of its attributes likewise. Code that reads the
+ * content of each form, list or script visits a nested node once per level, so these two bound the
+ * work of any such read. Content after the limit, level by level, is dropped.
+ */
+export const MAX_NODE_LEVELS = 4_000_000;
+export const MAX_ATTRIBUTE_LEVELS = 100_000_000;
 
 /** Text joined from several nodes: nested ones repeat the same text, up to MAX_DOM_DEPTH times. */
 const MIN_JOINED_TEXT_LIMIT = 4_000_000;
@@ -138,18 +145,36 @@ function parseLimited(
   }
 }
 
+function attributeCharacters(node: AnyNode): number {
+  if (!isTag(node) || node.attribs === EMPTY_MAP) return 0;
+  let length = 0;
+  for (const value of Object.values(node.attribs)) length += value.length;
+  return length;
+}
+
 function pruneDepth(root: Document): boolean {
   let pruned = false;
+  let nodeLevels = MAX_NODE_LEVELS;
+  let attributeLevels = MAX_ATTRIBUTE_LEVELS;
   let level: ParentNode[] = [root];
   for (let depth = 0; level.length > 0; depth++) {
     const nextLevel: ParentNode[] = [];
     for (const parent of level) {
-      if (depth === MAX_DOM_DEPTH) {
+      if (depth === MAX_DOM_DEPTH || nodeLevels < 0 || attributeLevels < 0) {
         if (parent.children.length > 0) pruned = true;
         parent.children = [];
         continue;
       }
-      for (const child of parent.children) if (hasChildren(child)) nextLevel.push(child);
+      for (const [index, child] of parent.children.entries()) {
+        if (child.type !== "text") nodeLevels -= depth;
+        attributeLevels -= depth * attributeCharacters(child);
+        if (nodeLevels < 0 || attributeLevels < 0) {
+          parent.children = parent.children.slice(0, index);
+          pruned = true;
+          break;
+        }
+        if (hasChildren(child)) nextLevel.push(child);
+      }
     }
     level = nextLevel;
   }
