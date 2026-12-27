@@ -210,7 +210,7 @@ The hostile test had no case with one very long value on each page. `generate` f
 | Each generator parsed each page again (993 parses for 100 pages) | One pass reads all values (at most 202 parses) |
 | `audit --depth 100` on pages of only links ran out of memory with a 1 GB heap | Pages after the first 4,000,000 characters of HTML keep no DOM, no list of more than 2,000 entries and no JSON-LD of more than 5,000 values. The checks read small facts instead |
 | A site that asks to wait (`Retry-After`) could use the time budget, and pages were lost | The first ten pages of the main crawl are always read |
-| `generate` with a homepage that never answers wrote empty files and ended with exit code 0 | Clear message, nothing written, exit code 1. `runGenerate` rejects with an `AuditError`. A platform that the user chose still gives its files |
+| With a homepage that never answers, `runGenerate` returned files made from empty templates. The CLI wrote nothing and ended with exit code 1 already, but gave no reason | The CLI names the reason. `runGenerate` rejects with an `AuditError`. A platform that the user chose still gives its files |
 | A direct connection to the address of the proxy counted as use of the proxy | Only the socket to the proxy, or TLS on top of it, counts. Tested with loopback proxies over HTTP and HTTPS on Node 22 and 24 |
 | `fec0::/10` and `::ffff:0:0:0/96` counted as public | Private |
 
