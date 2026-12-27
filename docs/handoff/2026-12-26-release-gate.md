@@ -172,7 +172,7 @@ Two reviewers read the whole run and the guard fix: one fresh Claude reviewer an
 | Five fixes had no test that fails without them | Tests added |
 
 **Decisions**
-- The wall limit of the four hostile cases that only wait is now 300 s, not 240 s. The run ends after the sum of its request time limits, which is 232 to 239 s for "100 pages never answer" (276 to 283 s since Task 7). 0.1.1 does not end at all.
+- The wall limit of the four hostile cases that only wait is now 300 s, not 240 s. The run ends after the sum of its request time limits, which is 232 to 239 s for "100 pages never answer" (276 to 284 s since Task 7). 0.1.1 does not end at all.
 
 **Open limits**
 - A start name of which the owner controls the DNS can still point to one private address on port 80, 443 or its own port. This is the same as an intranet site, and the CLI cannot tell them apart. The answer goes to the user only.
@@ -214,18 +214,18 @@ The hostile test had no case with one very long value on each page. `generate` f
 | A direct connection to the address of the proxy counted as use of the proxy | Only the socket to the proxy, or TLS on top of it, counts. Tested with loopback proxies over HTTP and HTTPS on Node 22 and 24 |
 | `fec0::/10` and `::ffff:0:0:0/96` counted as public | Private |
 
-100 pages of only links, `generate` with all formats: 143 s of CPU time before. The cause was the parse per generator, and about 100 searches of the whole document per parse that each walked the tree. The hostile test measured 73 to 74 s on the final code with six runs at once, 0.1.1 runs out of memory.
+100 pages of only links, `generate` with all formats: 143 s of CPU time before. The cause was the parse per generator, and about 100 searches of the whole document per parse that each walked the tree. The hostile test measured 71 to 74 s on the final code with six runs at once, 0.1.1 runs out of memory.
 
 **Decisions**
 - The form method needed no limit: this line accepts only GET and POST.
 - The hostile test checks the text of an expected error, exit code 1, and that a site of 100 pages gives a report or Markdown files for all of them. "Only links" has 99, because its dead link takes one place.
 - The new cases use the ordinary limits of 20 s of CPU time and 1,500 MB where they can.
 
-**Reviews**: one fresh Claude review and one by gpt-6.2-sol of the whole diff, both with a full reading of `target-guard.ts` and `url-policy.ts`. Then the second model checked each round of fixes, five times. The serious findings were the kept text behind a cut value and the proxy exemption. Both are fixed. The last checks gave only the open points below.
+**Reviews**: one fresh Claude review and one by gpt-6.2-sol of the whole diff, both with a full reading of `target-guard.ts` and `url-policy.ts`. Then the second model checked each round of fixes, six times. The serious findings were the kept text behind a cut value and the proxy exemption. Both are fixed. The last checks gave only the open points below.
 
 **Open, not serious**
-- "100 pages never answer" takes 276 to 283 s of the 300 s that the test allows. The first ten pages cost about 45 s more than before.
-- JSON-LD with many values is parsed again for each check that reads it: 5.8 s of CPU time for 100 such pages, 4.1 s in 0.1.1.
+- "100 pages never answer" takes 276 to 284 s of the 300 s that the test allows. The first ten pages cost about 45 s more than before.
+- JSON-LD of an array nested thousands of levels deep can change the result of two checks. It depends on the free stack, in 0.1.1 too.
 - The link crawl of `generate`, used when the main crawl gave at most one page, can still stop before ten pages.
 - A body that stalls after its headers is reported as "Could not reach", not as a timeout.
 - More than 1,000 matching links with different paths on one page can hide a cart or booking link, and more than 100 search templates that are not allowed can hide one that is.
@@ -237,13 +237,13 @@ The hostile test had no case with one very long value on each page. `generate` f
 
 ## Audit
 
-Results for the code of commit 2604695, versions 0.1.2 and 0.2.2. The commit after it changes one expected page count of the hostile test. The rest changes only documents.
+Results for commit 6f14b14, versions 0.1.2 and 0.2.2. Later commits change only one unit test and this file.
 
 | Check | Result |
 |---|---|
-| Hostile test, candidate against 0.1.1 | PASS, 92 of 92, 454 s |
+| Hostile test, candidate against 0.1.1 | PASS, 92 of 92, 448 s |
 | Hostile test, 0.1.1 as the new version against 0.1.0 | Run before Task 7: FAIL as it must, 8 of 14 selected cases, exit 1. In the run above, 0.1.1 fails `generate` for each of the five long values: memory for title, description and share image, just over 20 s of CPU time for product and business fields |
-| Scores of 40 public sites against 0.1.1 | 40 compared, 0 different |
+| Scores of 40 public sites against 0.1.1 | 40 compared, 0 different. In the run, 0.1.1 gave no report for one site; a second run of that site compared it |
 | Reports of 40 saved pages against 0.1.1 | Identical |
 | Generated files of these pages against 0.1.1 | 569 identical. Different: the query limit in `mcp-server/server.ts`, and one page that 0.1.1 lost because another page had its file name |
 | Unit tests, uncached | core 3621, CLI 515, Astro 45, Docusaurus 19, Nuxt 64, Shopify app 33 |
