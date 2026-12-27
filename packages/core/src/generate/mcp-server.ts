@@ -1236,9 +1236,9 @@ function generatePackageJson(siteName: string): string {
       dev: "tsx watch server.ts",
     },
     dependencies: {
-      "@modelcontextprotocol/sdk": "^1.12.0",
+      "@modelcontextprotocol/sdk": "^1.25.0",
       express: "^4.21.0",
-      zod: "^3.24.0",
+      zod: "^4.6.7",
       tsx: "^4.19.0",
     },
     devDependencies: {
@@ -1548,9 +1548,9 @@ export default async function handler(req: VercelRequest, res: VercelResponse) {
         deploy: "vercel --prod",
       },
       dependencies: {
-        "@modelcontextprotocol/sdk": "^1.12.0",
+        "@modelcontextprotocol/sdk": "^1.25.0",
         "@vercel/node": "^5.0.0",
-        zod: "^3.24.0",
+        zod: "^4.6.7",
       },
     },
     null,
@@ -1731,7 +1731,7 @@ fi
       },
       dependencies: {
         "@modelcontextprotocol/sdk": "^1.25.0",
-        zod: "^3.24.0",
+        zod: "^4.6.7",
       },
       devDependencies: {
         wrangler: "^4.0.0",

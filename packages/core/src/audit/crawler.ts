@@ -1,9 +1,10 @@
 import { randomUUID } from "node:crypto";
-import robotsParser from "robots-parser";
 import { discoverPages } from "../crawl/discovery.js";
 import { selectPages } from "../crawl/strategy.js";
 import { fetchPage, fetchText, guardedFetch } from "../shared/fetcher.js";
+import { elementRanges } from "../shared/html-scan.js";
 import { probeOpenAPIPaths } from "../shared/openapi.js";
+import { parseRobots } from "../shared/robots.js";
 import { CHALLENGE_BODY_PREFIX_BYTES } from "./errors.js";
 import { BOT_TOKENS } from "./shared/bot-tokens.js";
 import { detectChallenge } from "./shared/challenge.js";
@@ -515,7 +516,7 @@ export async function crawlPages(
   const baseUrl = `${base.protocol}//${base.host}`;
 
   const crawlDelaySeconds =
-    robotsParser(`${baseUrl}/robots.txt`, metadata.robotsTxt ?? "").getCrawlDelay(
+    parseRobots(`${baseUrl}/robots.txt`, metadata.robotsTxt ?? "").getCrawlDelay(
       options.userAgent,
     ) ?? 0;
 
@@ -592,8 +593,15 @@ export async function crawlPages(
 }
 
 function parseSitemapUrls(xml: string): string[] {
-  const matches = xml.matchAll(/<loc>\s*(?:<!\[CDATA\[)?([\s\S]+?)(?:\]\]>)?\s*<\/loc>/gi);
-  return Array.from(matches, (m) => m[1].trim());
+  const locations = elementRanges(xml, ["loc"], { bare: true });
+  return Array.from(locations, ({ contentStart, contentEnd }) =>
+    xml
+      .slice(contentStart, contentEnd)
+      .trim()
+      .replace(/^<!\[CDATA\[/i, "")
+      .replace(/\]\]>$/, "")
+      .trim(),
+  ).filter(Boolean);
 }
 
 async function fillFromSitemap(

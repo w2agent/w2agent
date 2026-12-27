@@ -1,4 +1,5 @@
 import type { Check, FetchedPage, SiteMetadata } from "../../audit/types.js";
+import { openTags, removeElements } from "../../shared/html-scan.js";
 
 export const nuxtSeoModuleCheck: Check = {
   id: "nuxt-seo-module",
@@ -97,6 +98,8 @@ export const nuxtSchemaOrgCheck: Check = {
   },
 };
 
+const EMPTY_MOUNT = /\s*<div\s+id=["'](?:__nuxt|app)["']\s*><\/div>/iy;
+
 export const nuxtSsrHintsCheck: Check = {
   id: "nuxt-ssr-hints",
   name: "Nuxt SSR Rendering",
@@ -105,8 +108,13 @@ export const nuxtSsrHintsCheck: Check = {
   severity: "warning",
   run(pages: FetchedPage[]) {
     const spaOnly = pages.every((p) => {
-      const hasEmptyBody = /<body[^>]*>\s*<div\s+id=["'](__nuxt|app)["']\s*><\/div>/i.test(p.html);
-      const noContent = p.html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "").trim().length < 200;
+      let hasEmptyBody = false;
+      for (const tag of openTags(p.html, "body")) {
+        EMPTY_MOUNT.lastIndex = tag.end;
+        hasEmptyBody = EMPTY_MOUNT.test(p.html);
+        if (hasEmptyBody) break;
+      }
+      const noContent = removeElements(p.html, ["script"], { wholeTag: true }).trim().length < 200;
       return hasEmptyBody || noContent;
     });
 

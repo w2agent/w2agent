@@ -4,6 +4,7 @@ import {
   type RobotsAccessFix,
 } from "../../audit/shared/robots-fix.js";
 import type { Check, FetchedPage, SiteMetadata } from "../../audit/types.js";
+import { removeElements } from "../../shared/html-scan.js";
 
 export const astroSitemapIntegrationCheck: Check = {
   id: "astro-sitemap-integration",
@@ -121,7 +122,7 @@ export const astroSsrModeCheck: Check = {
     );
 
     const isFullyRendered = pages.every((p) => {
-      const bodyContent = p.html.replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "").trim();
+      const bodyContent = removeElements(p.html, ["script"], { wholeTag: true }).trim();
       return bodyContent.length > 200;
     });
 

@@ -1,4 +1,5 @@
 import type { GeneratedFile } from "../../generate/types.js";
+import { commandUrl } from "../../shared/command-url.js";
 
 export function generateAstroIntegration(
   llmsTxtContent: string,
@@ -278,7 +279,7 @@ your-astro-app/
 
 \`\`\`bash
 # Manual (needs the w2agent CLI installed in this project)
-npx --no -- w2agent generate ${siteUrl} --format llms-txt,full --no-platform --output ./public/
+npx --no -- w2agent generate ${commandUrl(siteUrl)} --format llms-txt,full --no-platform --output ./public/
 
 # Or just deploy — the build integration handles it
 \`\`\`

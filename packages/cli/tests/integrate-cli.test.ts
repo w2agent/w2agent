@@ -706,12 +706,12 @@ describe("built CLI: integrate agent mode", () => {
     expect(existsSync(join(project, "w2agent-build.mjs"))).toBe(true);
   });
 
-  it("the printed tip quotes a URL that a shell would split", async () => {
+  it("the printed tip replaces a URL that a shell would split", async () => {
     const r = await run(
       ["integrate", `${nextOrigin}/?a=1&b=2`, "--output", join(tmp("out"), "gen")],
       tmp("cwd"),
     );
-    expect(r.stdout).toContain(`npx w2agent integrate '${nextOrigin}/?a=1&b=2' --install`);
+    expect(r.stdout).toContain("npx w2agent integrate https://your-site.example --install");
   });
 
   it("the printed tip hides URL credentials", async () => {
@@ -726,13 +726,68 @@ describe("built CLI: integrate agent mode", () => {
       ],
       tmp("cwd"),
     );
-    expect(r.stdout).toContain("--allow-host '<url>' --install");
+    expect(r.stdout).toContain("--allow-host your-site.example --install");
     expect(r.stdout).not.toContain("canary");
   });
 
-  it("printed commands quote what zsh would expand and hide a URL with an @", () => {
-    expect(npxCommand(["w2agent", "=dir", "a=b", "https://x.example/@me"])).toBe(
-      "npx w2agent '=dir' a=b '<url>'",
+  it("printed commands hold nothing that a shell acts on", () => {
+    const hosts = [
+      "a&calc&b.test",
+      "a'b.test",
+      "a$(id).test",
+      "a`id`.test",
+      "a;id.test",
+      "a(b).test",
+    ];
+    const values = [
+      ...hosts,
+      "a%PATH%",
+      "=dir",
+      "a b",
+      'a"b',
+      "a|b",
+      "a\nb",
+      "",
+      "~",
+      "*",
+      "!x",
+      "@x",
+    ];
+    for (const value of values) {
+      for (const argv of [
+        [value],
+        [`https://${value}`],
+        ["a.test", "--site-url", value],
+        ["a.test", `--site-url=${value}`],
+        ["a.test", "--mcp-endpoint", `https://${value}/mcp`],
+        ["a.test", "--allow-host", value],
+        ["a.test", "--output", value],
+        ["a.test", `--output=${value}`],
+        ["a.test", `-o${value}`],
+        ["a.test", "--sections", value],
+        ["a.test", "--api-key", value],
+        ["a.test", "--", value],
+        ["a.test", `--${value}`],
+      ]) {
+        const command = npxCommand(["w2agent", "integrate", ...argv]);
+        expect(command, JSON.stringify(argv)).toMatch(
+          /^npx w2agent integrate( [\w./:+-][\w./:=,+-]*)+$/,
+        );
+      }
+    }
+  });
+
+  it("printed commands keep ordinary arguments", () => {
+    const argv =
+      "a.test:8080 --output ./out/my-dir --format=llms-txt,full --site-url https://b.test/x";
+    expect(npxCommand(["w2agent", "integrate", ...argv.split(" "), "--install"])).toBe(
+      `npx w2agent integrate https://${argv} --install`,
+    );
+    expect(npxCommand(["w2agent", "integrate", "a.test", "-o", "C:\\sites\\one"])).toBe(
+      "npx w2agent integrate https://a.test -o C:/sites/one",
+    );
+    expect(npxCommand(["w2agent", "integrate", "https://x.example/@me", "-o", "my dir"])).toBe(
+      "npx w2agent integrate https://your-site.example -o ./your-folder",
     );
   });
 

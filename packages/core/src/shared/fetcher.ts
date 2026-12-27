@@ -9,6 +9,8 @@ import type { AuditOptions, FetchedPage } from "../audit/types.js";
 
 export const MAX_HTML_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_TEXT_BYTES = 1 * 1024 * 1024; // 1 MB
+/** For the whole body, after the headers. A server that sends a byte now and then must not hold a run. */
+export const MIN_BODY_TIMEOUT_MS = 30_000;
 
 export async function readBodyCapped(response: Response, maxBytes: number): Promise<string> {
   return (await readBodyCappedDetailed(response, maxBytes)).text;
@@ -17,6 +19,7 @@ export async function readBodyCapped(response: Response, maxBytes: number): Prom
 export async function readBodyCappedDetailed(
   response: Response,
   maxBytes: number,
+  signal?: AbortSignal,
 ): Promise<{ text: string; truncated: boolean }> {
   const reader = response.body?.getReader();
   if (!reader) return { text: await response.text(), truncated: false };
@@ -27,7 +30,7 @@ export async function readBodyCappedDetailed(
 
   try {
     while (true) {
-      const { done, value } = await reader.read();
+      const { done, value } = await untilAborted(reader.read(), signal);
       if (done || !value) break;
 
       // At exactly maxBytes the next non-empty chunk (if any) decides truncation.
@@ -359,6 +362,23 @@ function failureFromHeaders(response: Response, url: string): FetchFailure {
   };
 }
 
+/** The body as far as `maxBytes`, or null when it cannot be read or takes too long. */
+async function readBodyInTime(
+  response: Response,
+  maxBytes: number,
+  timeout: number,
+): Promise<{ text: string; truncated: boolean } | null> {
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), Math.max(timeout, MIN_BODY_TIMEOUT_MS));
+  try {
+    return await readBodyCappedDetailed(response, maxBytes, controller.signal);
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 export async function fetchPage(
   url: string,
   options: Pick<AuditOptions, "timeout" | "userAgent" | "isAllowedTarget">,
@@ -380,8 +400,8 @@ export async function fetchPage(
     failure,
   );
 
-  const html = response ? await readBodyCapped(response, MAX_HTML_BYTES).catch(() => null) : null;
-  if (!response || html === null) {
+  const body = response ? await readBodyInTime(response, MAX_HTML_BYTES, options.timeout) : null;
+  if (!response || body === null) {
     // A body that fails to read still leaves decisive headers (cf-mitigated,
     // WWW-Authenticate) and a status, so classify from those instead of calling
     // a challenge "unreachable". `status` stays 0 either way, so a 200 whose
@@ -406,7 +426,14 @@ export async function fetchPage(
     headers[key.toLowerCase()] = value;
   });
 
-  return { url, status: response.status, html, headers, responseTime };
+  return {
+    url,
+    status: response.status,
+    html: body.text,
+    headers,
+    responseTime,
+    ...(body.truncated ? { htmlTruncated: true } : {}),
+  };
 }
 
 export async function fetchText(
@@ -430,7 +457,11 @@ export async function fetchText(
 
   if (!response) return null;
 
-  const text = await readBodyCapped(response, MAX_TEXT_BYTES).catch(() => null);
-  if (text === null) return null;
-  return { text, status: response.status, contentType: response.headers.get("content-type") ?? "" };
+  const body = await readBodyInTime(response, MAX_TEXT_BYTES, options.timeout);
+  if (body === null) return null;
+  return {
+    text: body.text,
+    status: response.status,
+    contentType: response.headers.get("content-type") ?? "",
+  };
 }

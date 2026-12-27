@@ -1,5 +1,7 @@
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
+import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
 import { fetchPage } from "../shared/fetcher.js";
+import { parsePage } from "../shared/html-parser.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
 import { crawlPages, crawlSite } from "./crawler.js";
@@ -139,7 +141,7 @@ export async function runAudit(
 
   // Top issues
   const topIssues = computeTopIssues(results, categories, overallScore);
-  const warnings = computeWarnings(results, metadata);
+  const warnings = computeWarnings(results, metadata, pages);
 
   const duration = Date.now() - start;
 
@@ -276,7 +278,11 @@ export function applyNaCascade(
   return results;
 }
 
-function computeWarnings(results: CheckResult[], metadata: SiteMetadata): AuditWarning[] {
+function computeWarnings(
+  results: CheckResult[],
+  metadata: SiteMetadata,
+  pages: FetchedPage[],
+): AuditWarning[] {
   const warnings: AuditWarning[] = [];
   const scored = results.filter((r) => !r.tracked);
 
@@ -304,6 +310,16 @@ function computeWarnings(results: CheckResult[], metadata: SiteMetadata): AuditW
       title: "Site returns 200 for non-existent paths",
       message:
         "This site answers 200 OK for URLs that do not exist (a catch-all route or soft-404 page). /.well-known/* files were only credited when served as JSON that differs from the response for a missing URL, and developer-portal paths on this domain (such as /developers) were not credited.",
+    });
+  }
+
+  const partlyRead = pages.filter((page) => parsePage(page).truncated).map((page) => page.url);
+  if (partlyRead.length > 0) {
+    warnings.push({
+      id: "html-limits-exceeded",
+      title: "Some pages were read only in part",
+      message: `These pages are over a parsing limit (${MAX_DOM_DEPTH} nested elements, ${MAX_DOM_NODES} elements or ${MAX_DOM_ATTRIBUTES} attributes). Content past the limit was not scored.`,
+      details: partlyRead.join(", "),
     });
   }
 

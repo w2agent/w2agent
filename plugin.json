@@ -1,7 +1,7 @@
 {
   "$schema": "https://agent-plugins.org/schemas/1.0.0/plugin.schema.json",
   "name": "w2agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Audit a website for AI agent readiness and add llms.txt, markdown routes and related files with the w2agent CLI.",
   "author": { "name": "w2agent", "url": "https://w2agent.dev" },
   "homepage": "https://w2agent.dev",

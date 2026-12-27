@@ -1,6 +1,6 @@
 {
   "name": "w2agent",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "MIT",
   "description": "CLI tool for w2agent — generate llms.txt, agent cards, and MCP declarations for any website",
   "author": "w2agent",
@@ -19,7 +19,7 @@
     "openapi"
   ],
   "engines": {
-    "node": ">=20.18.1"
+    "node": ">=20.19.0"
   },
   "publishConfig": {
     "access": "public"

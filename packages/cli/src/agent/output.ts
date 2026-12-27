@@ -1,5 +1,12 @@
+import { COMMAND_URL_PLACEHOLDER, commandUrl } from "@w2agent/core";
 import chalk from "chalk";
-import { type ArgKind, hiddenSpellings, printableArg, URL_PLACEHOLDER } from "./url-credentials.js";
+import {
+  type ArgKind,
+  hiddenSpellings,
+  normalizeSiteUrl,
+  printableArg,
+  URL_PLACEHOLDER,
+} from "./url-credentials.js";
 
 export const EXIT = { ok: 0, operational: 1, usage: 2 } as const;
 
@@ -61,14 +68,36 @@ export function currentArgv(): string[] {
   return ["w2agent", ...process.argv.slice(2)];
 }
 
+// Text for sh, zsh, cmd.exe and PowerShell alike. A comma separates the names in --format and
+// --sections. Quotes would not help: cmd.exe does not read '…' as quotes.
+const COMMAND_SAFE_ARG = /^[\w./:+-][\w./:=,+-]*$/;
+const FULL_URL_FLAGS = ["--a2a-endpoint", "--mcp-endpoint", "--site-url"];
+
 /**
- * A pasteable `npx w2agent ...` line for an argv that starts with "w2agent", quoted for POSIX shells
- * and zsh (which expands a leading "="). Secrets become placeholders: output lands in logs.
+ * A pasteable `npx w2agent ...` line for an argv that starts with "w2agent". It holds no character
+ * that a shell acts on: a value with one becomes a placeholder, and so does a secret, because
+ * output lands in logs.
  */
 export function npxCommand(argv: readonly string[]): string {
-  const quote = (arg: string) =>
-    /^(?!=)[\w./:=@,%+-]+$/.test(arg) ? arg : `'${arg.replace(/'/g, "'\\''")}'`;
-  return ["npx", ...redactArgv(argv).map(quote)].join(" ");
+  const args = argvValues(argv).map(({ prefix, value, secret, kind, option }, index) => {
+    const arg = `${prefix}${value}`;
+    if (secret || arg.search(W2AGENT_TOKEN) !== -1) return "YOUR_API_KEY";
+    // The first two are "w2agent" and the command name.
+    const isSite = index > 1 && option === "" && !value.startsWith("-");
+    if (isSite || FULL_URL_FLAGS.includes(option)) {
+      const hidden = printableArg(value, kind) !== value;
+      return prefix + (hidden ? COMMAND_URL_PLACEHOLDER : commandUrl(normalizeSiteUrl(value)));
+    }
+    // Node reads C:/dir as C:\\dir, and a POSIX shell drops the backslashes.
+    const text = kind === "path" && /^[a-z]:\\/i.test(value) ? value.replaceAll("\\", "/") : value;
+    if (printableArg(value, kind) === value && COMMAND_SAFE_ARG.test(prefix + text)) {
+      return prefix + text;
+    }
+    const safePrefix = COMMAND_SAFE_ARG.test(prefix) ? prefix : "";
+    if (kind === "path") return `${safePrefix}./your-folder`;
+    return safePrefix + (option === "--allow-host" ? "your-site.example" : "YOUR_VALUE");
+  });
+  return ["npx", ...args].join(" ");
 }
 
 const SECRET_FLAGS = ["--api-key", "--token"];
@@ -106,6 +135,8 @@ interface ArgvValue {
   value: string;
   secret: boolean;
   kind: ArgKind;
+  /** The option that takes this value, or "" for an argument of its own. */
+  option: string;
 }
 
 function flagKind(flag: string): ArgKind | undefined {
@@ -131,6 +162,7 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
         value: joined[2],
         secret: afterSecret || SECRET_FLAGS.includes(joined[1]),
         kind: (!ended && flagKind(joined[1])) || "url",
+        option: joined[1],
       };
     }
     if (arg === "--" && previous === "") ended = true;
@@ -145,6 +177,7 @@ function argvValues(argv: readonly string[]): ArgvValue[] {
       value: arg,
       secret: afterSecret,
       kind: flagKind(previous) ?? "url",
+      option: previous,
     };
   });
 }

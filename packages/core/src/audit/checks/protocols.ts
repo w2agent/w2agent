@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
-import type { CheerioAPI } from "cheerio";
+import type { HtmlNode, HtmlQuery, HtmlSelection } from "../../shared/dom.js";
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
-import { isCodeScript, parseHTML } from "../../shared/html-parser.js";
+import { isCodeScript, parsePage } from "../../shared/html-parser.js";
 import { parseJsonObject } from "../shared/json.js";
 import type { Check } from "../types.js";
 
@@ -74,7 +74,7 @@ export const apiEndpoints: Check = {
     const apiTextPattern =
       /\b(rest|graphql)\s+api\b|\bapi\s+(reference|docs?|documentation|explorer)\b/i;
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       for (const link of parsed.links) {
         if (
           link.href.includes("openapi") ||
@@ -90,7 +90,7 @@ export const apiEndpoints: Check = {
 
     // Check for common API meta tags
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.$('link[rel="api"]').length > 0) {
         indicators.push("link[rel=api]");
       }
@@ -115,6 +115,19 @@ export const apiEndpoints: Check = {
   },
 };
 
+/** Reads a fact of a node once. Broken markup can nest hundreds of forms around the same inputs. */
+function oncePerNode<T>(read: (node: HtmlNode) => T): (node: HtmlNode) => T {
+  const known = new Map<HtmlNode, T>();
+  return (node) => {
+    let value = known.get(node);
+    if (value === undefined) {
+      value = read(node);
+      known.set(node, value);
+    }
+    return value;
+  };
+}
+
 export const formsStructured: Check = {
   id: "forms-structured",
   name: "Structured forms",
@@ -126,31 +139,30 @@ export const formsStructured: Check = {
     let wellStructuredForms = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const forms = parsed.$("form");
+      const labelled = new Set(
+        parsed
+          .$("label[for]")
+          .toArray()
+          .map((label) => parsed.$(label).attr("for")),
+      );
       totalForms += forms.length;
 
+      const isWellStructured = oncePerNode((input) => {
+        const $input = parsed.$(input);
+        const type = $input.attr("type");
+        if (type === "hidden" || type === "submit") return true;
+
+        if (!$input.attr("name")) return false;
+        if ($input.attr("aria-label") || $input.attr("aria-labelledby")) return true;
+        const id = $input.attr("id");
+        return id ? labelled.has(id) : $input.closest("label").length > 0;
+      });
+
       forms.each((_, form) => {
-        const $form = parsed.$(form);
-        const inputs = $form.find("input, select, textarea");
-        let hasLabels = true;
-        let hasNames = true;
-
-        inputs.each((_, input) => {
-          const $input = parsed.$(input);
-          const type = $input.attr("type");
-          if (type === "hidden" || type === "submit") return;
-
-          if (!$input.attr("name")) hasNames = false;
-          const id = $input.attr("id");
-          const hasLabel = id
-            ? parsed.$(`label[for="${id}"]`).length > 0
-            : $input.closest("label").length > 0;
-          const hasAria = $input.attr("aria-label") || $input.attr("aria-labelledby");
-          if (!hasLabel && !hasAria) hasLabels = false;
-        });
-
-        if (hasLabels && hasNames) wellStructuredForms++;
+        const inputs = parsed.$(form).find("input, select, textarea").toArray();
+        if (inputs.every(isWellStructured)) wellStructuredForms++;
       });
     }
 
@@ -248,7 +260,7 @@ export const actionSchemas: Check = {
     let pagesWithActions = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const hasActionSchema = parsed.jsonLd.some((ld) => {
         const obj = ld as Record<string, unknown>;
         return (
@@ -280,38 +292,37 @@ export const actionSchemas: Check = {
   },
 };
 
-type CheerioNode = ReturnType<CheerioAPI>;
-
 const NON_FIELD_INPUT_TYPES = new Set(["hidden", "submit", "button", "reset", "image"]);
 const SEARCH_FIELD_NAMES = new Set(["q", "query", "s"]);
 
 type FormKind = "task" | "search" | "login" | "newsletter";
 
-function lowerAttr($el: CheerioNode, name: string, fallback = ""): string {
+function lowerAttr($el: HtmlSelection, name: string, fallback = ""): string {
   return ($el.attr(name) ?? fallback).trim().toLowerCase();
 }
 
-function classifyForm($: CheerioAPI, $form: CheerioNode): FormKind {
-  const inputs = $form
-    .find("input")
-    .toArray()
-    .map((el) => $(el));
-  const inputType = ($input: CheerioNode) => lowerAttr($input, "type", "text") || "text";
+function classifyForm(
+  $: HtmlQuery,
+  $form: HtmlSelection,
+  inputType: (input: HtmlNode) => string,
+): FormKind {
+  const inputs = $form.find("input").toArray();
 
   if (
     lowerAttr($form, "role") === "search" ||
     $form.closest("search").length > 0 ||
-    inputs.some(($input) => inputType($input) === "search")
+    inputs.some((input) => inputType(input) === "search")
   ) {
     return "search";
   }
-  if (inputs.some(($input) => inputType($input) === "password")) return "login";
+  if (inputs.some((input) => inputType(input) === "password")) return "login";
 
-  const fieldInputs = inputs.filter(($input) => !NON_FIELD_INPUT_TYPES.has(inputType($input)));
+  const fieldInputs = inputs.filter((input) => !NON_FIELD_INPUT_TYPES.has(inputType(input)));
   const fieldCount = fieldInputs.length + $form.find("select, textarea").length;
   if (fieldCount !== 1 || fieldInputs.length !== 1) return "task";
   const type = inputType(fieldInputs[0]);
-  if (type === "text" && SEARCH_FIELD_NAMES.has(lowerAttr(fieldInputs[0], "name"))) return "search";
+  if (type === "text" && SEARCH_FIELD_NAMES.has(lowerAttr($(fieldInputs[0]), "name")))
+    return "search";
   if (type === "email") return "newsletter";
   return "task";
 }
@@ -328,13 +339,16 @@ export const webmcpDeclarative: Check = {
     const webmcpDetails: string[] = [];
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
+      const inputType = oncePerNode(
+        (input) => lowerAttr(parsed.$(input), "type", "text") || "text",
+      );
       parsed.$("form").each((_, form) => {
         const $form = parsed.$(form);
         const toolname = $form.attr("toolname");
         if (toolname) {
           webmcpDetails.push(`${page.url}: <form toolname="${toolname}">`);
-        } else if (classifyForm(parsed.$, $form) === "task") {
+        } else if (classifyForm(parsed.$, $form, inputType) === "task") {
           plainTaskForms++;
         }
       });
@@ -459,7 +473,7 @@ export const webmcpImperative: Check = {
     } catch {}
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const inline = parsed
         .$("script:not([src])")
         .toArray()

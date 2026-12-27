@@ -1,6 +1,6 @@
-import robotsParser from "robots-parser";
 import { extractFromJsonLd } from "../../generate/ecommerce.js";
-import { parseHTML } from "../../shared/html-parser.js";
+import { parsePage } from "../../shared/html-parser.js";
+import { parseRobots } from "../../shared/robots.js";
 import type { Check } from "../types.js";
 
 export function validateGtin(gtin: string): boolean {
@@ -27,7 +27,7 @@ export const ecommerceProductSchema: Check = {
     let completeSchema = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const product = extractFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
       if (!product) continue;
 
@@ -85,7 +85,7 @@ export const ecommerceGtinValid: Check = {
     let validGtins = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const product = extractFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
       if (!product?.gtin) continue;
 
@@ -136,7 +136,7 @@ export const ecommerceCheckoutAccessible: Check = {
     const checkoutPaths = new Set<string>();
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       for (const link of parsed.links) {
         try {
           const url = new URL(link.href, metadata.baseUrl);
@@ -166,7 +166,7 @@ export const ecommerceCheckoutAccessible: Check = {
     const blockedPaths: string[] = [];
 
     if (metadata.robotsTxt) {
-      const robots = robotsParser(`${metadata.baseUrl}/robots.txt`, metadata.robotsTxt);
+      const robots = parseRobots(`${metadata.baseUrl}/robots.txt`, metadata.robotsTxt);
       for (const path of checkoutPaths) {
         const fullUrl = `${metadata.baseUrl}${path}`;
         if (!robots.isAllowed(fullUrl, "*")) {

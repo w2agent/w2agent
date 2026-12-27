@@ -11,7 +11,7 @@ Everything below is for people changing w2agent itself.
 
 ## Architecture
 
-pnpm workspace with Turborepo. Node 20.18.1+ and pnpm 9.
+pnpm workspace with Turborepo. Node 20.19.0+ and pnpm 9.
 
 - `packages/core/`: audit engine, generators, platform adapters. Published as `@w2agent/core`.
 - `packages/cli/`: the CLI. Published as `w2agent`. Depends on core through `workspace:*`.

@@ -1,4 +1,4 @@
-import { parseHTML } from "../../shared/html-parser.js";
+import { jsonText, parsePage } from "../../shared/html-parser.js";
 import type { Check } from "../types.js";
 
 export const schemaOrgPresent: Check = {
@@ -8,7 +8,7 @@ export const schemaOrgPresent: Check = {
   weight: 2,
   severity: "warning",
   run: (pages) => {
-    const parsed = pages.map((p) => ({ url: p.url, page: parseHTML(p.html) }));
+    const parsed = pages.map((p) => ({ url: p.url, page: parsePage(p) }));
     const withSchema = parsed.filter((p) => p.page.jsonLd.length > 0);
     const score = pages.length > 0 ? Math.round((withSchema.length / pages.length) * 100) : 0;
 
@@ -59,7 +59,7 @@ export const schemaOrgType: Check = {
       "BreadcrumbList",
     ];
 
-    const parsed = pages.map((p) => parseHTML(p.html));
+    const parsed = pages.map((p) => parsePage(p));
     let typedCount = 0;
 
     for (const page of parsed) {
@@ -100,7 +100,7 @@ export const schemaOrgCompleteness: Check = {
     const bonusFields = ["author", "datePublished", "dateModified", "image", "url"];
     const allFields = [...requiredFields, ...bonusFields];
 
-    const parsed = pages.map((p) => parseHTML(p.html));
+    const parsed = pages.map((p) => parsePage(p));
     let totalScore = 0;
     let pagesWithSchema = 0;
 
@@ -143,12 +143,12 @@ export const schemaOrgValid: Check = {
     let totalSchemaPages = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.jsonLd.length === 0) continue;
       totalSchemaPages++;
 
       const hasContext = parsed.jsonLd.some((ld) =>
-        (ld as Record<string, unknown>)?.["@context"]?.toString().includes("schema.org"),
+        jsonText((ld as Record<string, unknown>)?.["@context"]).includes("schema.org"),
       );
       const hasType = parsed.jsonLd.some(
         (ld) => typeof (ld as Record<string, unknown>)?.["@type"] === "string",
@@ -188,7 +188,7 @@ export const ogMetaTags: Check = {
     let totalScore = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const present = requiredOg.filter((tag) => parsed.ogTags[tag]);
       totalScore += (present.length / requiredOg.length) * 100;
     }
@@ -224,7 +224,7 @@ export const headingHierarchy: Check = {
     let goodPages = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.headings.length === 0) continue;
 
       const hasH1 = parsed.h1.length >= 1;
@@ -268,7 +268,7 @@ export const semanticHtml: Check = {
     let totalScore = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const found = targetElements.filter((el) => parsed.semanticElements.includes(el));
       totalScore += (found.length / targetElements.length) * 100;
     }

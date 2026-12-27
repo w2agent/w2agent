@@ -93,6 +93,7 @@ export type {
 } from "./generate/types.js";
 export { DEFAULT_GENERATE_OPTIONS } from "./generate/types.js";
 export { generateWebMcp } from "./generate/webmcp.js";
+export { COMMAND_URL_PLACEHOLDER, commandUrl } from "./shared/command-url.js";
 export { loadConfig, mergeConfigWithOptions } from "./shared/config.js";
 export type { IsAllowedTarget } from "./shared/fetcher.js";
 export { fetchPage, fetchText, guardedFetch, TargetNotAllowedError } from "./shared/fetcher.js";

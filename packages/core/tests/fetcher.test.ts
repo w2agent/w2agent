@@ -1,9 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { htmlToMarkdown } from "../src/generate/html-to-markdown.js";
 import {
   fetchPage,
   fetchText,
   MAX_HTML_BYTES,
   MAX_TEXT_BYTES,
+  MIN_BODY_TIMEOUT_MS,
   readBodyCappedDetailed,
 } from "../src/shared/fetcher.js";
 
@@ -269,5 +271,66 @@ describe("fetchText", () => {
     const result = await promise;
     expect(result).toBeNull();
     expect(fetch).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe("a body that never ends", () => {
+  const trickle = () => {
+    let timer: ReturnType<typeof setInterval>;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        timer = setInterval(() => controller.enqueue(new Uint8Array([32])), 1000);
+      },
+      cancel() {
+        clearInterval(timer);
+      },
+    });
+    return new Response(body, { status: 200 });
+  };
+  const url = "https://example.com/";
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      "fetch",
+      vi.fn().mockImplementation(async () => trickle()),
+    );
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+    vi.unstubAllGlobals();
+  });
+
+  it("fetchPage reports a failed page", async () => {
+    const page = fetchPage(url, opts);
+    await vi.advanceTimersByTimeAsync(MIN_BODY_TIMEOUT_MS + 1);
+    expect(await page).toMatchObject({ status: 0, fetchFailure: { cause: "body-read-failed" } });
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it("fetchText returns null", async () => {
+    const text = fetchText(url, opts);
+    await vi.advanceTimersByTimeAsync(MIN_BODY_TIMEOUT_MS + 1);
+    expect(await text).toBeNull();
+  });
+});
+
+describe("a page larger than the crawler reads", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const fetched = (filler: number) => {
+    const html = `<form action=/login><input name=user>${" ".repeat(filler)}<input type=password name=p></form>`;
+    vi.stubGlobal("fetch", vi.fn().mockResolvedValue(new Response(html)));
+    return fetchPage("https://example.com/", opts);
+  };
+
+  it("is marked, and its cut login form is not offered", async () => {
+    const page = await fetched(MAX_HTML_BYTES);
+    expect(page.htmlTruncated).toBe(true);
+    expect(htmlToMarkdown(page.html, page.url, page).forms).toBeUndefined();
+  });
+
+  it("other pages get no mark", async () => {
+    expect(await fetched(10)).not.toHaveProperty("htmlTruncated");
   });
 });

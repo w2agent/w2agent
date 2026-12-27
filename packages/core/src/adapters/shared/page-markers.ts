@@ -1,9 +1,9 @@
-import type { CheerioAPI } from "cheerio";
 import type { FetchedPage } from "../../audit/types.js";
-import { isCodeScript, parseHTML } from "../../shared/html-parser.js";
+import type { HtmlQuery } from "../../shared/dom.js";
+import { isCodeScript, parsePage } from "../../shared/html-parser.js";
 
 export interface PageMarkers {
-  $: CheerioAPI;
+  $: HtmlQuery;
   assetUrls: string[];
   imageUrls: string[];
   codeScripts: string[];
@@ -42,7 +42,7 @@ export function pageMarkers(page: FetchedPage): PageMarkers {
   const cached = cache.get(page);
   if (cached) return cached;
 
-  const { $ } = parseHTML(page.html ?? "");
+  const { $ } = parsePage(page);
   const assetUrls = [
     ...$("script[src]")
       .toArray()

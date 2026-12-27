@@ -1,4 +1,5 @@
 import type { GeneratedFile } from "../../generate/types.js";
+import { commandUrl } from "../../shared/command-url.js";
 import { HOME_VARIANT_SOURCE } from "../shared/accept-negotiation.js";
 
 export function generateNuxtIntegration(
@@ -227,7 +228,7 @@ your-nuxt-app/
 
 \`\`\`bash
 # Manual
-npx --no -- w2agent generate ${siteUrl} --format llms-txt,full --no-platform --output ./public/
+npx --no -- w2agent generate ${commandUrl(siteUrl)} --format llms-txt,full --no-platform --output ./public/
 
 # Or just build — the prebuild script handles it
 \`\`\`

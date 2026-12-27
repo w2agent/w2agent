@@ -1,5 +1,5 @@
 import type { FetchedPage, SiteMetadata } from "../audit/types.js";
-import { isCodeScript, parseHTML } from "../shared/html-parser.js";
+import { isCodeScript, parsePage } from "../shared/html-parser.js";
 import type { SiteTypeDetectionResult, SiteTypeDetector } from "./types.js";
 
 function detectEcommerce(
@@ -9,9 +9,8 @@ function detectEcommerce(
   const matchedSignals: Array<{ label: string; weight: number }> = [];
 
   for (const page of pages) {
-    const html = page.html ?? "";
     const url = page.url ?? "";
-    const parsed = parseHTML(html);
+    const parsed = parsePage(page);
     const { $, jsonLd, ogTags, links } = parsed;
 
     // Platform markers (0.8) — bound to markup/code tokens, never page prose or data payloads

@@ -1,6 +1,6 @@
-import robotsParser from "robots-parser";
 import { ROBOTS_TOKENS } from "../audit/shared/bot-tokens.js";
 import { normalizeAgent, parseGroups } from "../audit/shared/robots-fix.js";
+import { parseRobots } from "../shared/robots.js";
 import { extractSiteInfo } from "./llms-txt.js";
 import { mdDescription } from "./markdown-text.js";
 import { keyContentLine } from "./skill-md.js";
@@ -94,7 +94,7 @@ type Access = "Blocked" | "Partly restricted" | "Allowed";
 
 function aiBotAccess(robotsTxt: string, baseUrl: string): Array<{ label: string; access: Access }> {
   const origin = new URL(baseUrl).origin;
-  const robots = robotsParser(`${origin}/robots.txt`, robotsTxt);
+  const robots = parseRobots(`${origin}/robots.txt`, robotsTxt);
   const groups = parseGroups(robotsTxt);
   const named = new Set(groups.flatMap((g) => g.agentLines.map((a) => a.agent)));
 

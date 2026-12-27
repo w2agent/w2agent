@@ -700,3 +700,111 @@ describe("parseOpenAPISpec path-item parameters", () => {
     expect(Object.keys(ep?.requestBody?.properties ?? {})).toEqual(["opProp"]);
   });
 });
+
+describe("a hostile spec", () => {
+  const deep = JSON.parse(`${"[".repeat(5_000)}${"]".repeat(5_000)}`);
+
+  it("keeps only text where text is expected", () => {
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.1.0",
+        info: { title: deep, description: deep },
+        paths: {
+          "/a": {
+            post: {
+              parameters: [
+                { name: deep, in: "query" },
+                { name: "q", in: "query", description: deep, schema: { type: deep } },
+                { name: "r", in: "query", schema: { type: ["string", "null"] } },
+              ],
+              requestBody: {
+                content: {
+                  "application/json": {
+                    schema: { properties: { p: { type: deep, description: deep } } },
+                  },
+                },
+              },
+            },
+          },
+        },
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec).toMatchObject({ title: undefined, description: undefined, serverUrl: undefined });
+    const [endpoint] = spec?.endpoints ?? [];
+    expect(endpoint.parameters).toEqual([
+      { name: "q", in: "query", type: undefined, required: false, description: undefined },
+      { name: "r", in: "query", type: ["string", "null"], required: false, description: undefined },
+    ]);
+    expect(endpoint.requestBody?.properties).toEqual({
+      p: { type: undefined, description: undefined },
+    });
+  });
+
+  it("refuses a server URL that the origin check cannot read", () => {
+    const paths = { "/save": { post: {} } };
+    const policy = { baseUrl: "https://example.com" };
+    for (const spec of [
+      { openapi: "3.0.0", servers: [{ url: ["https://other.example"] }], paths },
+      { swagger: "2.0", basePath: { a: 1 }, paths },
+    ]) {
+      expect(parseOpenAPISpec(spec, "https://example.com/openapi.json", policy)).toBeNull();
+    }
+  });
+
+  it("ignores a list of more types than JSON Schema has", () => {
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.1.0",
+        paths: {
+          "/a": {
+            get: { parameters: [{ name: "q", in: "query", type: Array(8).fill("string") }] },
+          },
+        },
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec?.endpoints[0].parameters[0].type).toBeUndefined();
+  });
+
+  it("does not build the text of one endpoint that repeats a schema", () => {
+    const properties = Object.fromEntries(
+      Array.from({ length: 20_000 }, (_, i) => [`p${i}`, { $ref: "#/d" }]),
+    );
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.0.0",
+        d: { type: "string", description: "x".repeat(400_000) },
+        paths: {
+          "/a": {
+            post: { requestBody: { content: { "application/json": { schema: { properties } } } } },
+          },
+        },
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec?.endpoints).toEqual([]);
+  });
+
+  it("limits a schema that every endpoint shares, and keeps whole endpoints", () => {
+    const post = {
+      requestBody: {
+        content: { "application/json": { schema: { $ref: "#/components/schemas/S" } } },
+      },
+    };
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.0.0",
+        components: {
+          schemas: {
+            S: { properties: { a: { type: "string", description: "x".repeat(100_000) } } },
+          },
+        },
+        paths: Object.fromEntries(Array.from({ length: 150 }, (_, i) => [`/p${i}`, { post }])),
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec?.endpoints.length).toBe(39);
+    expect(spec?.endpoints.at(-1)?.requestBody?.properties.a.description).toHaveLength(100_000);
+  });
+});

@@ -1,4 +1,5 @@
 import type { GeneratedFile } from "../../generate/types.js";
+import { commandUrl } from "../../shared/command-url.js";
 
 // String.raw keeps the regex backslashes of the emitted plugin readable: it must not contain a
 // backtick or a dollar-brace sequence.
@@ -224,7 +225,7 @@ docusaurus/
 ## Regenerating the Static File
 
 \`\`\`bash
-npx --no -- w2agent generate ${siteUrl} --format llms-txt --no-platform --output ./static/
+npx --no -- w2agent generate ${commandUrl(siteUrl)} --format llms-txt --no-platform --output ./static/
 \`\`\`
 
 Run it from your Docusaurus project root. It needs the w2agent CLI installed in your project:

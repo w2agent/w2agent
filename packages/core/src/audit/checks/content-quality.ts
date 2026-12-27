@@ -1,4 +1,4 @@
-import { parseHTML } from "../../shared/html-parser.js";
+import { parsePage } from "../../shared/html-parser.js";
 import type { Check } from "../types.js";
 
 export const answerFirst: Check = {
@@ -11,7 +11,7 @@ export const answerFirst: Check = {
     let goodPages = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       // Check if first ~500 chars of visible text contain substantive content
       const firstChunk = parsed.text.slice(0, 500);
       const words = firstChunk.split(/\s+/).filter(Boolean);
@@ -50,7 +50,7 @@ export const tokenEfficiency: Check = {
     let totalRatio = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const ratio = parsed.htmlLength > 0 ? parsed.textLength / parsed.htmlLength : 0;
       totalRatio += ratio;
     }
@@ -88,7 +88,7 @@ export const contentLength: Check = {
     let goodPages = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.wordCount >= 200) goodPages++;
     }
 
@@ -118,7 +118,7 @@ export const listAndTableUsage: Check = {
     let pagesWithStructured = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.lists >= 1 || parsed.tables >= 1) pagesWithStructured++;
     }
 
@@ -148,7 +148,7 @@ export const faqContent: Check = {
     let faqPages = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       if (parsed.hasFaqContent) faqPages++;
     }
 
@@ -185,12 +185,12 @@ export const citationReadiness: Check = {
     let totalScore = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       let pageScore = 0;
       const text = parsed.text.toLowerCase();
 
       // Has statistics/numbers
-      if (/\d+%|\d+\.\d+/.test(parsed.text)) pageScore += 25;
+      if (/\d%|\d\.\d/.test(parsed.text)) pageScore += 25;
       // Has quotes
       if (parsed.$("blockquote").length > 0 || /"[^"]{20,}"/.test(parsed.text)) pageScore += 25;
       // Has references/sources
@@ -234,7 +234,7 @@ export const freshnessSignals: Check = {
     let pagesWithDates = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const hasDateInSchema = parsed.jsonLd.some((ld) => {
         const obj = ld as Record<string, unknown>;
         return obj.datePublished || obj.dateModified;
@@ -273,7 +273,7 @@ export const authorAttribution: Check = {
     let pagesWithAuthor = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const hasAuthorSchema = parsed.jsonLd.some(
         (ld) => (ld as Record<string, unknown>).author !== undefined,
       );

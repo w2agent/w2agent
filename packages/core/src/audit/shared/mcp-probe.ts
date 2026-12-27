@@ -59,21 +59,22 @@ export function buildMcpCandidates(baseUrl: string, homepageHtml: string): strin
   const base = new URL(baseUrl);
   const apex = siteApex(baseUrl);
 
-  const hrefs: string[] = [];
+  const hrefs = new Set<string>();
   for (const [, raw] of homepageHtml.matchAll(/href=["']([^"']+)["']/gi)) {
     try {
       const url = new URL(raw, base);
       if (url.protocol !== "http:" && url.protocol !== "https:") continue;
       if (!isSameSite(apex, url.hostname) || !looksLikeMcpEndpoint(url)) continue;
       url.hash = "";
-      if (!hrefs.includes(url.href)) hrefs.push(url.href);
+      hrefs.add(url.href);
+      if (hrefs.size === MCP_HREF_CANDIDATE_CAP) break;
     } catch {
       // skip malformed hrefs
     }
   }
 
   // P3-3: ai-catalog / ARD manifest entries go here, ahead of homepage hrefs.
-  const candidates = hrefs.slice(0, MCP_HREF_CANDIDATE_CAP);
+  const candidates = [...hrefs];
   const fixed = [`${base.origin}/mcp`];
   if (apex.startsWith("mcp.")) {
     fixed.push(`${base.origin}/`);

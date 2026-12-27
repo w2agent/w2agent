@@ -31,8 +31,16 @@ export const OPENAPI_PROBE_PATHS = [
   "/docs/openapi.json",
 ];
 
+/** Links from the homepage are fetched one after the other, so a page of links must not set the cost. */
+const MAX_LINK_CANDIDATES = 50;
+const LINK_CANDIDATES_BUDGET_MS = 60_000;
+
 const MAX_ENDPOINTS = 200;
+/** Text characters of all endpoints. References let every endpoint repeat one large schema. */
+const MAX_ENDPOINT_DATA = 4_000_000;
 const MAX_REF_DEPTH = 5;
+/** JSON Schema has seven types. A longer list is read again for every reference to it. */
+const MAX_TYPES = 7;
 
 function extractOpenAPILinksFromHTML(html: string, baseUrl: string): string[] {
   const urls: string[] = [];
@@ -90,7 +98,7 @@ export async function probeOpenAPIPaths(
       try {
         const json = JSON.parse(result.text);
         if (!json.openapi && !json.swagger) return null;
-        return parseOpenAPISpec(json, url, policy);
+        return { json, url };
       } catch {
         // JSON parse failed — check if it's Swagger UI HTML with embedded spec URL
         const specUrl = extractSwaggerUISpecUrl(result.text, url);
@@ -102,8 +110,14 @@ export async function probeOpenAPIPaths(
     }),
   );
 
-  const found = results.find((r) => r !== null);
-  if (found) return found;
+  // One at a time: a site can answer every path with the same large file.
+  for (const result of results) {
+    if (!result) continue;
+    try {
+      const spec = parseOpenAPISpec(result.json, result.url, policy);
+      if (spec) return spec;
+    } catch {}
+  }
 
   // Phase 1b: follow Swagger UI extracted URLs
   for (const specUrl of swaggerUISpecUrls) {
@@ -118,10 +132,12 @@ export async function probeOpenAPIPaths(
 
   // Phase 2: scan homepage HTML for OpenAPI/Swagger links
   if (htmlHints?.homepageHtml) {
-    const candidateUrls = extractOpenAPILinksFromHTML(htmlHints.homepageHtml, baseUrl).filter((u) =>
-      isOriginAllowed(u, baseUrl, options.allowedOffOriginHosts),
-    );
+    const candidateUrls = extractOpenAPILinksFromHTML(htmlHints.homepageHtml, baseUrl)
+      .filter((u) => isOriginAllowed(u, baseUrl, options.allowedOffOriginHosts))
+      .slice(0, MAX_LINK_CANDIDATES);
+    const deadline = Date.now() + LINK_CANDIDATES_BUDGET_MS;
     for (const candidateUrl of candidateUrls) {
+      if (Date.now() > deadline) break;
       const result = await fetchText(candidateUrl, options);
       if (!result || result.status !== 200) continue;
       try {
@@ -172,9 +188,12 @@ export function parseOpenAPISpec(
   const paths = obj.paths;
   if (!paths || typeof paths !== "object") return null;
 
-  const serverUrl = isV2
-    ? (obj.basePath as string | undefined) || undefined
-    : (obj.servers as Array<{ url: string }> | undefined)?.[0]?.url || undefined;
+  const declaredServer =
+    (isV2 ? obj.basePath : (obj.servers as Array<{ url: unknown }> | undefined)?.[0]?.url) ||
+    undefined;
+  // Not the same as no server: the origin check below cannot read it.
+  if (declaredServer !== undefined && typeof declaredServer !== "string") return null;
+  const serverUrl = declaredServer;
 
   // Origin policy: resolve serverUrl against the site base exactly as the
   // generator will, and reject specs whose resolved URL would steer the
@@ -188,20 +207,21 @@ export function parseOpenAPISpec(
   const endpoints: OpenAPIEndpoint[] = [];
   const methods = ["get", "post", "put", "patch", "delete", "head", "options"];
 
+  let dataLeft = MAX_ENDPOINT_DATA;
   for (const [path, pathItem] of Object.entries(paths as Record<string, unknown>)) {
     if (!pathItem || typeof pathItem !== "object") continue;
     if (!path.startsWith("/")) continue;
     for (const method of methods) {
       const operation = (pathItem as Record<string, unknown>)[method];
       if (!operation) continue;
-      if (endpoints.length >= MAX_ENDPOINTS) break;
+      if (endpoints.length >= MAX_ENDPOINTS || dataLeft < 0) break;
 
       const mergedParams = mergeParameters(
         (pathItem as Record<string, unknown>).parameters,
         (operation as Record<string, unknown>).parameters,
         obj,
       );
-      endpoints.push({
+      const endpoint: OpenAPIEndpoint = {
         path,
         method: method.toUpperCase(),
         operationId: stringOrUndefined((operation as Record<string, unknown>).operationId),
@@ -214,9 +234,11 @@ export function parseOpenAPISpec(
           isV2,
           obj,
         ),
-      });
+      };
+      dataLeft -= textLength(endpoint);
+      if (dataLeft >= 0) endpoints.push(endpoint);
     }
-    if (endpoints.length >= MAX_ENDPOINTS) break;
+    if (endpoints.length >= MAX_ENDPOINTS || dataLeft < 0) break;
   }
 
   const info = obj.info as Record<string, unknown> | undefined;
@@ -224,11 +246,20 @@ export function parseOpenAPISpec(
   return {
     specUrl,
     version: String(version),
-    title: info?.title as string | undefined,
-    description: info?.description as string | undefined,
+    title: stringOrUndefined(info?.title),
+    description: stringOrUndefined(info?.description),
     serverUrl,
     endpoints,
   };
+}
+
+/** Adds up lengths without building the text, which can be gigabytes when references repeat it. */
+function textLength(value: unknown): number {
+  if (typeof value === "string") return value.length;
+  if (typeof value !== "object" || value === null) return 0;
+  let length = 0;
+  for (const [key, item] of Object.entries(value)) length += key.length + textLength(item);
+  return length;
 }
 
 function resolveRef(
@@ -282,18 +313,18 @@ function extractParameters(
   _isV2: boolean,
 ): OpenAPIParameter[] {
   return resolved
-    .filter((p) => p.in && p.in !== "body")
+    .filter((p) => typeof p.name === "string" && typeof p.in === "string" && p.in !== "body")
     .map((p) => {
-      const type = (p.type || (p.schema as Record<string, unknown> | undefined)?.type) as
-        | string
-        | undefined;
+      const type = typeOrUndefined(
+        p.type || (p.schema as Record<string, unknown> | undefined)?.type,
+      );
       const collection = isArrayType(type) ? arrayCollection(p, _isV2) : undefined;
       return {
         name: p.name as string,
         in: p.in as OpenAPIParameter["in"],
         type,
         required: !!p.required,
-        description: p.description as string | undefined,
+        description: stringOrUndefined(p.description),
         ...(collection ? { collection } : {}),
       };
     });
@@ -368,11 +399,20 @@ function extractSchemaProperties(
   for (const [key, val] of Object.entries(schema.properties as Record<string, unknown>)) {
     const resolved = maybeResolve(val, root);
     props[key] = {
-      type: resolved?.type as string | undefined,
-      description: resolved?.description as string | undefined,
+      type: typeOrUndefined(resolved?.type),
+      description: stringOrUndefined(resolved?.description),
     };
   }
   return props;
+}
+
+/** OpenAPI 3.1 also allows a list of types, which passes through as it is. */
+function typeOrUndefined(value: unknown): string | undefined {
+  const isList =
+    Array.isArray(value) &&
+    value.length <= MAX_TYPES &&
+    value.every((item) => typeof item === "string");
+  return isList || typeof value === "string" ? (value as string) : undefined;
 }
 
 function stringOrUndefined(value: unknown): string | undefined {

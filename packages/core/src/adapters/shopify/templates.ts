@@ -1,5 +1,6 @@
 import { mdUrl } from "../../generate/markdown-text.js";
 import type { GeneratedFile } from "../../generate/types.js";
+import { commandUrl } from "../../shared/command-url.js";
 import type { ProductSchemaState } from "./product-schema.js";
 
 export function liquidSafeRobotsLine(line: string): string {
@@ -155,7 +156,7 @@ ${productSchemaNote(productSchema)}
 
 ## Regenerating
 
-Run \`npx w2agent generate ${siteUrl}\` again and update the snippets and the template.
+Run \`npx w2agent generate ${commandUrl(siteUrl)}\` again and update the snippets and the template.
 `;
 
   files.push(makeFile("shopify/snippets/w2agent-head.liquid", headSnippet));

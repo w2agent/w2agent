@@ -4,7 +4,7 @@ import {
   type IsAllowedTarget,
   readBodyCapped,
 } from "../../shared/fetcher.js";
-import { parseHTML } from "../../shared/html-parser.js";
+import { parsePage } from "../../shared/html-parser.js";
 import { validateAgentCard } from "../shared/agent-card.js";
 import { isJsonContentType, mediaTypeEssence, parseJsonObject } from "../shared/json.js";
 import type { Check, CheckResult, SiteMetadata } from "../types.js";
@@ -534,7 +534,7 @@ export const markdownAlternate: Check = {
     let pagesWithAlt = 0;
 
     for (const page of pages) {
-      const parsed = parseHTML(page.html);
+      const parsed = parsePage(page);
       const hasMarkdownAlt = parsed.alternateLinks.some((link) => link.type.includes("markdown"));
       if (hasMarkdownAlt) pagesWithAlt++;
     }

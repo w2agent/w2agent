@@ -1,4 +1,5 @@
 import { guardedFetch, type IsAllowedTarget, TargetNotAllowedError } from "../../shared/fetcher.js";
+import { removeElements, replaceTags } from "../../shared/html-scan.js";
 import { parseJsonObject } from "../shared/json.js";
 import {
   discoverOAuth,
@@ -16,12 +17,8 @@ function stripWww(hostname: string): string {
 }
 
 function stripHtml(html: string): string {
-  return html
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<style[\s\S]*?<\/style>/gi, "")
-    .replace(/<[^>]+>/g, " ")
-    .replace(/\s+/g, " ")
-    .trim();
+  const markup = removeElements(removeElements(html, ["script"]), ["style"]);
+  return replaceTags(markup, " ").replace(/\s+/g, " ").trim();
 }
 
 const MAX_PROBE_BYTES = 256 * 1024;

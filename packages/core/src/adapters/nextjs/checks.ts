@@ -1,5 +1,6 @@
 import { isAgentCard } from "../../audit/shared/json.js";
 import type { Check, FetchedPage, SiteMetadata } from "../../audit/types.js";
+import { openTags } from "../../shared/html-scan.js";
 
 export const nextjsWellKnownCheck: Check = {
   id: "nextjs-well-known-served",
@@ -43,7 +44,7 @@ export const nextjsWellKnownCheck: Check = {
 };
 
 const STATIC_CACHE_VALUES = new Set(["HIT", "STALE", "PRERENDER", "REVALIDATED"]);
-const NEXT_DATA_RE = /<script[^>]*\bid=["']__NEXT_DATA__["'][^>]*>([\s\S]*?)<\/script>/i;
+const NEXT_DATA_ID = /\bid=["']__NEXT_DATA__["']/i;
 
 type PageRendering = "static" | "dynamic" | "unknown";
 
@@ -58,9 +59,18 @@ function readNextDataFlags(body: string): Record<string, unknown> {
   }
 }
 
+function nextDataJson(html: string): string {
+  for (const tag of openTags(html, "script")) {
+    if (!NEXT_DATA_ID.test(tag.source)) continue;
+    const end = html.slice(tag.end).search(/<\/script>/i);
+    return end === -1 ? "" : html.slice(tag.end, tag.end + end);
+  }
+  return "";
+}
+
 function classifyPageRendering(page: FetchedPage): PageRendering {
   const cacheControl = (page.headers["cache-control"] ?? "").toLowerCase();
-  const flags = readNextDataFlags(NEXT_DATA_RE.exec(page.html)?.[1] ?? "");
+  const flags = readNextDataFlags(nextDataJson(page.html));
   const isGsp = flags.gsp === true;
   const isExported = flags.nextExport === true;
   const dynamic =
