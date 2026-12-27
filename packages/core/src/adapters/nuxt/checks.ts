@@ -111,7 +111,8 @@ export const nuxtSsrHintsCheck: Check = {
       let hasEmptyBody = false;
       for (const tag of openTags(p.html, "body")) {
         EMPTY_MOUNT.lastIndex = tag.end;
-        hasEmptyBody ||= EMPTY_MOUNT.test(p.html);
+        hasEmptyBody = EMPTY_MOUNT.test(p.html);
+        if (hasEmptyBody) break;
       }
       const noContent = removeElements(p.html, ["script"], { wholeTag: true }).trim().length < 200;
       return hasEmptyBody || noContent;
