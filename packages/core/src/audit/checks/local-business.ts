@@ -4,6 +4,7 @@ import {
   extractLocalBusinessFromMicrodata,
 } from "../../generate/local-business.js";
 import { parsePage } from "../../shared/html-parser.js";
+import { linksLike, pageFact } from "../../shared/page-facts.js";
 import { parseRobots } from "../../shared/robots.js";
 import { DetailRows } from "../shared/detail-rows.js";
 import type { Check } from "../types.js";
@@ -19,6 +20,14 @@ const BOOKING_PLATFORMS = [
 ];
 
 const BOOKING_PATH_RE = /\/(book|appointment|reserve|schedule)(\/|$|\?)/i;
+const bookingLinks = linksLike(
+  new RegExp(["book|appointment|reserve|schedule", ...BOOKING_PLATFORMS].join("|"), "i"),
+);
+const hasBookingEmbed = pageFact((_page, { $ }) =>
+  $("iframe[src]")
+    .toArray()
+    .some((el) => BOOKING_PLATFORMS.some((p) => ($(el).attr("src") || "").includes(p))),
+);
 
 function countNapFields(extracted: Partial<ExtractedLocalBusiness>): number {
   let count = 0;
@@ -27,6 +36,14 @@ function countNapFields(extracted: Partial<ExtractedLocalBusiness>): number {
   if (extracted.phone) count++;
   return count;
 }
+
+const structuredNap = pageFact((page, { $, jsonLd, canonical }) => {
+  const found = [
+    extractLocalBusinessFromJsonLd(jsonLd, page.url, canonical),
+    extractLocalBusinessFromMicrodata($, page.url, canonical),
+  ].flatMap((business) => (business ? [countNapFields(business)] : []));
+  return found.length > 0 ? Math.max(...found) : undefined;
+});
 
 export const localBusinessNapStructured: Check = {
   id: "local-business-nap-structured",
@@ -39,27 +56,10 @@ export const localBusinessNapStructured: Check = {
     let foundStructured = false;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-
-      const jsonLdResult = extractLocalBusinessFromJsonLd(
-        parsed.jsonLd,
-        page.url,
-        parsed.canonical,
-      );
-      if (jsonLdResult) {
-        foundStructured = true;
-        bestNapCount = Math.max(bestNapCount, countNapFields(jsonLdResult));
-      }
-
-      const microdataResult = extractLocalBusinessFromMicrodata(
-        parsed.$,
-        page.url,
-        parsed.canonical,
-      );
-      if (microdataResult) {
-        foundStructured = true;
-        bestNapCount = Math.max(bestNapCount, countNapFields(microdataResult));
-      }
+      const nap = structuredNap(page);
+      if (nap === undefined) continue;
+      foundStructured = true;
+      bestNapCount = Math.max(bestNapCount, nap);
     }
 
     if (!foundStructured) {
@@ -166,11 +166,9 @@ export const localBusinessBookingAccessible: Check = {
     const baseOrigin = new URL(metadata.baseUrl).origin;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-
-      for (const link of parsed.links) {
+      for (const href of bookingLinks(page)) {
         try {
-          const url = new URL(link.href, metadata.baseUrl);
+          const url = new URL(href, metadata.baseUrl);
           if (url.origin === baseOrigin) {
             if (BOOKING_PATH_RE.test(url.pathname)) {
               bookingPaths.add(url.pathname);
@@ -185,12 +183,7 @@ export const localBusinessBookingAccessible: Check = {
         }
       }
 
-      parsed.$("iframe[src]").each((_, el) => {
-        const src = parsed.$(el).attr("src") || "";
-        if (BOOKING_PLATFORMS.some((p) => src.includes(p))) {
-          hasExternalBooking = true;
-        }
-      });
+      if (hasBookingEmbed(page)) hasExternalBooking = true;
     }
 
     if (bookingPaths.size === 0 && !hasExternalBooking) {

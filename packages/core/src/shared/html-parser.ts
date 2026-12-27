@@ -112,16 +112,22 @@ function jsonLdSources($: HtmlQuery): string[] {
 /** Values in all JSON-LD of a page. Two bytes of source can become an object of 50 bytes. */
 export const MAX_JSON_LD_VALUES = 400_000;
 
+/** About the number of values in JSON text. It stops when there are more than `max`. */
+function countJsonValues(source: string, max: number): number {
+  let count = 0;
+  for (let i = 0; i < source.length && count <= max; i++) {
+    const code = source.charCodeAt(i);
+    if (code === 44 || code === 91 || code === 123) count++; // , [ {
+  }
+  return count;
+}
+
 function parseJsonLd(sources: string[]): { values: unknown[]; truncated: boolean } {
   const values: unknown[] = [];
   let truncated = false;
   let left = MAX_JSON_LD_VALUES;
   for (const source of sources) {
-    let size = 0;
-    for (let i = 0; i < source.length && size <= left; i++) {
-      const code = source.charCodeAt(i);
-      if (code === 44 || code === 91 || code === 123) size++; // , [ {
-    }
+    const size = countJsonValues(source, left);
     if (size > left) {
       truncated = true;
       continue;
@@ -242,15 +248,18 @@ export function parseHTML(html: string): ParsedPage {
 
 const parsedPages = new WeakMap<{ html: string }, { html: string; parsed: ParsedPage }>();
 const pagesWithoutDom = new WeakSet<{ html: string }>();
-let lastDom: { page: { html: string }; html: string; $: ParsedPage["$"] } | undefined;
+let lastParsed: { page: { html: string }; html: string; parsed: ParsedPage } | undefined;
 
-/** HTML of one audit whose DOM stays in memory. A DOM can be 25 times larger than its HTML. */
-export const MAX_KEPT_DOM_HTML = 20_000_000;
+/**
+ * HTML of one audit whose DOM stays in memory. A DOM can be 25 times larger than its HTML. Our own
+ * checks do not need it after `readPageFacts`.
+ */
+export const MAX_KEPT_DOM_HTML = 4_000_000;
 
 /**
  * Limits the memory of an audit. Pages after the first `MAX_KEPT_DOM_HTML` characters keep
- * everything `parsePage` reads except `$` and large JSON-LD, which are parsed again when a check
- * asks for them.
+ * everything `parsePage` reads except `$`, long lists and JSON-LD with many values, which are
+ * parsed again when a check asks for them.
  */
 export function limitKeptDoms(pages: { html: string }[]): void {
   let total = 0;
@@ -260,29 +269,41 @@ export function limitKeptDoms(pages: { html: string }[]): void {
   }
 }
 
-/** Parsed JSON can be 50 times larger than its source. Smaller blocks stay parsed. */
-const MAX_KEPT_JSON_LD = 50_000;
+/** Every value and entry is an object of its own, so many of them need far more memory than HTML. */
+const MAX_KEPT_JSON_LD_VALUES = 5_000;
+const MAX_KEPT_ENTRIES = 2_000;
+const LISTS = ["h1", "headings", "links", "images", "alternateLinks", "ogTags"] as const;
 
 /** `parseHTML` once per page object. The result is shared: callers must not change `$`. */
 export function parsePage(page: { html: string }): ParsedPage {
   const html = page.html ?? "";
   const cached = parsedPages.get(page);
   if (cached?.html === html) return cached.parsed;
-  const parsed = parseHTML(html);
+  let parsed = parseHTML(html);
   if (pagesWithoutDom.has(page)) {
-    lastDom = { page, html, $: parsed.$ };
-    // A check reads one page after the other, so the DOM of the last page is enough.
-    Object.defineProperty(parsed, "$", {
-      enumerable: true,
-      get() {
-        if (lastDom?.page !== page || lastDom.html !== html) {
-          lastDom = { page, html, $: loadHtml(html).$ };
-        }
-        return lastDom.$;
-      },
-    });
-    const sources = jsonLdSources(lastDom.$);
-    if (sources.reduce((sum, source) => sum + source.length, 0) > MAX_KEPT_JSON_LD) {
+    lastParsed = { page, html, parsed };
+    const sources = jsonLdSources(parsed.$);
+    parsed = { ...parsed };
+    const readAgain = (key: "$" | (typeof LISTS)[number]) =>
+      Object.defineProperty(parsed, key, {
+        enumerable: true,
+        get() {
+          // A check reads one page after the other, so the last page is enough.
+          if (lastParsed?.page !== page || lastParsed.html !== html) {
+            lastParsed = { page, html, parsed: parseHTML(html) };
+          }
+          return lastParsed.parsed[key];
+        },
+      });
+    readAgain("$");
+    for (const key of LISTS) {
+      if (Object.keys(parsed[key]).length > MAX_KEPT_ENTRIES) readAgain(key);
+    }
+    const values = sources.reduce(
+      (sum, source) => sum + countJsonValues(source, MAX_KEPT_JSON_LD_VALUES),
+      0,
+    );
+    if (values > MAX_KEPT_JSON_LD_VALUES) {
       Object.defineProperty(parsed, "jsonLd", {
         enumerable: true,
         get: () => parseJsonLd(sources).values,

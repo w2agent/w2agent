@@ -4,7 +4,7 @@ import {
   type IsAllowedTarget,
   readBodyCapped,
 } from "../../shared/fetcher.js";
-import { parsePage } from "../../shared/html-parser.js";
+import { pageFact } from "../../shared/page-facts.js";
 import { trimTrailingSlashes } from "../../shared/strings.js";
 import { validateAgentCard } from "../shared/agent-card.js";
 import { isJsonContentType, mediaTypeEssence, parseJsonObject } from "../shared/json.js";
@@ -525,6 +525,10 @@ export const agentSkillsIndex: Check = {
     evaluateSkillsIndex(metadata.wellKnown[SKILLS_INDEX_KEY], metadata.baseUrl),
 };
 
+const hasMarkdownAlternate = pageFact((_page, { alternateLinks }) =>
+  alternateLinks.some((link) => link.type.includes("markdown")),
+);
+
 export const markdownAlternate: Check = {
   id: "markdown-alternate",
   name: "Markdown alternate links",
@@ -535,9 +539,7 @@ export const markdownAlternate: Check = {
     let pagesWithAlt = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasMarkdownAlt = parsed.alternateLinks.some((link) => link.type.includes("markdown"));
-      if (hasMarkdownAlt) pagesWithAlt++;
+      if (hasMarkdownAlternate(page)) pagesWithAlt++;
     }
 
     const score = pagesWithAlt > 0 ? Math.min(100, pagesWithAlt * 25) : 0;

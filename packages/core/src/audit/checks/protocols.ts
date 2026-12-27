@@ -63,7 +63,21 @@ export const mcpDiscovery: Check = {
   },
 };
 
-const hasApiLink = pageFact((_page, { $ }) => $('link[rel="api"]').length > 0);
+// OpenAPI / Swagger links and human-labeled API entry points (e.g. "API reference")
+const API_LINK_TEXT =
+  /\b(rest|graphql)\s+api\b|\bapi\s+(reference|docs?|documentation|explorer)\b/i;
+
+const apiReferences = pageFact((_page, { $, links }) => {
+  const found = links.filter(
+    ({ href, text }) =>
+      href.includes("openapi") ||
+      href.includes("swagger") ||
+      href.includes("api-docs") ||
+      href.includes("graphql") ||
+      API_LINK_TEXT.test(text),
+  );
+  return found.length + ($('link[rel="api"]').length > 0 ? 1 : 0);
+});
 
 export const apiEndpoints: Check = {
   id: "api-endpoints",
@@ -72,34 +86,10 @@ export const apiEndpoints: Check = {
   weight: 1,
   severity: "info",
   run: (pages, _metadata) => {
-    const indicators: string[] = [];
+    let indicators = 0;
+    for (const page of pages) indicators += apiReferences(page);
 
-    // Check for OpenAPI / Swagger links and human-labeled API entry points (e.g. "API reference")
-    const apiTextPattern =
-      /\b(rest|graphql)\s+api\b|\bapi\s+(reference|docs?|documentation|explorer)\b/i;
-    for (const page of pages) {
-      const parsed = parsePage(page);
-      for (const link of parsed.links) {
-        if (
-          link.href.includes("openapi") ||
-          link.href.includes("swagger") ||
-          link.href.includes("api-docs") ||
-          link.href.includes("graphql") ||
-          apiTextPattern.test(link.text)
-        ) {
-          indicators.push(link.href);
-        }
-      }
-    }
-
-    // Check for common API meta tags
-    for (const page of pages) {
-      if (hasApiLink(page)) {
-        indicators.push("link[rel=api]");
-      }
-    }
-
-    const score = indicators.length > 0 ? 100 : 0;
+    const score = indicators > 0 ? 100 : 0;
 
     return {
       id: "api-endpoints",
@@ -111,7 +101,7 @@ export const apiEndpoints: Check = {
       weight: 1,
       message:
         score > 0
-          ? `Found ${indicators.length} API endpoint reference(s)`
+          ? `Found ${indicators} API endpoint reference(s)`
           : "No discoverable API endpoints (OpenAPI, GraphQL, etc.)",
       severity: "info",
     };
@@ -131,6 +121,32 @@ function oncePerNode<T>(read: (node: HtmlNode) => T): (node: HtmlNode) => T {
   };
 }
 
+const formCounts = pageFact((_page, { $ }) => {
+  const forms = $("form");
+  const labelled = new Set(
+    $("label[for]")
+      .toArray()
+      .map((label) => $(label).attr("for")),
+  );
+  const isWellStructured = oncePerNode((input) => {
+    const $input = $(input);
+    const type = $input.attr("type");
+    if (type === "hidden" || type === "submit") return true;
+
+    if (!$input.attr("name")) return false;
+    if ($input.attr("aria-label") || $input.attr("aria-labelledby")) return true;
+    const id = $input.attr("id");
+    return id ? labelled.has(id) : $input.closest("label").length > 0;
+  });
+
+  let wellStructured = 0;
+  forms.each((_, form) => {
+    const inputs = $(form).find("input, select, textarea").toArray();
+    if (inputs.every(isWellStructured)) wellStructured++;
+  });
+  return { total: forms.length, wellStructured };
+});
+
 export const formsStructured: Check = {
   id: "forms-structured",
   name: "Structured forms",
@@ -142,31 +158,9 @@ export const formsStructured: Check = {
     let wellStructuredForms = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const forms = parsed.$("form");
-      const labelled = new Set(
-        parsed
-          .$("label[for]")
-          .toArray()
-          .map((label) => parsed.$(label).attr("for")),
-      );
-      totalForms += forms.length;
-
-      const isWellStructured = oncePerNode((input) => {
-        const $input = parsed.$(input);
-        const type = $input.attr("type");
-        if (type === "hidden" || type === "submit") return true;
-
-        if (!$input.attr("name")) return false;
-        if ($input.attr("aria-label") || $input.attr("aria-labelledby")) return true;
-        const id = $input.attr("id");
-        return id ? labelled.has(id) : $input.closest("label").length > 0;
-      });
-
-      forms.each((_, form) => {
-        const inputs = parsed.$(form).find("input, select, textarea").toArray();
-        if (inputs.every(isWellStructured)) wellStructuredForms++;
-      });
+      const { total, wellStructured } = formCounts(page);
+      totalForms += total;
+      wellStructuredForms += wellStructured;
     }
 
     if (totalForms === 0) {
@@ -330,6 +324,22 @@ function classifyForm(
   return "task";
 }
 
+const toolForms = pageFact((page, { $ }) => {
+  let plainTasks = 0;
+  const tools = new DetailRows();
+  const inputType = oncePerNode((input) => lowerAttr($(input), "type", "text") || "text");
+  $("form").each((_, form) => {
+    const $form = $(form);
+    const toolname = $form.attr("toolname");
+    if (toolname) {
+      tools.add(`${page.url}: <form toolname="${toolname}">`);
+    } else if (classifyForm($, $form, inputType) === "task") {
+      plainTasks++;
+    }
+  });
+  return { plainTasks, tools };
+});
+
 export const webmcpDeclarative: Check = {
   id: "webmcp-declarative",
   name: "WebMCP declarative API",
@@ -342,19 +352,9 @@ export const webmcpDeclarative: Check = {
     const toolRows = new DetailRows();
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const inputType = oncePerNode(
-        (input) => lowerAttr(parsed.$(input), "type", "text") || "text",
-      );
-      parsed.$("form").each((_, form) => {
-        const $form = parsed.$(form);
-        const toolname = $form.attr("toolname");
-        if (toolname) {
-          toolRows.add(`${page.url}: <form toolname="${toolname}">`);
-        } else if (classifyForm(parsed.$, $form, inputType) === "task") {
-          plainTaskForms++;
-        }
-      });
+      const { plainTasks, tools } = toolForms(page);
+      plainTaskForms += plainTasks;
+      toolRows.addAll(tools);
     }
 
     const base = {
@@ -380,12 +380,12 @@ export const webmcpDeclarative: Check = {
       };
     }
 
-    const toolForms = toolRows.count;
+    const toolFormCount = toolRows.count;
     return {
       ...base,
       status: "pass",
       score: 100,
-      message: `${toolForms}/${plainTaskForms + toolForms} task forms declare WebMCP tools`,
+      message: `${toolFormCount}/${plainTaskForms + toolFormCount} task forms declare WebMCP tools`,
       details: toolRows.join("\n"),
     };
   },
@@ -459,6 +459,32 @@ async function scriptHasWebmcp(
   }
 }
 
+/** Script URLs of one page that are looked at. Few of them are fetched. */
+const MAX_PAGE_SCRIPTS = 1_000;
+
+const webmcpScripts = pageFact((page, { $ }) => {
+  const inline = $("script:not([src])")
+    .toArray()
+    .some((script) => {
+      const code = scriptText(script);
+      return isCodeScript($(script).attr("type"), code) && WEBMCP_SCRIPT_PATTERN.test(code);
+    });
+  const trials = new DetailRows();
+  $("meta[http-equiv][content]").each((_, meta) => {
+    const $meta = $(meta);
+    if (lowerAttr($meta, "http-equiv") !== "origin-trial") return;
+    const feature = originTrialFeature($meta.attr("content") ?? "");
+    if (feature) trials.add(`origin-trial token for ${feature} on ${page.url}`);
+  });
+  const sources = $("script[src]").toArray().slice(0, MAX_PAGE_SCRIPTS);
+  return {
+    inline,
+    trials,
+    base: $("base[href]").first().attr("href"),
+    external: sources.map((script) => $(script).attr("src") ?? ""),
+  };
+});
+
 export const webmcpImperative: Check = {
   id: "webmcp-imperative",
   name: "WebMCP imperative API",
@@ -476,24 +502,9 @@ export const webmcpImperative: Check = {
     } catch {}
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const inline = parsed
-        .$("script:not([src])")
-        .toArray()
-        .some((script) => {
-          const code = scriptText(script);
-          return (
-            isCodeScript(parsed.$(script).attr("type"), code) && WEBMCP_SCRIPT_PATTERN.test(code)
-          );
-        });
-      if (inline) found.add(`inline script on ${page.url}`);
-
-      parsed.$("meta[http-equiv][content]").each((_, meta) => {
-        const $meta = parsed.$(meta);
-        if (lowerAttr($meta, "http-equiv") !== "origin-trial") return;
-        const feature = originTrialFeature($meta.attr("content") ?? "");
-        if (feature) trials.add(`origin-trial token for ${feature} on ${page.url}`);
-      });
+      const scripts = webmcpScripts(page);
+      if (scripts.inline) found.add(`inline script on ${page.url}`);
+      trials.addAll(scripts.trials);
 
       if (!siteBase || externalScripts.size >= MAX_EXTERNAL_SCRIPTS) continue;
       let scriptBase: URL;
@@ -503,11 +514,11 @@ export const webmcpImperative: Check = {
         continue;
       }
       try {
-        scriptBase = new URL(parsed.$("base[href]").first().attr("href") ?? page.url, page.url);
+        scriptBase = new URL(scripts.base ?? page.url, page.url);
       } catch {}
-      for (const script of parsed.$("script[src]").toArray()) {
+      for (const external of scripts.external) {
         try {
-          const src = new URL(parsed.$(script).attr("src") ?? "", scriptBase);
+          const src = new URL(external, scriptBase);
           if (!isSiteScript(src, siteBase) || externalScripts.has(src.href)) continue;
           externalScripts.add(src.href);
           if (externalScripts.size >= MAX_EXTERNAL_SCRIPTS) break;

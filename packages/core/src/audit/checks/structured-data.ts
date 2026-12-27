@@ -1,4 +1,5 @@
 import { jsonText, parsePage } from "../../shared/html-parser.js";
+import { pageFact } from "../../shared/page-facts.js";
 import type { Check } from "../types.js";
 
 export const schemaOrgPresent: Check = {
@@ -214,6 +215,11 @@ export const ogMetaTags: Check = {
   },
 };
 
+const hasGoodHeadings = pageFact((_page, { h1, headings }) => {
+  const levels = headings.map(({ level }) => level);
+  return h1.length === 1 && !levels.some((level, i) => i > 0 && level - levels[i - 1] > 1);
+});
+
 export const headingHierarchy: Check = {
   id: "heading-hierarchy",
   name: "Heading hierarchy",
@@ -224,21 +230,7 @@ export const headingHierarchy: Check = {
     let goodPages = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      if (parsed.headings.length === 0) continue;
-
-      const hasH1 = parsed.h1.length >= 1;
-      const singleH1 = parsed.h1.length === 1;
-      let properNesting = true;
-
-      for (let i = 1; i < parsed.headings.length; i++) {
-        if (parsed.headings[i].level - parsed.headings[i - 1].level > 1) {
-          properNesting = false;
-          break;
-        }
-      }
-
-      if (hasH1 && singleH1 && properNesting) goodPages++;
+      if (hasGoodHeadings(page)) goodPages++;
     }
 
     const score = pages.length > 0 ? Math.round((goodPages / pages.length) * 100) : 0;

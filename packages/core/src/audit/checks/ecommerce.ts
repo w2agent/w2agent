@@ -1,5 +1,6 @@
 import { extractFromJsonLd } from "../../generate/ecommerce.js";
 import { parsePage } from "../../shared/html-parser.js";
+import { linksLike } from "../../shared/page-facts.js";
 import { parseRobots } from "../../shared/robots.js";
 import { DetailRows } from "../shared/detail-rows.js";
 import type { Check } from "../types.js";
@@ -16,6 +17,7 @@ export function validateGtin(gtin: string): boolean {
 }
 
 const CHECKOUT_PATH_RE = /\/(cart|checkout|bag|basket)(\/|$|\?)/i;
+const checkoutLinks = linksLike(/cart|checkout|bag|basket/i);
 
 export const ecommerceProductSchema: Check = {
   id: "ecommerce-product-schema",
@@ -137,10 +139,9 @@ export const ecommerceCheckoutAccessible: Check = {
     const checkoutPaths = new Set<string>();
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      for (const link of parsed.links) {
+      for (const href of checkoutLinks(page)) {
         try {
-          const url = new URL(link.href, metadata.baseUrl);
+          const url = new URL(href, metadata.baseUrl);
           if (CHECKOUT_PATH_RE.test(url.pathname)) {
             checkoutPaths.add(url.pathname);
           }

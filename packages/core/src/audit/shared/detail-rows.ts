@@ -13,6 +13,12 @@ export class DetailRows {
     this.left -= row.length;
   }
 
+  /** The same as `add` for each row that `other` got. */
+  addAll(other: DetailRows): void {
+    for (const row of other.rows) this.add(row);
+    this.count += other.count - other.rows.length;
+  }
+
   join(separator: string): string {
     const missing = this.count - this.rows.length;
     return [...this.rows, ...(missing > 0 ? [`and ${missing} more`] : [])].join(separator);

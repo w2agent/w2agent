@@ -1,6 +1,8 @@
 import type { FetchedPage } from "../audit/types.js";
 import { type ParsedPage, parseHTML, parsePage } from "./html-parser.js";
 
+const MAX_PAGE_LINKS = 1_000;
+
 const readers: ((page: FetchedPage, parsed: ParsedPage) => unknown)[] = [];
 
 /**
@@ -21,6 +23,21 @@ export function keptFact<T>(
     const hit = known.get(page);
     return hit && hit.html === page.html ? hit.value : read(page, parsePage(page));
   };
+}
+
+/**
+ * The different links of a page that can match `pattern` once they are resolved. A URL parser drops
+ * tabs and line breaks. A page can hold 100,000 links, and more than these tell a check nothing new.
+ */
+export function linksLike(pattern: RegExp): (page: FetchedPage) => string[] {
+  return pageFact((_page, { links }) => {
+    const found = new Set<string>();
+    for (const { href } of links) {
+      if (found.size >= MAX_PAGE_LINKS) break;
+      if (pattern.test(href.replace(/[\t\n\r]/g, ""))) found.add(href);
+    }
+    return [...found];
+  });
 }
 
 /** A kept value that `readPageFacts` reads from every page. */

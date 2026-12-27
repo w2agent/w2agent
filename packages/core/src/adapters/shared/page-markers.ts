@@ -45,6 +45,9 @@ export function stripStringsAndComments(code: string): string {
   return out;
 }
 
+/** Far above the scripts, styles and images of a real page. The markers of all pages are kept. */
+const MAX_MARKER_URLS = 10_000;
+
 export const pageMarkers = pageFact((_page, { $ }): PageMarkers => {
   const assetUrls = [
     ...$("script[src]")
@@ -53,14 +56,15 @@ export const pageMarkers = pageFact((_page, { $ }): PageMarkers => {
     ...$("link[href]:not([as=image i])")
       .toArray()
       .map((el) => $(el).attr("href") ?? ""),
-  ];
+  ].slice(0, MAX_MARKER_URLS);
   const imageUrls = $("img")
     .toArray()
     .flatMap((el) => [
       $(el).attr("src") ?? "",
       ...($(el).attr("srcset") ?? "").split(",").map((c) => c.trim().split(/\s+/)[0] ?? ""),
     ])
-    .filter(Boolean);
+    .filter(Boolean)
+    .slice(0, MAX_MARKER_URLS);
   const codeScripts = $("script:not([src])")
     .toArray()
     .map((el) => ({ type: $(el).attr("type"), code: scriptText(el) }))
@@ -71,6 +75,7 @@ export const pageMarkers = pageFact((_page, { $ }): PageMarkers => {
     codeScripts.some((c) => c.includes(name) && pattern.test(stripStringsAndComments(c)));
   const generators = $('meta[name="generator" i]')
     .toArray()
+    .slice(0, 100)
     .map((el) => ($(el).attr("content") ?? "").trim());
 
   const nextData = $("script#__NEXT_DATA__");
@@ -81,7 +86,7 @@ export const pageMarkers = pageFact((_page, { $ }): PageMarkers => {
     generators,
     nextData:
       nextData.length > 0
-        ? { version: scriptText(nextData.get(0)).match(/"nextVersion":"([^"]+)"/)?.[1] }
+        ? { version: scriptText(nextData.get(0)).match(/"nextVersion":"([^"]{1,100})"/)?.[1] }
         : undefined,
     nuxtData: $("script#__NUXT_DATA__").length > 0,
     nuxtGlobal: codeHas("window.__NUXT__", /\bwindow\.__NUXT__\s*=(?!=)/),

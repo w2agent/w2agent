@@ -10,7 +10,7 @@ import { detectTools, generateMcpServer } from "../src/generate/mcp-server.js";
 import { generateRobotsTxt } from "../src/generate/robots-txt.js";
 import type { GenerateContext, GenerateFormat } from "../src/generate/types.js";
 import { generateWebMcp } from "../src/generate/webmcp.js";
-import { allAdapters, detectPlatform, runGenerate } from "../src/index.js";
+import { allAdapters, detectPlatform, runAudit, runGenerate } from "../src/index.js";
 import { limitKeptDoms, MAX_KEPT_DOM_HTML, parsePage } from "../src/shared/html-parser.js";
 import { expectLinearCost } from "./helpers/linear-cost.js";
 
@@ -530,6 +530,52 @@ describe("DOMs that an audit keeps", () => {
       expect(parsePage(pages[i])).toBe(parsed[i]);
       expect(parsed[i].wordCount).toBe(1);
     }
+  });
+
+  it("do not parse a page again for a check, however many pages there are", async () => {
+    const page = (i: number): FetchedPage => ({
+      url: i === 0 ? URL : `${URL}p${i}`,
+      status: 200,
+      html: `<title>${i}</title><a href="/cart">x</a><form></form>${"x ".repeat(MAX_KEPT_DOM_HTML / 4)}`,
+      headers: {},
+      responseTime: 1,
+    });
+    const pages = Array.from({ length: 14 }, (_, i) => page(i));
+    vi.spyOn(globalThis, "fetch").mockImplementation(async () => new Response("", { status: 404 }));
+    loads.count = 0;
+    const report = await runAudit(URL, {
+      maxPages: pages.length,
+      prefetchedPages: pages,
+      prefetchedMetadata: { baseUrl: "https://a.test", wellKnown: {} },
+    });
+    expect(report.pagesScanned).toBe(pages.length);
+    expect(loads.count).toBeLessThanOrEqual(pages.length + 2);
+  });
+
+  it("read long lists and JSON-LD with many values again, and keep the rest", () => {
+    const filler = "x".repeat(MAX_KEPT_DOM_HTML);
+    const jsonLd = (value: unknown) =>
+      `<script type="application/ld+json">${JSON.stringify(value)}</script>`;
+    const read = (head: string) => {
+      const first = { html: filler };
+      const second = { html: head };
+      limitKeptDoms([first, second]);
+      const parsed = parsePage(second);
+      return parsed;
+    };
+    const small = read(`<a href="/a">x</a>${jsonLd({ name: "n".repeat(1_000_000) })}`);
+    expect(small.links).toBe(small.links);
+    expect(small.jsonLd).toBe(small.jsonLd);
+
+    const large = read(`${'<a href="/a">x</a>'.repeat(6_000)}${jsonLd(Array(6_000).fill({}))}`);
+    const other = { html: "<p>x</p>" };
+    limitKeptDoms([{ html: filler }, other]);
+    const { links } = large;
+    expect(links).toHaveLength(6_000);
+    void parsePage(other).$;
+    expect(large.links).not.toBe(links);
+    expect(large.links).toEqual(links);
+    expect(large.jsonLd).toEqual([Array(6_000).fill({})]);
   });
 
   it("gives one DOM while a check works on one page", () => {
