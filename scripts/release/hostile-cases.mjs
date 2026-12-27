@@ -304,7 +304,7 @@ export const CASES = [
   },
   {
     name: "100 pages, only links",
-    minPages: 100,
+    minPages: 99, // the dead link /cart takes one place
     site: hundred(`${TEXT}${repeat("<a href=/cart>b</a>", PAGE_BYTES)}`),
     limits: { cpu: 90, wall: 180, rss: 2000 },
   },
