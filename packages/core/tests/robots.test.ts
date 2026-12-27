@@ -1,8 +1,12 @@
 import robotsParser from "robots-parser";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { analyzeUsagePreferences } from "../src/audit/checks/preferences.js";
 import { parseRobots } from "../src/shared/robots.js";
-import { expectLinearCost } from "./helpers/linear-cost.js";
+
+vi.mock("robots-parser", async (load) => {
+  const { default: actual } = await load<typeof import("robots-parser")>();
+  return { default: vi.fn(actual) };
+});
 
 const ORIGIN = "https://example.com";
 const ROBOTS_URL = `${ORIGIN}/robots.txt`;
@@ -59,27 +63,28 @@ describe("parseRobots", () => {
     expect(parseRobots(ROBOTS_URL, "").isAllowed("https://other.example/", "*")).toBeUndefined();
   });
 
-  it("does not multiply agents by rules", async () => {
-    const file = (n: number) =>
-      Array.from({ length: n }, (_, i) => `User-agent: a${i}\n`).join("") + "allow:/\n".repeat(n);
-    await expectLinearCost(
-      (text) => parseRobots(ROBOTS_URL, text).isAllowed(`${ORIGIN}/`, "a1"),
-      file,
-      2_000,
-    );
-  }, 60_000);
+  it("gives robots-parser each rule once, for the agent that is asked for", () => {
+    const file =
+      Array.from({ length: 3_000 }, (_, i) => `User-agent: a${i}\n`).join("") +
+      "Allow: /\n".repeat(3_000);
+    const robots = parseRobots(ROBOTS_URL, file);
+    vi.mocked(robotsParser).mockClear();
+    for (let i = 0; i < 100; i++) expect(robots.isAllowed(`${ORIGIN}/`, `a${i}`)).toBe(true);
+    expect(robotsParser).toHaveBeenCalledTimes(1);
+    const text = vi.mocked(robotsParser).mock.calls[0][1];
+    expect(text.match(/user-agent/gi)).toHaveLength(1);
+    expect(text.match(/allow/gi)).toHaveLength(3_000);
+  });
 
-  it("does not search the groups again for each URL", async () => {
-    const urls = Array.from({ length: 2_000 }, (_, i) => `${ORIGIN}/cart/${i}`);
-    const file = (n: number) =>
-      Array.from({ length: n }, (_, i) => `User-agent: a${i}\nAllow: /\n`).join("");
-    const robots = parseRobots(ROBOTS_URL, file(40_000));
-    const start = performance.now();
-    for (const url of urls) robots.isAllowed(url, "*");
-    const many = performance.now() - start;
-    const fresh = performance.now();
-    parseRobots(ROBOTS_URL, file(40_000)).isAllowed(urls[0], "*");
-    expect(many).toBeLessThan(10 * (performance.now() - fresh));
+  it("does not search the groups again for each URL", () => {
+    const file = Array.from({ length: 1_000 }, (_, i) => `User-agent: a${i}\nAllow: /\n`).join("");
+    const robots = parseRobots(ROBOTS_URL, file);
+    robots.isAllowed(`${ORIGIN}/`, "*");
+    const has = vi.spyOn(Set.prototype, "has");
+    for (let i = 0; i < 10; i++) robots.isAllowed(`${ORIGIN}/cart/${i}`, "*");
+    const searches = has.mock.calls.length;
+    has.mockRestore();
+    expect(searches).toBeLessThan(100);
   });
 
   it("stops when wildcards and long URLs multiply", () => {

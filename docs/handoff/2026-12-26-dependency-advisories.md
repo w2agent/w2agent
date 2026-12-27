@@ -198,3 +198,14 @@ Two download limits are older than this branch and belong in the table of limits
 |---|---|---|
 | 2 MB per page | the rest is not read | forms: none offered |
 | 1 MB per text file | the rest is not read. A cut OpenAPI file is not valid JSON and is ignored | `robots.txt`: rules and opt-outs after 1 MB are not seen. Google stops at 500 KiB |
+
+### Third round
+
+The recheck of the second round found one more real defect: a `type` list with hundreds of thousands of entries was read again for each reference to it. A list of more than seven types is now ignored. One of the new tests measured time and failed once on a busy machine; it now counts calls.
+
+Not changed, with the reason:
+
+- The OpenAPI limit counts characters, not JSON escapes. Escapes make the output at most six times longer, so it stays limited.
+- A server URL of `null`, `0` or `false` means "no server", as before this branch. The generated server then uses the site itself.
+- When the first linked OpenAPI file is refused, later links are not tried, as before this branch.
+- `https://x.test/w2a_key/../safe` is shown as `https://x.test/safe`. The key is not in it.

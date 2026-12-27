@@ -752,6 +752,21 @@ describe("a hostile spec", () => {
     }
   });
 
+  it("ignores a list of more types than JSON Schema has", () => {
+    const spec = parseOpenAPISpec(
+      {
+        openapi: "3.1.0",
+        paths: {
+          "/a": {
+            get: { parameters: [{ name: "q", in: "query", type: Array(8).fill("string") }] },
+          },
+        },
+      },
+      "https://example.com/openapi.json",
+    );
+    expect(spec?.endpoints[0].parameters[0].type).toBeUndefined();
+  });
+
   it("does not build the text of one endpoint that repeats a schema", () => {
     const properties = Object.fromEntries(
       Array.from({ length: 20_000 }, (_, i) => [`p${i}`, { $ref: "#/d" }]),

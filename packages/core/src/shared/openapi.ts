@@ -39,6 +39,8 @@ const MAX_ENDPOINTS = 200;
 /** Text characters of all endpoints. References let every endpoint repeat one large schema. */
 const MAX_ENDPOINT_DATA = 4_000_000;
 const MAX_REF_DEPTH = 5;
+/** JSON Schema has seven types. A longer list is read again for every reference to it. */
+const MAX_TYPES = 7;
 
 function extractOpenAPILinksFromHTML(html: string, baseUrl: string): string[] {
   const urls: string[] = [];
@@ -406,7 +408,10 @@ function extractSchemaProperties(
 
 /** OpenAPI 3.1 also allows a list of types, which passes through as it is. */
 function typeOrUndefined(value: unknown): string | undefined {
-  const isList = Array.isArray(value) && value.every((item) => typeof item === "string");
+  const isList =
+    Array.isArray(value) &&
+    value.length <= MAX_TYPES &&
+    value.every((item) => typeof item === "string");
   return isList || typeof value === "string" ? (value as string) : undefined;
 }
 
