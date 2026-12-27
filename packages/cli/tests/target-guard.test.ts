@@ -320,6 +320,30 @@ describe("publicSiteGuard and the spelling of an address", () => {
     expect(connects("site.test", "64:ff9b::5db8:d822")).toBe(true);
   });
 
+  it.each([
+    "168.63.129.16",
+    "[::ffff:a9fe:a9fe]",
+    "[fd00:ec2::254]",
+  ])("keeps the guard when the user names the metadata address %s", async (host) => {
+    const guard = await guardFor(`http://${host}/`);
+    expect(await guard?.(`http://${host}/`)).toBe(true);
+    expect(await guard?.("http://10.0.0.1/")).toBe(false);
+  });
+
+  it("does not take a name with a final dot for the name without it", async () => {
+    const guard = await guardFor("https://site.test/", ["wiki."], async () => [
+      { address: "10.0.0.1" },
+    ]);
+    expect(await guard?.("http://wiki./")).toBe(true);
+    expect(await guard?.("http://wiki/")).toBe(false);
+  });
+
+  it("does not look up a start host that the user allowed", async () => {
+    const lookup = vi.fn(resolve);
+    await guardFor("https://site.test/", ["site.test"], lookup);
+    expect(lookup).not.toHaveBeenCalled();
+  });
+
   it("follows the choice of the user, also for a metadata address", async () => {
     const guard = await startAt("::ffff:a9fe:a9fe", ["site.test"]);
     expect(await guard?.("http://site.test/")).toBe(true);

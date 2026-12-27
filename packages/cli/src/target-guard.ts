@@ -41,7 +41,8 @@ function endpoint({ hostname, port, protocol }: Connected["connectParams"]): str
  * Each request is checked by name, and each connection by the address that it really has, because a
  * name can change its answer in between.
  *
- * No guard when the start is a private address or localhost: the user works on that network. A DNS
+ * No guard when the start is a private address or localhost: the user works on that network. With a
+ * metadata address as start, only that address is allowed. A DNS
  * answer never turns the guard off, because the owner of the site controls it.
  *
  * One run per process: a second run shares the connections and the subscription of the first.
@@ -54,7 +55,7 @@ export async function publicSiteGuard(
 ): Promise<TargetGuard | undefined> {
   const { hostname: startName, port: startPort } = new URL(startUrl);
   const startHost = canonicalHost(startName);
-  if (isPrivateHost(startHost)) return undefined;
+  if (isPrivateHost(startHost) && !isMetadataHost(startHost)) return undefined;
 
   // A failed lookup decides nothing: fetch looks the name up itself, or its proxy does.
   const addressesOf = (hostname: string) =>
@@ -63,7 +64,8 @@ export async function publicSiteGuard(
       (): string[] => [],
     );
   const exempt = new Set(allowedHosts.map(canonicalHost));
-  const startAddresses = await addressesOf(startName);
+  if (isPrivateHost(startHost)) exempt.add(startHost);
+  const startAddresses = exempt.has(startHost) ? [] : await addressesOf(startName);
   const isIntranet =
     startAddresses.length > 0 &&
     startAddresses.every((address) => isPrivateHost(address) && !isMetadataHost(address));

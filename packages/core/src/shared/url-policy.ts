@@ -26,12 +26,11 @@ const CLOUD_METADATA = new Set([
 ]);
 
 /**
- * One spelling for each host name or address: lower case, no brackets, zone or final dot, short
- * IPv6, and IPv4 inside IPv6 (::ffff:0:0/96 and 64:ff9b::/96) as IPv4. Compare addresses only in
- * this form.
+ * One spelling for each host name or address: lower case, no brackets or zone, short IPv6, and IPv4
+ * inside IPv6 (::ffff:0:0/96 and 64:ff9b::/96) as IPv4. Compare addresses only in this form.
  */
 export function canonicalHost(hostname: string): string {
-  const host = hostname.toLowerCase().replace(/^\[|\]$|\.$/g, "");
+  const host = hostname.toLowerCase().replace(/^\[|\]$/g, "");
   if (!host.includes(":")) return host;
   let address = host.replace(/%.*$/, "");
   try {
@@ -39,9 +38,14 @@ export function canonicalHost(hostname: string): string {
   } catch {
     return host;
   }
-  const mapped = /^(?:::ffff:|64:ff9b::)([0-9a-f]{1,4}):([0-9a-f]{1,4})$/.exec(address);
-  if (!mapped) return address;
-  const [high, low] = [parseInt(mapped[1], 16), parseInt(mapped[2], 16)];
+  // "::" stands for as many zero groups as are missing from eight.
+  const [head, tail] = address.split("::").map((part) => part.split(":").filter(Boolean));
+  const groups = tail
+    ? [...head, ...Array<string>(8 - head.length - tail.length).fill("0"), ...tail]
+    : head;
+  const prefix = groups.slice(0, 6).join(":");
+  if (prefix !== "0:0:0:0:0:ffff" && prefix !== "64:ff9b:0:0:0:0") return address;
+  const [high, low] = groups.slice(6).map((group) => parseInt(group, 16));
   return `${high >> 8}.${high & 255}.${low >> 8}.${low & 255}`;
 }
 
@@ -57,7 +61,7 @@ export function isMetadataHost(hostname: string): boolean {
 }
 
 export function isPrivateHost(hostname: string): boolean {
-  const host = canonicalHost(hostname);
+  const host = canonicalHost(hostname).replace(/\.$/, "");
   if (host === "localhost" || host.endsWith(".localhost")) return true;
   if (host === "ip6-localhost" || host === "ip6-loopback") return true;
   if (isMetadataHost(host)) return true;
