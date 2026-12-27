@@ -361,7 +361,7 @@ export const CASES = [
         telephone: LONG.slice(0, PAGE_BYTES / 8),
         address: { streetAddress: LONG.slice(0, PAGE_BYTES / 8) },
         priceRange: LONG.slice(0, PAGE_BYTES / 8),
-        openingHoursSpecification: Array(1_000).fill({
+        openingHoursSpecification: Array(5_000).fill({
           dayOfWeek: Array(10).fill("Monday"),
           opens: "09:00",
           closes: "17:00",
