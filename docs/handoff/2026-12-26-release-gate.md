@@ -179,3 +179,18 @@ Two reviewers read the whole run and the guard fix: one fresh Claude reviewer an
 - An intranet site whose addresses change during the run, or with links to its other ports, needs `--allow-host`.
 
 **Touches**: `packages/cli/src/target-guard.ts`, `packages/core/src/{audit,generate,shared}`, `scripts/release/`, `.github/workflows/publish.yml`, `AGENTS.md`, `docs/CLI-AGENT-MODE.md`.
+
+## Task 6: metadata addresses in another spelling
+
+A review of the commit of Task 5 found that the guard read an address in two ways. `isPrivateHost` decoded IPv4 inside IPv6, the check for link-local addresses did not. A start name with such an address counted as an intranet site. Tests first: 21 of 60 guard tests failed. Four of them were the opposite error: an intranet site was refused when the DNS answer and the connection spelled its address differently.
+
+**Decisions**
+- `canonicalHost` in `shared/url-policy.ts` is the one place that decodes. `isPrivateHost`, `isMetadataHost`, the guard, the `--allow-host` list and the proxy list all use it, and addresses are compared only in this form.
+- `isMetadataHost`: link-local ranges, and exact metadata addresses outside them. Taken from the documentation of AWS, Google Cloud, Oracle Cloud, Alibaba Cloud and Azure; the one of Scaleway from the cloud-init documentation. Exact addresses, because private networks use the ranges around them. The local NAT64 range 64:ff9b:1::/48 is refused as a whole, because its IPv4 address cannot be read without the settings of the network.
+- The Azure address is public, so a public start could reach it too. It now counts as private.
+- `--allow-host` stays the choice of the user and goes before all of this.
+
+**Open limits**
+- A provider with another metadata address outside the link-local ranges is not in the list.
+
+**Touches**: `packages/core/src/shared/url-policy.ts`, `packages/core/src/index.ts`, `packages/cli/src/target-guard.ts`, `docs/CLI-AGENT-MODE.md`.

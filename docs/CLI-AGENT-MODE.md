@@ -217,9 +217,11 @@ Every other mention of the crawl host is reported in `warnings` (on stderr in hu
 | a name whose addresses are all private (an intranet site) | these addresses under that name, on port 80, 443 and the port of the start URL; and public addresses |
 | any other name | public addresses only |
 
+Link-local addresses and the metadata addresses of cloud providers (AWS, Google Cloud, Azure, Oracle Cloud, Alibaba Cloud, Scaleway) are refused in the last two rows, in each spelling of the address, also when the start host itself has one.
+
 Each name is checked before the request. The address of each connection is checked again before a request is sent on it, so a name that changes its answer in between does not help the site. Behind a proxy (`NODE_USE_ENV_PROXY`), the proxy looks up the names, so only names that this machine can resolve are checked.
 
-`--allow-host <host>` allows one more private host, for example the login host of an intranet site, another port of it, or a start host that has a public and a private address. The first refused host is named on stderr with this option.
+`--allow-host <host>` allows one more private host, for example the login host of an intranet site, another port of it, or a start host that has a public and a private address. It is your explicit choice, so it allows the host at every address and port, also at an address where a cloud machine gives out its credentials. Give it the host name or address as it is in the URL. The first refused host is named on stderr with this option.
 
 Limits: tools that use the core package directly get this protection only when they pass their own `isAllowedTarget`. On Node 20 an HTTPS connection to a refused address is opened and closed, but no request is sent on it.
 

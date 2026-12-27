@@ -356,6 +356,10 @@ describe("isPrivateHost", () => {
     "224.0.0.1",
     "[fe90::1]",
     "[febf::1]",
+    "fd00:0ec2:0:0:0:0:0:254",
+    "0:0:0:0:0:ffff:a00:1",
+    "64:ff9b:1::a00:1",
+    "168.63.129.16",
   ])("refuses %s", (host) => expect(isPrivateHost(host)).toBe(true));
 
   it.each([

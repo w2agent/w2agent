@@ -124,13 +124,6 @@ describe("publicSiteGuard by name and DNS answer", () => {
     expect(await guard?.("http://intranet.test:8080/a")).toBe(false);
   });
 
-  it("never allows a start name with a link-local address, where clouds keep credentials", async () => {
-    const guard = await guardFor("http://site.test/", [], async () => [
-      { address: "169.254.169.254" },
-    ]);
-    expect(await guard?.("http://site.test/")).toBe(false);
-  });
-
   it("allows a private host that the user allowed", async () => {
     const guard = await guardFor("https://intranet.test/", ["Wiki.Intranet.test"]);
     expect(await guard?.("https://wiki.intranet.test/")).toBe(true);
@@ -244,6 +237,84 @@ describe("publicSiteGuard at connect time", () => {
     connectToLoopback();
     (await guardFor("https://site.test/"))?.stop();
     expect((await page("other.test")).status).toBe(200);
+  });
+});
+
+describe("publicSiteGuard and the spelling of an address", () => {
+  /** True when a connection of `host` to this address stays open. */
+  const connects = (host: string, remoteAddress: string, remotePort = 80) => {
+    const socket = { remoteAddress, remotePort, destroy: vi.fn() };
+    const connectParams = { hostname: host, port: remotePort, protocol: "http:" };
+    channel("undici:client:connected").publish({ socket, connectParams });
+    return socket.destroy.mock.calls.length === 0;
+  };
+  const startAt = (address: string, allowed: string[] = []) =>
+    guardFor("http://site.test/", allowed, async () => [{ address }]);
+
+  it.each([
+    "169.254.169.254",
+    "169.254.170.23",
+    "::ffff:169.254.169.254",
+    "::ffff:a9fe:a9fe",
+    "0:0:0:0:0:ffff:a9fe:a9fe",
+    "::FFFF:A9FE:A9FE",
+    "64:ff9b::169.254.169.254",
+    "64:ff9b::a9fe:a9fe",
+    "64:ff9b:1::a9fe:a9fe",
+    "fe80::a9fe:a9fe",
+    "fe80::a9fe:a9fe%en0",
+    "fd00:ec2::254",
+    "fd00:0ec2:0:0:0:0:0:0254",
+    "fd00:ec2::23",
+    "fd20:ce::254",
+    "fd00:c1::a9fe:a9fe",
+    "fd00:42::42",
+    "100.100.100.200",
+    "::ffff:100.100.100.200",
+    "168.63.129.16",
+    "::ffff:a83f:8110",
+  ])("never reaches cloud metadata at %s", async (address) => {
+    const guard = await startAt(address);
+    expect(await guard?.("http://site.test/")).toBe(false);
+    expect(connects("site.test", address)).toBe(false);
+    expect(connects("other.test", address)).toBe(false);
+  });
+
+  it.each([
+    ["10.0.0.1", "10.0.0.1"],
+    ["10.0.0.1", "::ffff:10.0.0.1"],
+    ["::ffff:a00:1", "10.0.0.1"],
+    ["100.100.100.201", "100.100.100.201"],
+    ["fd00:0ec2:0:0:0:0:0:1", "fd00:ec2::1"],
+    ["fd12:3456::1", "FD12:3456:0:0:0:0:0:1"],
+  ])("reaches an intranet site at %s that connects as %s", async (address, remote) => {
+    const guard = await startAt(address);
+    expect(await guard?.("http://site.test/")).toBe(true);
+    expect(connects("site.test", remote)).toBe(true);
+    expect(connects("site.test", remote, 6379)).toBe(false);
+    expect(connects("other.test", remote)).toBe(false);
+  });
+
+  it.each([
+    ["10.0.0.1", "::ffff:10.0.0.2"],
+    ["fd12:3456::1", "fd12:3456::1:1"],
+    ["10.0.0.1", "::ffff:a9fe:a9fe"],
+  ])("an intranet site at %s does not reach %s", async (address, remote) => {
+    await startAt(address);
+    expect(connects("site.test", remote)).toBe(false);
+  });
+
+  it("reaches a public site through the IPv6 form of its address", async () => {
+    const guard = await startAt("64:ff9b::5db8:d822");
+    expect(await guard?.("http://site.test/")).toBe(true);
+    expect(connects("site.test", "64:ff9b::5db8:d822")).toBe(true);
+  });
+
+  it("follows the choice of the user, also for a metadata address", async () => {
+    const guard = await startAt("::ffff:a9fe:a9fe", ["site.test"]);
+    expect(await guard?.("http://site.test/")).toBe(true);
+    expect(connects("site.test", "::ffff:a9fe:a9fe")).toBe(true);
+    expect(connects("other.test", "::ffff:a9fe:a9fe")).toBe(false);
   });
 });
 

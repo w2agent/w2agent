@@ -1,7 +1,7 @@
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { lookup } from "node:dns/promises";
 import type { Socket } from "node:net";
-import { type AuditOptions, isPrivateHost } from "@w2agent/core";
+import { type AuditOptions, canonicalHost, isMetadataHost, isPrivateHost } from "@w2agent/core";
 
 export type TargetGuard = NonNullable<AuditOptions["isAllowedTarget"]> & { stop(): void };
 
@@ -27,13 +27,8 @@ function activeProxies(env: NodeJS.ProcessEnv): string[] {
   });
 }
 
-const withoutBrackets = (host: string) => host.replace(/^\[|\]$/g, "");
-
-/** Cloud machines answer on such an address with their credentials. No site has one. */
-const isLinkLocal = (address: string) => /^(169\.254\.|fe[89ab])/i.test(address);
-
 function endpoint({ hostname, port, protocol }: Connected["connectParams"]): string {
-  return `${withoutBrackets(hostname)}:${port || (protocol === "https:" ? 443 : 80)}`;
+  return `${canonicalHost(hostname)}:${port || (protocol === "https:" ? 443 : 80)}`;
 }
 
 /**
@@ -41,7 +36,8 @@ function endpoint({ hostname, port, protocol }: Connected["connectParams"]): str
  * this machine to its own network. Until `stop`, every fetch of the process may reach public
  * addresses and `allowedHosts`. If all addresses of the start host are private (an intranet site),
  * these addresses are allowed too, for that name and the ports of a site only: the owner of any name
- * can make it private.
+ * can make it private. Never an address where cloud machines keep credentials, unless the user
+ * allowed the host.
  * Each request is checked by name, and each connection by the address that it really has, because a
  * name can change its answer in between.
  *
@@ -56,26 +52,28 @@ export async function publicSiteGuard(
   resolve: (host: string) => Promise<{ address: string }[]> = (host) => lookup(host, { all: true }),
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<TargetGuard | undefined> {
-  const startHost = new URL(startUrl).hostname;
+  const { hostname: startName, port: startPort } = new URL(startUrl);
+  const startHost = canonicalHost(startName);
   if (isPrivateHost(startHost)) return undefined;
 
   // A failed lookup decides nothing: fetch looks the name up itself, or its proxy does.
   const addressesOf = (hostname: string) =>
-    resolve(withoutBrackets(hostname)).then(
-      (records) => records.map((record) => record.address),
+    resolve(hostname.replace(/^\[|\]$/g, "")).then(
+      (records) => records.map((record) => canonicalHost(record.address)),
       (): string[] => [],
     );
-  const exempt = new Set(allowedHosts.map((host) => withoutBrackets(host.toLowerCase())));
-  const startAddresses = await addressesOf(startHost);
+  const exempt = new Set(allowedHosts.map(canonicalHost));
+  const startAddresses = await addressesOf(startName);
   const isIntranet =
     startAddresses.length > 0 &&
-    startAddresses.every((address) => isPrivateHost(address) && !isLinkLocal(address));
-  const sitePorts = new Set(["80", "443", new URL(startUrl).port]);
+    startAddresses.every((address) => isPrivateHost(address) && !isMetadataHost(address));
+  const sitePorts = new Set(["80", "443", startPort]);
+  /** `address` in its canonical form. */
   const mayReach = (hostname: string, port: string, address: string) =>
     !isPrivateHost(address) ||
-    exempt.has(withoutBrackets(hostname)) ||
+    exempt.has(canonicalHost(hostname)) ||
     (isIntranet &&
-      hostname === startHost &&
+      canonicalHost(hostname) === startHost &&
       sitePorts.has(port) &&
       startAddresses.includes(address));
 
@@ -93,8 +91,8 @@ export async function publicSiteGuard(
   const onConnected = (message: unknown) => {
     const { socket, connectParams } = message as Connected;
     const { hostname } = connectParams;
-    const address = socket.remoteAddress;
-    if (address === undefined) return;
+    if (socket.remoteAddress === undefined) return;
+    const address = canonicalHost(socket.remoteAddress);
     const remote = `${address}:${socket.remotePort}`;
     // Through a proxy, the connection for a site has the address of the proxy.
     if (proxies.has(endpoint(connectParams))) proxyAddresses.add(remote);
@@ -108,7 +106,9 @@ export async function publicSiteGuard(
   const guard = async (url: string) => {
     const { hostname, port, protocol } = new URL(url);
     const realPort = port || (protocol === "https:" ? "443" : "80");
-    const addresses = isPrivateHost(hostname) ? [hostname] : await addressesOf(hostname);
+    const addresses = isPrivateHost(hostname)
+      ? [canonicalHost(hostname)]
+      : await addressesOf(hostname);
     const isAllowed = addresses.every((address) => mayReach(hostname, realPort, address));
     if (!isAllowed) refuse(hostname);
     return isAllowed;
