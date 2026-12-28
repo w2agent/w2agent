@@ -251,3 +251,43 @@ implement-loop: slice 1 shipped 6b36b0e; remaining: [2, 3, 4, 5]
 
 **Touches**
 - `audit/{engine.ts,checks/agent-auth.ts,shared/server-card.ts}` (`applyNaCascade` parameter, `ServerCardAnswer.needsLogin`), two test files, two check guides, spec, changelog, checks.
+
+## Slice 2: gate result
+
+Reviewed at `b9b382c` by a fresh reviewer and by gpt-6.2-sol. Fixes in `b43069f`, rechecked by gpt-6.2-sol. Task 1 (`462ef0f`) also had its own review with one fix round.
+
+**Evidence on `b43069f`**
+- `turbo test` 16 of 16 tasks (core 3922 tests, CLI 522), lint, agent surfaces, release tests: all pass.
+- `pnpm release:hostile --jobs 4`: 120 cases, `PASS`. This supersedes "not run" in the task 1 entry. The control card passes `mcp-discovery`; no other card does. Slow cards add 15 s of time, no CPU time and no memory.
+- CLI audits (`--json --depth 10`) against audits made with rubric 3.2. No other check changed:
+
+| Website | Score | Changed checks |
+|---|---|---|
+| github.com | 52 to 61 | `mcp-discovery` 0 to 75: the declared server asks for a login. Its challenge leads to a complete OAuth chain with S256, so `oauth-discovery` and `pkce-s256` go 0 to 100 |
+| linear.app | 64 to 66 | `markdown-alternate` 0 to 100: `Link` header on 10 pages |
+| shopify.com | 54 to 57 | `oauth-discovery`, `pkce-s256`, `scoped-permissions` fail to N/A: open MCP server, no public API |
+| anthropic.com | 57 to 59 | `pkce-s256` fail to N/A. `scoped-permissions` still fails: the documentation mentions credentials |
+| wikipedia.org | 37 to 38 | `pkce-s256`, `scoped-permissions` fail to N/A |
+| stripe.com, mintlify.com, w2agent.dev | 65, 66, 87 | None |
+
+**Rejected findings**
+- An address on the audited site counts with any identifier: intended. The claim rule is for other hosts.
+- A dead or unreachable declared card keeps `pkce-s256` failing where no card would make it N/A: intended. A search that could not finish keeps the 3.2 result.
+- A reply with another request id or an empty `supportedVersions` list counts as a handshake: older probe rule, and a site that wants to fake a reply can write a correct one as easily.
+- OAuth discovery and `mcp-auth` can each take 15 s: older limits, the same for a guessed endpoint.
+
+**Deferred findings**
+- The default guard judges host names, not addresses (slice 1). Callers other than the CLI should pass `isAllowedTarget`.
+- A relative card link resolves against the catalog address before redirects. A relative remote uses the address after them.
+- For a site on a subdomain, a 401 of `api.<parent domain>` counts as a login of the site. The API probe has always used that host. The result is then the one of 3.2.
+- The API probe cache is keyed by the page list, so a caller that reuses one list for two audits with different checks shares the 401. Older design.
+- More than 10 remotes with repeated addresses count as an unfinished search. The result is then the one of 3.2.
+- A 302 to a login page or a 403 at a guessed address is still a plain "no endpoint".
+- A linked card with a complete JSON object before the 256 KB limit and only spaces after it is read.
+- Test gap: the "open server" assertion in `engine.test.ts` would also accept a protocol error.
+
+**Trail flags of gpt-6.2-sol**
+- The test of an oversized card cuts inside a string. Answer: true, see the deferred item. The read limit itself holds.
+- The release case with a metadata address checks the result, not the connection. Answer: the refusal rests on the unit tests.
+
+implement-loop: slice 2 shipped b43069f; remaining: [3, 4, 5]
