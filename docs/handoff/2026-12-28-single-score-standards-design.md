@@ -102,3 +102,33 @@ Branch `implement-loop/2026-12-28-single-score-standards-design`, from `314e37a`
 
 **Touches**
 - `shared/openapi.ts`; `scripts/release/` (`hostile-cases.mjs`, `hostile-verdict.mjs`, `hostile.mjs`, `release.test.mjs`); changelog and spec §6.7.
+
+## Slice 1: gate result
+
+Reviewed at `addbc21` by a fresh reviewer and by gpt-6.2-sol. Fixes in `6b36b0e`, rechecked by gpt-6.2-sol.
+
+**Evidence on `6b36b0e`**
+- `turbo test` 16 of 16 tasks (core 3787 tests, CLI 520), lint, agent surfaces 23, release tests 10: all pass.
+- `pnpm release:hostile --jobs 4`: 108 cases, `PASS`. Slow pointers add 15 s of time, no CPU time and no memory. No hostile pointer passes a check; the real file passes all three.
+- CLI audits (`--json --depth 10`) of three public websites that declare an API file: `openapi-spec`, `public-api` and `api-endpoints` pass on each. Compared with the 3.2 build, no other check changed except one response time.
+
+**Rejected findings**
+- Without a caller guard, the well-known catalog probe follows redirects and is outside the 15 s: this is the older probe of `api-catalog-rfc9727`, unchanged. `AuditOptions.isAllowedTarget` documents "unset = native fetch behaviour". The CLI always passes its guard for a public site.
+- `openapi: "bogus"` with an empty operation is accepted: discovery has the same rule, and a site that wants to fake a file can write a correct version as easily.
+- A file that has only webhooks is no result of discovery: older parser rule, and it has no endpoint to call.
+
+**Deferred findings**
+- The default guard judges host names, not addresses (task 1). Callers other than the CLI should pass `isAllowedTarget`.
+- One pointer list is read up to 100 entries, so 100 bad pointers before a good one hide it.
+- Known defect from the fix round: a Swagger 2 file that `www.` delivers and whose `host` names the bare domain gives tools that call `www.`. Discovery has never read `host`. Rare: it needs the old format, and a host that is not the one that delivered the file.
+- A conventional path that redirects to another public host still reaches generators. Older behaviour.
+- A file whose only operation is `trace`, and `rel="service&#45;desc"` with an encoded character, do not count.
+- Release test: a repeat after a time limit can replace a run that passed `mustPass` by one that did not.
+
+**Trail flags of gpt-6.2-sol**
+- The log defers the host name gap of the default guard although the design asks for a guard. Answer: the design asks for the caller's guard, which every request uses.
+- The isolation of generators does not cover redirects of conventional paths. Answer: true and older, see above.
+- The hostile case with a metadata address checks the result, not the connection. Answer: the refusal rests on the unit tests.
+- No release run in the log. Answer: added above.
+
+implement-loop: slice 1 shipped 6b36b0e; remaining: [2, 3, 4, 5]
