@@ -17,7 +17,7 @@
 
 ## 3.3 — 2026-12-28
 
-Minor. An OpenAPI file that a website declares now counts as evidence of its API, and an MCP server that it declares in its AI Catalog can be found. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
+Minor. An OpenAPI file that a website declares now counts as evidence of its API, an MCP server that it declares in its AI Catalog can be found, and a Markdown version that a page names in its `Link` header now counts. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
 
 More 3.3 changes can be added to this entry until the version is released.
 
@@ -34,6 +34,7 @@ All weights are unchanged.
 | `api-endpoints` | agent-protocols | 1 | fix (detection) | Links on crawled pages → also a declared OpenAPI file | Up: fail becomes pass |
 | `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | A candidate that timed out or answered 429 or 5xx was treated like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found" → when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint | Up, only where a candidate answers that way, as a 0 leaves the Agent Protocols denominator |
 | `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | Only homepage links, `/mcp` and `mcp.<domain>` → when these find nothing, also the servers that a server card of the AI Catalog declares (see below), on another host when the catalog entry names the audited domain. The card earns nothing: the address must answer the MCP probe. Scores are unchanged (100, 75, 50) | Up: fail or `error` becomes pass or partial. `oauth-discovery` and `mcp-auth` then apply, as for any endpoint |
+| `markdown-alternate` | agent-discovery | 0.5 | fix (detection) | Only `<link rel="alternate">` with a Markdown type in the HTML → also a link of the page's `Link` response header (RFC 8288) whose `rel` includes `alternate` and whose `type` contains `markdown`. A page with both counts once; a link with an `anchor` is ignored; nothing is fetched. The `type` is now compared without case. 25 per page as before | Up: fail becomes pass, or the score rises, for pages that name it in the header |
 | `developer-portal`, `api-catalog-rfc9727`, `oauth-discovery` | agent-auth | 2, 1, 3 | cascade | N/A while `public-api` failed (`oauth-discovery` only without an MCP endpoint) → applicable when a declared file makes `public-api` pass | Down where they fail: they join the denominator with 0 |
 
 `agent-auth-docs`, `scoped-permissions` and `pkce-s256` do not change through this cascade: a parent that fails leaves them N/A, as a skipped parent did.
@@ -59,7 +60,7 @@ All weights are unchanged.
 
 ### Why minor
 
-The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer.
+The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer.
 
 ### Not changed
 
@@ -80,6 +81,7 @@ This is reasoning, not a measurement.
 - Sites that declare a working MCP server which was not found before: `mcp-discovery` **up**. `oauth-discovery` and `mcp-auth` become applicable, and can lower Auth & Access where they fail.
 - Sites with an MCP candidate that does not answer: Agent Protocols **up**.
 - Sites with a small crawl and a sitemap index: **up**.
+- Sites that name a Markdown version in the `Link` header: `markdown-alternate` **up**.
 - Overall median: expected near zero, because each change reaches only sites with that particular setup.
 
 ### Measured delta

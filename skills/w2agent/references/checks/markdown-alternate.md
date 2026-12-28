@@ -9,7 +9,7 @@ fixBy: integrate
 
 ## Passes when
 
-`markdown-alternate` counts audited pages whose HTML has a `<link rel="alternate" type="..." href="...">` where `type` contains `markdown` (for example `text/markdown`). One page is enough to pass. The score is 25 per page, up to 100. 0 pages is `fail`.
+`markdown-alternate` counts audited pages whose HTML has a `<link rel="alternate" type="..." href="...">` where `type` contains `markdown` (for example `text/markdown`). A page also counts when its `Link` response header names the same, for example `Link: </index.md>; rel="alternate"; type="text/markdown"`. A page with both counts once. One page is enough to pass. The score is 25 per page, up to 100. 0 pages is `fail`.
 
 ## Who fixes it
 

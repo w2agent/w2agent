@@ -184,3 +184,24 @@ implement-loop: slice 1 shipped 6b36b0e; remaining: [2, 3, 4, 5]
 
 **Touches**
 - Also `audit/checks/agent-auth.ts`, `generate/agents-md.ts`.
+
+## Slice 2, task 2: `markdown-alternate` reads the `Link` header
+
+**Decisions**
+- The header is read in `run`, outside `pageFact`: that cache is keyed on URL and HTML, not on headers.
+- The message counts header-only pages. With none, it is byte-identical to before.
+- The `<link>` `type` is compared without case. `rel` in any case already matched (tested).
+
+**Rejected**
+- Header inside the `pageFact`: a stale value for the same HTML with other headers, and every `readPageFacts` caller would pay for it.
+- A multi-valued `rel` in the HTML path: not in this task.
+
+**Assumptions**
+- Page header keys are lower case and repeated `Link` headers are joined with ", " (`fetchPage` uses `Headers`).
+
+**Deferred**
+- The guide's fix steps and `fixSnippet` stay `<link>` only.
+- A header pointer is not fetched, as for the `<link>` pointer.
+
+**Touches**
+- `audit/checks/discovery.ts`, its test, `guides.generated.ts`, one check guide, rubric changelog, `docs/CHECKS.md`, spec §6.4 and v1.3 line.

@@ -617,4 +617,65 @@ describe("markdown-alternate", () => {
     const result = markdownAlternate.run([basePage], baseMeta);
     expect(result.score).toBe(0);
   });
+
+  const POINTER = '</index.md>; rel="alternate"; type="text/markdown"';
+  const TAG = '<link rel="alternate" type="text/markdown" href="/index.md">';
+  const withHeader = (link: string, html = basePage.html): FetchedPage => ({
+    ...basePage,
+    html,
+    headers: { link },
+  });
+  const run = (...pages: FetchedPage[]) => markdownAlternate.run(pages, baseMeta);
+
+  it("counts a Link header without a link tag", () => {
+    expect(run(withHeader(POINTER))).toMatchObject({
+      status: "pass",
+      score: 25,
+      message: "1 page(s) have markdown alternate links (1 in the Link header)",
+      fixSnippet: undefined,
+    });
+  });
+
+  it("counts a page with both once and does not mention the header", () => {
+    expect(run(withHeader(POINTER, TAG))).toMatchObject({
+      score: 25,
+      message: "1 page(s) have markdown alternate links",
+    });
+  });
+
+  it("says how many pages have it only in the header", () => {
+    const pages = [withHeader(POINTER), withHeader(POINTER, TAG), { ...basePage, html: TAG }];
+    expect(run(...pages)).toMatchObject({
+      score: 75,
+      message: "3 page(s) have markdown alternate links (1 in the Link header)",
+    });
+  });
+
+  it.each([
+    ["wrong rel", '</index.md>; rel="canonical"; type="text/markdown"'],
+    ["wrong type", '</index.html>; rel="alternate"; type="text/html"'],
+    ["no type", '</index.md>; rel="alternate"'],
+    ["empty href", '<>; rel="alternate"; type="text/markdown"'],
+    ["anchor", `${POINTER}; anchor="/other"`],
+    ["malformed", '/index.md; rel=alternate; type=text/markdown, <; rel="alternate, <'],
+    ["very long", "<".repeat(200_000)],
+  ])("ignores a Link header: %s", (_name, link) => {
+    expect(run(withHeader(link))).toMatchObject({ status: "fail", score: 0 });
+  });
+
+  it("reads a long Link header from its start", () => {
+    const link = `${POINTER}, ${"</a>; rel=next, ".repeat(20_000)}`;
+    expect(run(withHeader(link)).score).toBe(25);
+  });
+
+  it("finds it among other links, in any case and with several relations", () => {
+    const link =
+      '</style.css>; rel=preload, </index.md>; REL="Home ALTERNATE"; Type="Text/MarkDown"';
+    expect(run(withHeader(link)).score).toBe(25);
+  });
+
+  it("reads a link tag in any case", () => {
+    const html = '<LINK REL="Alternate" TYPE="Text/Markdown" HREF="/index.md">';
+    expect(run({ ...basePage, html }).score).toBe(25);
+  });
 });

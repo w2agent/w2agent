@@ -1,4 +1,5 @@
 import { fetchText, type IsAllowedTarget } from "../../shared/fetcher.js";
+import { parseLinkHeader } from "../../shared/link-header.js";
 import { pageFact } from "../../shared/page-facts.js";
 import { trimTrailingSlashes } from "../../shared/strings.js";
 import { validateAgentCard } from "../shared/agent-card.js";
@@ -10,7 +11,7 @@ import {
   loadServerCard,
   MAX_CATALOG_ENTRIES,
 } from "../shared/server-card.js";
-import type { Check, CheckResult, SiteMetadata } from "../types.js";
+import type { Check, CheckResult, FetchedPage, SiteMetadata } from "../types.js";
 
 export const llmsTxtExists: Check = {
   id: "llms-txt-exists",
@@ -490,8 +491,16 @@ export const agentSkillsIndex: Check = {
 };
 
 const hasMarkdownAlternate = pageFact((_page, { alternateLinks }) =>
-  alternateLinks.some((link) => link.type.includes("markdown")),
+  alternateLinks.some((link) => isMarkdownType(link.type)),
 );
+
+const isMarkdownType = (type: string) => type.toLowerCase().includes("markdown");
+
+/** Not a `pageFact`: that cache is keyed on the HTML, not on the headers. */
+const hasMarkdownAlternateHeader = (page: FetchedPage) =>
+  parseLinkHeader(page.headers.link ?? "").some(
+    (link) => link.href && link.rel.includes("alternate") && isMarkdownType(link.type ?? ""),
+  );
 
 export const markdownAlternate: Check = {
   id: "markdown-alternate",
@@ -501,9 +510,14 @@ export const markdownAlternate: Check = {
   severity: "info",
   run: (pages) => {
     let pagesWithAlt = 0;
+    let headerOnly = 0;
 
     for (const page of pages) {
       if (hasMarkdownAlternate(page)) pagesWithAlt++;
+      else if (hasMarkdownAlternateHeader(page)) {
+        pagesWithAlt++;
+        headerOnly++;
+      }
     }
 
     const score = pagesWithAlt > 0 ? Math.min(100, pagesWithAlt * 25) : 0;
@@ -518,7 +532,7 @@ export const markdownAlternate: Check = {
       weight: 0.5,
       message:
         pagesWithAlt > 0
-          ? `${pagesWithAlt} page(s) have markdown alternate links`
+          ? `${pagesWithAlt} page(s) have markdown alternate links${headerOnly > 0 ? ` (${headerOnly} in the Link header)` : ""}`
           : "No markdown alternate links found",
       severity: "info",
       fixSnippet:
