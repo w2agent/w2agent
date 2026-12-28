@@ -38,12 +38,13 @@ export interface CatalogCardEntry {
   data?: Record<string, unknown>;
 }
 
-const catalogUrlOf = (metadata: SiteMetadata) => `${metadata.baseUrl}/.well-known/ai-catalog.json`;
+export const catalogUrlOf = (metadata: Pick<SiteMetadata, "baseUrl">) =>
+  `${metadata.baseUrl}/.well-known/ai-catalog.json`;
 
 const ownCardUrlOf = (metadata: SiteMetadata) =>
   `${metadata.baseUrl}/.well-known/mcp/server-card.json`;
 
-function isObject(value: unknown): value is Record<string, unknown> {
+export function isObject(value: unknown): value is Record<string, unknown> {
   return value !== null && typeof value === "object" && !Array.isArray(value);
 }
 

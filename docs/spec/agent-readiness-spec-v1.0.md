@@ -20,7 +20,7 @@
 
 **The score this spec defines:** a 0–100 number quantifying how well a website serves the needs of autonomous AI agents — discovery, comprehension, structured action, and authenticated access.
 
-**What it covers:** static-HTML measurement of public-facing surfaces (homepage + crawled pages, well-known endpoints, developer/key documentation). 7 categories, 57 core checks (50 scored, 7 tracked at weight 0), 1 cascade rule set. Two further sets are added to an audit only when the engine detects a site type (6 checks, §6.10) or a site platform (19 checks, §6.11); when added they are scored like core checks. Output: overall score (0–100), letter grade (A–F), per-category breakdown, per-check pass/partial/fail/skip/error status — or, when the homepage cannot be measured at all, a typed failure and no score (§3.5).
+**What it covers:** static-HTML measurement of public-facing surfaces (homepage + crawled pages, well-known endpoints, developer/key documentation). 7 categories, 58 core checks (50 scored, 8 tracked at weight 0), 1 cascade rule set. Two further sets are added to an audit only when the engine detects a site type (6 checks, §6.10) or a site platform (19 checks, §6.11); when added they are scored like core checks. Output: overall score (0–100), letter grade (A–F), per-category breakdown, per-check pass/partial/fail/skip/error status — or, when the homepage cannot be measured at all, a typed failure and no score (§3.5).
 
 **What it does NOT cover (yet):**
 - JavaScript-rendered content. Pages whose meaningful prose is hydrated client-side return only their static shell. *This is a known credibility gap, tracked as F3 in the credibility roadmap.*
@@ -169,12 +169,12 @@ Seven categories, with weights summing to 1.00. Source: `CATEGORY_CONFIG` in `pa
 | `bot-accessibility` | Bot Accessibility | 0.15 | 8 (2 tracked) | 7.0 |
 | `structured-data` | Structured Data | 0.15 | 7 | 7.0 |
 | `content-quality` | Content Quality | 0.15 | 8 | 7.5 |
-| `agent-discovery` | Agent Discovery | 0.12 | 7 (2 tracked) | 3.0 |
+| `agent-discovery` | Agent Discovery | 0.12 | 8 (3 tracked) | 3.0 |
 | `agent-protocols` | Agent Protocols | 0.13 | 10 (2 tracked) | 6.5 on ecommerce sites and wherever `well-known-ucp` passes; 6.0 when it becomes N/A |
 | `technical` | Technical Foundations | 0.10 | 6 | 6.0 |
 | `agent-auth` | Auth & Access | 0.20 | 11 (1 tracked) | 16.5, plus the 0.5 `cimd-support` bonus, which counts only when it passes |
 
-These sums are registry maxima over the 57 core checks; on a given site the NA cascade and `skip`/`error` results shrink the denominator further, and detected site-type (§6.10) or platform (§6.11) checks add to it. `CATEGORY_CONFIG` is unchanged from rubric 2.0, so the 2.0 → 3.0 delta comes from check changes alone.
+These sums are registry maxima over the 58 core checks; on a given site the NA cascade and `skip`/`error` results shrink the denominator further, and detected site-type (§6.10) or platform (§6.11) checks add to it. `CATEGORY_CONFIG` is unchanged from rubric 2.0, so the 2.0 → 3.0 delta comes from check changes alone.
 
 **Why these weights.** Auth & Access is the heaviest category (0.20) on purpose: authenticated action, not reading, is treated as the highest-leverage signal for whether an agent can *do* something on a site. The three reading-oriented categories (reachability, structure, content) share 0.15 each, the two agent-era categories share 0.25 between them, and web hygiene is 0.10 because it is a precondition more than an agent signal. The allocation is rationale, not measurement (§2): the known risk is that a 0.20 auth bucket over-weights emerging standards (RFC 9728, MCP) against mature platforms that have not adopted them. The NA cascade (§5) is the partial mitigation, and category weights are to be revisited with P4-2 calibration data.
 
@@ -225,7 +225,7 @@ Every check entry below carries these fields:
 - **Provenance** — where the standard or convention comes from
 - **Known limitations** — what the check does not catch
 
-Weight `0 (tracked)` marks a tracked check (§3.1). Each category table lists every registered core check in that category, tracked ones included, so the rows match `allChecks` (57). §6.8 lists the tracked checks, §6.9 the ids retired in 3.0, §6.10 the site-type checks and §6.11 the platform checks.
+Weight `0 (tracked)` marks a tracked check (§3.1). Each category table lists every registered core check in that category, tracked ones included, so the rows match `allChecks` (58). §6.8 lists the tracked checks, §6.9 the ids retired in 3.0, §6.10 the site-type checks and §6.11 the platform checks.
 
 ### 6.0 Inputs every check reads
 
@@ -706,6 +706,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 | `well-known-agent-card` | 1.0 | info | M1 | `/.well-known/agent-card.json` validates against A2A v1.0 (v0.3 shape or homepage stub = partial) |
 | `mcp-server-card` | 0 (tracked) | info | M3 | MCP server card at `<endpoint>/server-card`, an ai-catalog entry, or the legacy well-known path |
 | `agent-skills-index` | 0 (tracked) | info | M3 | `/.well-known/agent-skills/index.json` validates against the Agent Skills Discovery RFC v0.2.0 (absent `$schema` = partial) |
+| `ai-catalog-manifest` | 0 (tracked) | info | M3 | `/.well-known/ai-catalog.json` has a supported `specVersion` and at least one valid entry |
 | `markdown-alternate` | 0.5 | info | M2 | Pages name a markdown alternate, in `<link rel="alternate">` or the `Link` header |
 
 **Per-check rationale.** Every weight in this category is anchored in first-principles reasoning + observed vendor adoption + the convention's standards-track maturity — not in outcome calibration (P4-2), which is pending.
@@ -809,6 +810,24 @@ A check is a pure function of the crawled pages, the site metadata probed before
 **Evidence boundary.** Never fetches a skill `url` or checks a `digest` against its artifact; the index body is read from the crawler's fetch and is capped at 1 MB there, 256 KB by the check. The legacy v0.1 path `/.well-known/skills/` is not probed.
 
 **Known limitations.** Shape only: it does not confirm the skills exist, match their digests, or are useful.
+
+#### `ai-catalog-manifest` (weight 0, info)
+
+**Tracked (not scored).** Added 2026-12-28 as a 3.3 tracked addition; no version bump of its own (§2).
+
+**What it measures.** `/.well-known/ai-catalog.json`, read from the crawler's well-known fetch (a JSON content type is required; a catch-all body counts as absent). Skip = no file. Pass 100 = a JSON object with a `specVersion` string of the form `Major.Minor` with major 0 or 1, and at least one valid entry. A valid entry is an object with a non-blank string `identifier`, a non-blank string `type` (open text), and exactly one of the members `url` (a non-blank string that resolves to an http(s) URL, without credentials, against the catalog address) or `data` (any JSON value). The message gives the number of valid entries out of all and, where some are not valid, their number and the first 3 problems; details list up to 10 `identifier (type)` lines. Fail 0 = a file that does not meet this (the message names the first 3 problems). `host` is optional and unknown members are ignored.
+
+**Maturity.** M3 (single-vendor, or path or schema still changing, §7.1).
+
+**Why this check.** The catalog is one address where a site lists its MCP servers, A2A agents and other agent resources, so an agent does not have to guess their paths.
+
+**Why weight 0 (tracked).** The specification is a 0.9 release candidate and its well-known address is not registered with IANA yet, so the check fails §7 criteria (a) and (b).
+
+**Provenance.** AI Catalog: https://github.com/Agent-Card/ai-catalog
+
+**Evidence boundary.** No entry is fetched or followed: a nested catalog counts as one entry. `ard.json`, `Agentmap` and DNS records are not read. The body is the crawler's fetch, capped at 1 MB there.
+
+**Known limitations.** Shape only: it does not confirm that the listed resources exist or match their `type`.
 
 #### `markdown-alternate` (weight 0.5, info)
 
@@ -1364,6 +1383,7 @@ Tracked checks run on every audit and appear in the report under "Tracked (not s
 |---|---|---|
 | `mcp-server-card` | `agent-discovery` | SEP-2127 is unmerged and three card shapes are live: criteria (a) and (b) |
 | `agent-skills-index` | `agent-discovery` | Cloudflare-led draft RFC outside a standards body, and v0.2 already renamed the path and replaced the schema: criteria (a) and (b) |
+| `ai-catalog-manifest` | `agent-discovery` | 0.9 release candidate whose well-known address is not registered with IANA yet: criteria (a) and (b) |
 | `webmcp-declarative` | `agent-protocols` | Chrome origin trial, API still changing: criterion (b) |
 | `webmcp-imperative` | `agent-protocols` | Same as `webmcp-declarative` |
 | `agent-operator-signing` | `agent-auth` | The directory describes the bot operator, not the audited site |
@@ -1626,4 +1646,4 @@ These are the philosophy and design questions this version does not fully answer
 - **v1.0 (2026-09-17)** — published. Engine unchanged: rubric 3.0, no `RUBRIC_VERSION` bump. Canonical copy moved to the OSS repo (`docs/spec/agent-readiness-spec-v1.0.md`, CC BY 4.0); the platform renders a byte-identical copy at `/methodology`. Draft label dropped; calibration disclosed as pending (header, §2, §3.4). Audited line by line against the 3.0 registry: 56 core checks (50 scored, 6 tracked), adding the tracked `usage-preference-declared` and `edge-agent-access` entries (§6.1, §6.8) and correcting detection rules and evidence boundaries where the prose had drifted from the code. New: audit-level failures, retry behaviour, challenge fingerprints and edge evidence (§3.5); inputs every check reads, including the crawl profile and the multi-UA probe set (§6.0, §6.1); a maturity tier on every check, defined in §7.1; rationale prose for category weights (§4) and cascade structure (§5); site-type checks (§6.10) and platform adapter checks (§6.11), with two adapter bugs disclosed; carried exceptions in §7.3; open questions 3–5 updated (§8).
 - **v1.1 (2026-10-16)** — rubric 3.1 (`RUBRIC_VERSION = "3.1"`). Detection fixes only (local-business markers are markup-bound too, §6.10); no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Visible text defined once (§6.0) and used by `answer-first`, `token-efficiency`, `content-length`, `faq-content`, `citation-readiness` and `no-js-dependency`; inline data payloads are not code (§6.0, `webmcp-imperative`); ecommerce detection rewritten to markup-bound markers and commerce controls (§6.10); `nextjs-static-generation` classifies each page and passes on a static majority (§6.11); `developer-portal` credits only HTML or untyped 2xx responses (§6.7). `/.well-known/mcp.json` stays unprobed (§6.9, §7.1). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
 - **v1.2 (2026-11-17)** — rubric 3.2 (`RUBRIC_VERSION = "3.2"`). Detection and applicability fixes only; no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Platform detection reads markup-bound markers on the homepage first and breaks ties in a fixed order (§6.11). `nextjs-well-known-served` skips when no agent card is published (§6.11). `shopify-product-schema` uses the Shopify generator's Product schema predicate: ProductGroup, array `@type`, `@graph` and microdata count; strings outside JSON-LD do not (§6.11). `ai-agent-access` fix snippet text no longer moves a named agent's block, and suggests no Allow groups when robots.txt ends in a `User-agent` line with no rules (patch-level, score unchanged). The §7.3 exception for adapter checks is not discharged. Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
-- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection and applicability changes only; no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). `oauth-discovery`, `pkce-s256` and `scoped-permissions` are N/A when nothing found asks for a login (login rule, §5). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked, and finds a server that a server card of the AI Catalog declares (§6.0, §6.5); the sitemap fallback reads a sitemap index (§6.0); `markdown-alternate` also counts a Markdown alternate named in the `Link` header (§6.4). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.
+- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection and applicability changes, and one tracked addition, `ai-catalog-manifest` (§6.4, §6.8); no scored check, weight, category or tracked status changed (58 core checks, 50 scored, 8 tracked). `oauth-discovery`, `pkce-s256` and `scoped-permissions` are N/A when nothing found asks for a login (login rule, §5). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked, and finds a server that a server card of the AI Catalog declares (§6.0, §6.5); the sitemap fallback reads a sitemap index (§6.0); `markdown-alternate` also counts a Markdown alternate named in the `Link` header (§6.4). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.

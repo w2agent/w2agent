@@ -41,6 +41,7 @@ export const CHECK_GUIDES: Readonly<Record<string, string>> = {
   "mcp-discovery": "agent-protocols",
   "mcp-server-card": "agent-protocols",
   "agent-skills-index": "agent-protocols",
+  "ai-catalog-manifest": "agent-protocols",
   "api-endpoints": "agent-protocols",
   "well-known-ucp": "agent-protocols",
   "action-schemas": "agent-protocols",

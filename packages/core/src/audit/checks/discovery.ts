@@ -3,11 +3,13 @@ import { parseLinkHeader } from "../../shared/link-header.js";
 import { pageFact } from "../../shared/page-facts.js";
 import { trimTrailingSlashes } from "../../shared/strings.js";
 import { validateAgentCard } from "../shared/agent-card.js";
-import { defaultGuard } from "../shared/declared.js";
+import { defaultGuard, resolveTarget } from "../shared/declared.js";
 import { parseJsonObject } from "../shared/json.js";
 import {
   catalogCardEntries,
+  catalogUrlOf,
   DECLARED_REQUEST_MS,
+  isObject,
   loadServerCard,
   MAX_CATALOG_ENTRIES,
 } from "../shared/server-card.js";
@@ -320,7 +322,7 @@ const SKILLS_INDEX_KEY = "agent-skills/index.json";
 const SKILLS_INDEX_PATH = "/.well-known/agent-skills/index.json";
 const SKILLS_SCHEMA_V02 = "https://schemas.agentskills.io/discovery/0.2.0/schema.json";
 const MAX_SKILLS_INDEX_BYTES = 256 * 1024;
-const MAX_SKILL_PROBLEMS = 3;
+const MAX_SHOWN_PROBLEMS = 3;
 const MAX_SKILL_DETAILS = 10;
 const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SKILL_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
@@ -421,9 +423,10 @@ function skillsIndexProblems(skills: unknown[], indexUrl: string): string[] {
   return problems;
 }
 
-function summarizeProblems(problems: string[]): string {
-  const shown = problems.slice(0, MAX_SKILL_PROBLEMS).join("; ");
-  const more = problems.length - MAX_SKILL_PROBLEMS;
+/** `total` is for a caller that counts the problems and keeps only the first ones. */
+function summarizeProblems(problems: string[], total = problems.length): string {
+  const shown = problems.slice(0, MAX_SHOWN_PROBLEMS).join("; ");
+  const more = total - MAX_SHOWN_PROBLEMS;
   return more > 0 ? `${shown} (+${more} more)` : shown;
 }
 
@@ -490,6 +493,135 @@ export const agentSkillsIndex: Check = {
     evaluateSkillsIndex(metadata.wellKnown[SKILLS_INDEX_KEY], metadata.baseUrl),
 };
 
+const AI_CATALOG_PATH = "/.well-known/ai-catalog.json";
+const MAX_CATALOG_DETAILS = 10;
+// Consumers accept any minor version and reject a higher major one.
+const CATALOG_VERSION_RE = /^(\d+)\.\d+$/;
+const CATALOG_MAJORS = ["0", "1"];
+const AI_CATALOG_FIX_SNIPPET = `# Serve ${AI_CATALOG_PATH} as application/json (see https://github.com/Agent-Card/ai-catalog).
+# Replace example.com with your domain. Only a real target is useful: list what you actually run.
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:example.com:mcp:server",
+      "type": "application/mcp-server-card+json",
+      "url": "https://example.com/mcp/server-card"
+    }
+  ]
+}`;
+
+function aiCatalogResult(
+  status: CheckResult["status"],
+  score: number,
+  message: string,
+  details?: string[],
+): CheckResult {
+  return {
+    id: "ai-catalog-manifest",
+    name: "AI Catalog",
+    category: "agent-discovery",
+    status,
+    score,
+    maxScore: 100,
+    weight: 0,
+    message,
+    details: details?.join("\n"),
+    severity: "info",
+    fixSnippet: status === "fail" ? AI_CATALOG_FIX_SNIPPET : undefined,
+  };
+}
+
+/** A string of the website, cut short and kept on one line. */
+const shown = (value: string, max: number) => value.slice(0, max).replace(/[\p{Cc}\s]+/gu, " ");
+
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
+
+function catalogVersionProblem(version: unknown): string | undefined {
+  if (version === undefined) return "specVersion is missing";
+  const major = typeof version === "string" ? CATALOG_VERSION_RE.exec(version)?.[1] : undefined;
+  if (major === undefined) return 'specVersion is not a "Major.Minor" string';
+  if (CATALOG_MAJORS.includes(major)) return undefined;
+  return `specVersion "${shown(version as string, 16)}" has an unsupported major version`;
+}
+
+function catalogEntryProblems(entry: unknown, catalogUrl: string): string[] {
+  if (!isObject(entry)) return ["not an object"];
+  const problems: string[] = [];
+  if (!isText(entry.identifier)) problems.push("identifier missing or blank");
+  if (!isText(entry.type)) problems.push("type missing or blank");
+  const hasUrl = Object.hasOwn(entry, "url");
+  if (hasUrl === Object.hasOwn(entry, "data")) {
+    problems.push(hasUrl ? "has both url and data" : "has neither url nor data");
+  } else if (hasUrl && !(isText(entry.url) && resolveTarget(entry.url, catalogUrl))) {
+    problems.push("url is not an http(s) address");
+  }
+  return problems;
+}
+
+/** Shape only: no entry is followed, so a nested catalog is one entry. */
+export function evaluateAiCatalog(raw: string | undefined, baseUrl: string): CheckResult {
+  if (raw === undefined) return aiCatalogResult("skip", 0, `No AI Catalog (${AI_CATALOG_PATH})`);
+  const catalog = parseJsonObject(raw);
+  if (!catalog) return aiCatalogResult("fail", 0, `${AI_CATALOG_PATH} is not a valid JSON object`);
+
+  // A file can hold hundreds of thousands of entries: count all, keep a few strings.
+  const problems: string[] = [];
+  const details: string[] = [];
+  const versionProblem = catalogVersionProblem(catalog.specVersion);
+  if (versionProblem) problems.push(versionProblem);
+  const catalogUrl = catalogUrlOf({ baseUrl });
+  const entries: unknown[] = Array.isArray(catalog.entries) ? catalog.entries : [];
+  let valid = 0;
+  entries.forEach((entry, i) => {
+    const faults = catalogEntryProblems(entry, catalogUrl);
+    if (faults.length === 0) {
+      valid++;
+      if (details.length < MAX_CATALOG_DETAILS) {
+        const { identifier, type } = entry as { identifier: string; type: string };
+        details.push(`${shown(identifier, 128)} (${shown(type, 64)})`);
+      }
+    } else if (problems.length < MAX_SHOWN_PROBLEMS) {
+      const id = isObject(entry) && isText(entry.identifier) ? entry.identifier : undefined;
+      const label = id === undefined ? "" : ` (${shown(id, 64)})`;
+      problems.push(`entries[${i}]${label}: ${faults.join(", ")}`);
+    }
+  });
+  const invalid = entries.length - valid;
+
+  if (versionProblem || valid === 0) {
+    let total = invalid + (versionProblem ? 1 : 0);
+    if (entries.length === 0) {
+      problems.push(
+        Array.isArray(catalog.entries)
+          ? "lists no entries"
+          : "`entries` is missing or not an array",
+      );
+      total++;
+    }
+    return aiCatalogResult("fail", 0, `AI Catalog invalid: ${summarizeProblems(problems, total)}`);
+  }
+  const count = `AI Catalog ${shown(catalog.specVersion as string, 16)}: ${valid} of ${entries.length} entries valid`;
+  return aiCatalogResult(
+    "pass",
+    100,
+    invalid > 0 ? `${count}; ${invalid} not valid: ${summarizeProblems(problems, invalid)}` : count,
+    details,
+  );
+}
+
+export const aiCatalogManifest: Check = {
+  id: "ai-catalog-manifest",
+  name: "AI Catalog",
+  category: "agent-discovery",
+  weight: 0,
+  severity: "info",
+  tracked: true,
+  run: (_pages, metadata) =>
+    evaluateAiCatalog(metadata.wellKnown["ai-catalog.json"], metadata.baseUrl),
+};
+
 const hasMarkdownAlternate = pageFact((_page, { alternateLinks }) =>
   alternateLinks.some((link) => isMarkdownType(link.type)),
 );
@@ -550,5 +682,6 @@ export const discoveryChecks: Check[] = [
   wellKnownAgentCard,
   mcpServerCard,
   agentSkillsIndex,
+  aiCatalogManifest,
   markdownAlternate,
 ];

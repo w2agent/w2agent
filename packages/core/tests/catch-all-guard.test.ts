@@ -36,6 +36,7 @@ const WELL_KNOWN_CHECK_IDS = [
   "agent-operator-signing",
   "mcp-server-card",
   "agent-skills-index",
+  "ai-catalog-manifest",
   "llms-txt-exists",
   "robots-txt-exists",
   "usage-preference-declared",
@@ -172,6 +173,7 @@ describe("catch-all / soft-404 guard", () => {
       "api-catalog-rfc9727",
       "mcp-server-card",
       "agent-skills-index",
+      "ai-catalog-manifest",
     ]) {
       expect(byId.get(id)?.score, id).toBe(0);
     }
@@ -273,6 +275,7 @@ describe("catch-all / soft-404 guard", () => {
       "api-catalog-rfc9727",
       "mcp-server-card",
       "agent-skills-index",
+      "ai-catalog-manifest",
     ]) {
       expect(byId.get(id)?.score, id).toBe(0);
     }

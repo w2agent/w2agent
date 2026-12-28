@@ -291,3 +291,31 @@ Reviewed at `b9b382c` by a fresh reviewer and by gpt-6.2-sol. Fixes in `b43069f`
 - The release case with a metadata address checks the result, not the connection. Answer: the refusal rests on the unit tests.
 
 implement-loop: slice 2 shipped b43069f; remaining: [3, 4, 5]
+
+## Slice 3, task 1: tracked `ai-catalog-manifest` check
+
+**Decisions**
+- The evaluation is in `checks/discovery.ts` next to the skills index. It imports `isObject` and `catalogUrlOf` from `shared/server-card.ts`.
+- `summarizeProblems` takes an optional total, so the check keeps only 3 problem strings and counts the others.
+- An invalid entry is one problem, with all its faults in one string.
+- A `url` with credentials or over 8,192 characters is not valid: `resolveTarget` already refuses these.
+- Site strings in messages and details are cut and control characters become spaces.
+- Changed one sentence of the 3.0 "Planned" paragraph in the rubric changelog, because it said the check is not in `allChecks`.
+
+**Rejected**
+- Changing `catalogCardEntries` to use the new entry rules: it feeds the scored `mcp-discovery`, which accepts `url` and `data` together.
+- Evaluating in `shared/server-card.ts`: it would need the problem summary from `discovery.ts`, which imports that file.
+- A compare of the version as a number: the major is compared as text, so `01.0` is not accepted.
+
+**Assumptions**
+- The specification rules are those of the task text. Check: https://github.com/Agent-Card/ai-catalog.
+- `specVersion` "0.x" for any x is accepted, not only "0.9".
+
+**Deferred**
+- Promotion conditions for the tracked standards: a later task.
+- The catalog address before redirects is the base of a relative `url`. Only the scheme matters here, so a redirect changes the result only across schemes.
+- The check parses the catalog again. The file is at most 1 MB.
+
+**Touches**
+- `checks/discovery.ts` (new check, `summarizeProblems` signature), `shared/server-card.ts` (two exports), `guides.ts`, guide `agent-protocols.md` and `guides.generated.ts`.
+- Public surface: check id `ai-catalog-manifest`; core check count 58, tracked 8. README, CHECKS, spec, rubric changelog.

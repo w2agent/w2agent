@@ -17,7 +17,7 @@
 
 ## 3.3 — 2026-12-28
 
-Minor. An OpenAPI file that a website declares now counts as evidence of its API, an MCP server that it declares in its AI Catalog can be found, and a Markdown version that a page names in its `Link` header now counts. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
+Minor. An OpenAPI file that a website declares now counts as evidence of its API, an MCP server that it declares in its AI Catalog can be found, and a Markdown version that a page names in its `Link` header now counts. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No scored check is added or retired, and no weight, category or tracked status changes, so the major row of the rules does not apply. One tracked check is added (see below): `allChecks` goes from 57 to 58, of which 8 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
 
 More 3.3 changes can be added to this entry until the version is released.
 
@@ -63,9 +63,17 @@ The declared API file does not change `agent-auth-docs`, `scoped-permissions` or
 | First usable file | In all phases of discovery the first file with at least one endpoint wins; a refused file does not end the search, and a file without endpoints is the result only when no file has one |
 | Sitemap fallback reads a sitemap index | When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only |
 
+### 3.3 tracked additions (no score change)
+
+A tracked check is excluded from category renormalization, `topIssues`, warnings and generate mapping, so it changes no score on any site. Expected median delta: **0, by construction**; no measured delta is owed.
+
+| Check | Category | Weight | Added | Rationale |
+|-------|----------|--------|-------|-----------|
+| `ai-catalog-manifest` | agent-discovery | 0 T | 2026-12-28 | Validates the shape of `/.well-known/ai-catalog.json` ([AI Catalog](https://github.com/Agent-Card/ai-catalog)): a `specVersion` of major 0 or 1 and at least one entry with `identifier`, `type` and one of `url` or `data`. Tracked because the specification is a 0.9 release candidate and its well-known address is not registered with IANA yet, so criteria (a) and (b) of spec §7.1 are not met. Absent file = skip; the check reads the crawler's well-known fetch and follows no entry |
+
 ### Why minor
 
-The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer. The login rule changes only when three existing checks apply: it removes questions that have no subject on the website.
+The questions the scored checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer. The login rule changes only when three existing checks apply: it removes questions that have no subject on the website.
 
 ### Not changed
 
@@ -75,7 +83,7 @@ The questions the checks ask are unchanged: does the website offer a public API,
 - The generators do not read what a website declares. `generate` shares the metadata probes, so it requests the declared addresses too (up to 15 s more). Their output does not change: a declared MCP server adds no file, no address and no `AGENTS.md` line. Discovery keeps its host rule apart from `www.`.
 - `mcp-server-card` does not read inline cards.
 - An API whose OpenAPI file lists no login is not treated as open: the login checks still apply.
-- No check id, weight, category or tracked status changes. The counts stay 57 / 50 / 7.
+- No scored check, weight, category or tracked status changes. The one new check is tracked, so the counts go from 57 / 50 / 7 to 58 / 50 / 8.
 
 ### Expected median delta
 
@@ -338,7 +346,7 @@ Observable consequences at the next rescore, none of them a score change:
 
 ### Planned in the improvement plan but not in 3.0
 
-`machine-file-linked` (P3-1), graded `openapi-spec` (P3-2), `ai-catalog-manifest` (P3-3), `acp-discovery` (P3-5). None of them is in `allChecks`. `agent-skills-index` (P3-4) shipped as a tracked addition (see the table above). Bot Accessibility stays at 7 scored weight, not 9, and Agent Discovery is 3, not 4 — `usage-preference-declared`, `edge-agent-access` and `agent-skills-index` shipped as tracked additions above, and weight 0 leaves those sums untouched.
+`machine-file-linked` (P3-1), graded `openapi-spec` (P3-2), `ai-catalog-manifest` (P3-3), `acp-discovery` (P3-5). None of them was in `allChecks` at 3.0; `ai-catalog-manifest` shipped in 3.3 as a tracked addition. `agent-skills-index` (P3-4) shipped as a tracked addition (see the table above). Bot Accessibility stays at 7 scored weight, not 9, and Agent Discovery is 3, not 4 — `usage-preference-declared`, `edge-agent-access` and `agent-skills-index` shipped as tracked additions above, and weight 0 leaves those sums untouched.
 
 ### Expected median delta
 
