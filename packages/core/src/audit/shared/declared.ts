@@ -27,6 +27,22 @@ type DeclaredOpenapi = NonNullable<NonNullable<SiteMetadata["declared"]>["openap
 type Homepage = Pick<FetchedPage, "url" | "html" | "headers" | "finalUrl">;
 type Relation = "service-desc" | "api-catalog";
 
+/** Names the pointer and the host, so that every reader can see a false claim. */
+export function describeDeclaredOpenapi({
+  url,
+  via,
+  operations,
+  partial,
+}: DeclaredOpenapi): string {
+  const { host } = new URL(url);
+  const what = partial
+    ? `OpenAPI spec at ${host} (large file, first part read)`
+    : `OpenAPI spec with ${operations} operation(s) at ${host}`;
+  const pointer =
+    via === "link" ? "declared by a link of the homepage" : "declared in the API catalog";
+  return `${what}, ${pointer}`;
+}
+
 /** An absolute http(s) address without a hash. Undefined for any other value. */
 function resolveTarget(href: unknown, base: string): string | undefined {
   if (typeof href !== "string" || !href || href.length > MAX_ADDRESS_LENGTH) return undefined;

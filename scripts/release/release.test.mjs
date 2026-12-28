@@ -5,7 +5,7 @@ import path from "node:path";
 import { test } from "node:test";
 import { compareReports } from "./compare-scores.mjs";
 import { CASES } from "./hostile-cases.mjs";
-import { compareRuns } from "./hostile-verdict.mjs";
+import { compareRuns, isBad } from "./hostile-verdict.mjs";
 import { makeTempDir, ROOT } from "./lib.mjs";
 
 /** Runs publish.mjs with a stand-in for npm. `published` are the versions that npm knows. */
@@ -140,6 +140,29 @@ test("the hostile test fails a broken limit, a crash and a clearly worse result"
   for (const { name, expect, message } of CASES) {
     if (expect === "error") assert.ok(message instanceof RegExp, name);
   }
+});
+
+test("the hostile test fails a check that a case says must not pass", () => {
+  const job = { expect: "report", notPassed: ["public-api", "openapi-spec"] };
+  const run = (passed) => ({
+    outcome: "exit 0",
+    cpu: 1,
+    rss: 100,
+    wall: 1,
+    result: { score: 50, pages: 1, passed },
+  });
+  assert.deepEqual(compareRuns(job, { old: run([]), new: run(["llms-txt"]) }), []);
+  assert.deepEqual(compareRuns(job, { old: run([]), new: run(["openapi-spec"]) }), [
+    "passed openapi-spec",
+  ]);
+  // Also when the old version passed it.
+  assert.equal(compareRuns(job, { old: run(["public-api"]), new: run(["public-api"]) }).length, 1);
+  assert.equal(isBad(job, run(["public-api"])), true);
+  assert.equal(isBad(job, run(["llms-txt"])), false);
+  // A `generate` run has no checks.
+  const generated = { ...run(), result: { files: 2, kilobytes: 1, pages: 1 } };
+  assert.equal(isBad(job, generated), false);
+  assert.deepEqual(compareRuns(job, { old: generated, new: generated }), []);
 });
 
 test("the score comparison names each check that differs, except the measured times", () => {

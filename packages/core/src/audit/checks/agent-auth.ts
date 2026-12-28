@@ -1,6 +1,7 @@
 import { guardedFetch, type IsAllowedTarget, TargetNotAllowedError } from "../../shared/fetcher.js";
 import { removeElements, replaceTags } from "../../shared/html-scan.js";
 import { stripWww } from "../../shared/url-policy.js";
+import { describeDeclaredOpenapi } from "../shared/declared.js";
 import { parseJsonObject } from "../shared/json.js";
 import {
   discoverOAuth,
@@ -342,6 +343,8 @@ const a1: Check = {
 
     const linkCount = extractApiHrefCount(pages[0]?.html ?? "", host);
     if (linkCount >= 3) return res(base, "pass", 100, `Found ${linkCount} API links on homepage`);
+    const declared = metadata.declared?.openapi;
+    if (declared) return res(base, "pass", 100, `Public API: ${describeDeclaredOpenapi(declared)}`);
     if (linkCount >= 1)
       return res(
         base,
@@ -358,9 +361,11 @@ const a2: Check = {
   run: (_pages, metadata) => {
     const base = mk("openapi-spec", "OpenAPI specification", 2.0);
     const spec = metadata.openapi;
-    if (!spec) return res(base, "fail", 0, "No OpenAPI spec found");
-    if (spec.endpoints.length >= 1)
+    if (spec && spec.endpoints.length >= 1)
       return res(base, "pass", 100, `OpenAPI spec found with ${spec.endpoints.length} endpoint(s)`);
+    const declared = metadata.declared?.openapi;
+    if (declared) return res(base, "pass", 100, describeDeclaredOpenapi(declared));
+    if (!spec) return res(base, "fail", 0, "No OpenAPI spec found");
     return res(base, "partial", 50, "OpenAPI spec found but contains no endpoints");
   },
 };

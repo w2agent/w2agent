@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { CASES, respond } from "./hostile-cases.mjs";
-import { compareRuns, isBad } from "./hostile-verdict.mjs";
+import { compareRuns, forbiddenPasses, isBad } from "./hostile-verdict.mjs";
 import { installCli, makeTempDir, mapLimit, printTable, runCli } from "./lib.mjs";
 
 const { values } = parseArgs({
@@ -39,9 +39,12 @@ function outputFiles(dir) {
 function readResult(command, run) {
   if (command === "audit") {
     try {
-      const { overallScore, pagesScanned, rubricVersion } = JSON.parse(run.stdout);
+      const { overallScore, pagesScanned, rubricVersion, categories } = JSON.parse(run.stdout);
       if (typeof overallScore === "number") {
-        return { score: overallScore, pages: pagesScanned, rubric: rubricVersion };
+        const passed = categories.flatMap(({ checks }) =>
+          checks.filter((check) => check.status === "pass").map((check) => check.id),
+        );
+        return { score: overallScore, pages: pagesScanned, rubric: rubricVersion, passed };
       }
     } catch {
       // no report
@@ -108,6 +111,7 @@ async function repeatFailed(runs) {
   if (compareRuns(runs.job, runs).length === 0) return;
   // Load does not cause these.
   if (/memory|^exit ([1-9]|SIG)/.test(runs.new.outcome)) return;
+  if (forbiddenPasses(runs.job, runs.new).length > 0) return;
   for (const [side, cli] of [
     ["new", newCli],
     ["old", oldCli],

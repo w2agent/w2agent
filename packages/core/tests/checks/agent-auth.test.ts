@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { agentAuthChecks } from "../../src/audit/checks/agent-auth.js";
+import { runAudit } from "../../src/audit/engine.js";
 import type { Check, CheckResult, FetchedPage, SiteMetadata } from "../../src/audit/types.js";
 
 const baseMeta: SiteMetadata = {
@@ -1008,5 +1009,129 @@ describe("agent-auth: A3 developer-portal requires an HTML page", () => {
     });
     const r = await portalCheck().run([basePage], baseMeta);
     expect(r.status).toBe("pass");
+  });
+});
+
+describe("agent-auth: a declared API file", () => {
+  afterEach(() => {
+    globalThis.fetch = originalFetch;
+    vi.restoreAllMocks();
+  });
+
+  const file = {
+    url: "https://api.other.test/openapi.json",
+    via: "api-catalog" as const,
+    operations: 163,
+    partial: false,
+  };
+  const declaredMeta: SiteMetadata = { ...baseMeta, declared: { openapi: file } };
+  const what = "OpenAPI spec with 163 operation(s) at api.other.test, declared in the API catalog";
+  const partRead =
+    "OpenAPI spec at api.other.test (large file, first part read), declared by a link of the homepage";
+  const partialMeta: SiteMetadata = {
+    ...baseMeta,
+    declared: { openapi: { ...file, via: "link", operations: null, partial: true } },
+  };
+  const ownSpec = (endpoints: number) => ({
+    title: "API",
+    description: "",
+    version: "1",
+    specUrl: "https://example.com/openapi.json",
+    endpoints: Array.from({ length: endpoints }, () => ({
+      path: "/a",
+      method: "GET",
+      parameters: [],
+    })),
+  });
+
+  const run = (id: string, meta: SiteMetadata, html = basePage.html) => {
+    globalThis.fetch = mockFetch(() => notFound());
+    return agentAuthChecks.find((c) => c.id === id)!.run([{ ...basePage, html }], meta);
+  };
+  const links = (count: number) => '<a href="/api/">API</a>'.repeat(count);
+
+  it.each([
+    ["openapi-spec", declaredMeta, what],
+    ["openapi-spec", partialMeta, partRead],
+    ["public-api", declaredMeta, `Public API: ${what}`],
+    ["public-api", partialMeta, `Public API: ${partRead}`],
+  ])("%s passes with the declared file alone", async (id, meta, message) => {
+    expect(await run(id, meta)).toMatchObject({ status: "pass", score: 100, message });
+  });
+
+  it("public-api: one link is improved to a pass, three links keep their message", async () => {
+    expect(await run("public-api", baseMeta, links(1))).toMatchObject({ status: "partial" });
+    expect(await run("public-api", declaredMeta, links(1))).toMatchObject({
+      status: "pass",
+      score: 100,
+      message: `Public API: ${what}`,
+    });
+    expect((await run("public-api", declaredMeta, links(3))).message).toBe(
+      "Found 3 API links on homepage",
+    );
+  });
+
+  it("public-api: a probed API keeps its message", async () => {
+    globalThis.fetch = mockFetch(() => jsonResp({ ok: true }));
+    const check = agentAuthChecks.find((c) => c.id === "public-api")!;
+    expect((await check.run([basePage], declaredMeta)).message).toBe(
+      "Public API endpoint detected with structured response",
+    );
+  });
+
+  it("openapi-spec: an empty own file is improved, a file with endpoints stays", async () => {
+    const empty = await run("openapi-spec", { ...declaredMeta, openapi: ownSpec(0) });
+    expect(empty).toMatchObject({ status: "pass", score: 100, message: what });
+    const own = await run("openapi-spec", { ...declaredMeta, openapi: ownSpec(2) });
+    expect(own.message).toBe("OpenAPI spec found with 2 endpoint(s)");
+  });
+
+  it("nothing declared: results as before", async () => {
+    expect(await run("public-api", baseMeta)).toMatchObject({
+      status: "fail",
+      score: 0,
+      message: "No public API surface detected",
+    });
+    expect(await run("openapi-spec", baseMeta)).toMatchObject({
+      status: "fail",
+      message: "No OpenAPI spec found",
+    });
+    expect(await run("openapi-spec", { ...baseMeta, openapi: ownSpec(0) })).toMatchObject({
+      status: "partial",
+      score: 50,
+    });
+  });
+
+  it("runAudit: the declared file alone passes public-api, so the API catalog counts", async () => {
+    const audit = async (link?: string) => {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = String(input);
+        if (url === "https://site.test/" || url === "https://site.test") {
+          return new Response("<title>T</title><p>Hello</p>", {
+            headers: { "content-type": "text/html", ...(link ? { link } : {}) },
+          });
+        }
+        if (url === "https://api.other.test/spec") {
+          return jsonResp({ openapi: "3.1.0", paths: { "/a": { get: {} } } });
+        }
+        return notFound();
+      });
+      const report = await runAudit(
+        "https://site.test/",
+        { maxPages: 1, requestDelay: 0 },
+        undefined,
+        agentAuthChecks,
+      );
+      const checks = report.categories.flatMap((c) => c.checks);
+      return (id: string) => checks.find((c) => c.id === id)?.status;
+    };
+
+    const plain = await audit();
+    expect(plain("public-api")).toBe("fail");
+    expect(plain("api-catalog-rfc9727")).toBe("skip");
+    const declared = await audit('<https://api.other.test/spec>; rel="service-desc"');
+    expect(declared("public-api")).toBe("pass");
+    expect(declared("openapi-spec")).toBe("pass");
+    expect(declared("api-catalog-rfc9727")).toBe("fail");
   });
 });

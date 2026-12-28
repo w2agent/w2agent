@@ -34,3 +34,26 @@ Branch `implement-loop/2026-12-28-single-score-standards-design`, from `314e37a`
 - Types: `SiteMetadata.declared`, `FetchedPage.finalUrl`.
 - `shared/openapi.ts` (`readDeclaredOpenapi`, `completeJsonPrefix`, `www.` rule), `shared/url-policy.ts` (`stripWww`, `isSameWebsite`), `audit/crawler.ts`, `audit/checks/agent-auth.ts`, `shared/fetcher.ts` (`fetchText` also returns `url`).
 - `generate` also reads the pointers, because it uses `probeSiteMetadata`: up to 15 s more when the pointers are slow.
+
+## Task 2: three checks use the declared API file
+
+**Decisions**
+- `openapi-spec`, `public-api` and `api-endpoints` pass with a declared file only where they did not pass before. `describeDeclaredOpenapi` in `audit/shared/declared.ts` builds the common message part.
+- The CLI guard tests allow the loopback hosts that must answer by name (`site.test`, `api.test`, `hop.test`), as `--allow-host` does. All other hosts keep the normal rules.
+- Release cases name `notPassed` checks. A forbidden pass fails the run, also when the old version passed it, and is not repeated.
+
+**Rejected**
+- A guard test without allowed hosts: every loopback connection of a public name is refused, so the homepage is never read and each negative case passes for no reason.
+- Comparing scores to show a gained pass: scores are compared only between equal rubric versions.
+
+**Assumptions**
+- The release test cannot see a connection to the metadata address. The refusal itself rests on the unit tests of the pointer reader. Check: `tests/declared-openapi.test.ts`.
+- Port 2 of the loopback address has no listener.
+
+**Deferred**
+- `RUBRIC_VERSION` and the check guides are unchanged.
+
+**Touches**
+- `audit/checks/agent-auth.ts`, `audit/checks/protocols.ts`, `audit/shared/declared.ts`.
+- `scripts/release/`: `respond` accepts `{ status, headers, body }`; `audit` results carry `passed`.
+- New tests: `packages/core/tests/declared-generate.test.ts`, `packages/cli/tests/target-guard-declared.test.ts`.

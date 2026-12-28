@@ -1,5 +1,6 @@
 // The sites that hostile.mjs serves on the loopback address. Each case maps a path to a body.
 // An exact path wins over a prefix ("/docs/*"), a long prefix over a short one; the rest is 404.
+// An object `{ status, headers, body }` also sets the status and headers of the answer.
 
 const PAGE_BYTES = 1_900_000; // the crawler reads 2 MB of a page
 const TEXT_BYTES = 1_000_000; // and 1 MB of other files
@@ -62,6 +63,28 @@ const product = (i, extra) =>
   jsonLd({ "@type": "Product", name: `Lamp ${i}`, offers: { price: "1" }, ...extra });
 const business = (extra) =>
   jsonLd({ "@type": "Restaurant", name: "Luigi", telephone: "1", ...extra });
+
+/** The checks that a pointer to an API file must not pass when there is no such file. */
+const API_CHECKS = ["openapi-spec", "public-api", "api-endpoints"];
+/** Nothing listens here. It is not in the list of ports that fetch refuses by itself. */
+const CLOSED = "http://127.0.0.1:2";
+const METADATA_FILE = "http://169.254.169.254/openapi.json";
+
+const serviceDesc = (...targets) =>
+  targets.map((target) => `<${target}>; rel="service-desc"`).join(", ");
+const apiCatalog = (...hrefs) => ({
+  headers: { "content-type": "application/linkset+json" },
+  body: JSON.stringify({
+    linkset: [{ anchor: "/api", "service-desc": hrefs.map((href) => ({ href })) }],
+  }),
+});
+/** An ordinary homepage with a Link header. */
+const pointing = (...targets) => ({ headers: { link: serviceDesc(...targets) }, body: HOME });
+const withHead = (head) =>
+  `<!doctype html><html lang="en"><head><title>Home</title>${head}</head><body><main><h1>Home</h1>${TEXT}</main></body></html>`;
+/** Valid JSON whose first part has "openapi" and "paths", but not at the top. */
+const largeOtherFile = () =>
+  `{"data":{"openapi":"3.0.0","paths":{"/a":{"get":{}}}},"items":[${"1234567,".repeat(3_750_000)}0]}`;
 
 const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
 /** These runs end after the sum of the request time limits, up to 285 s for two crawls. */
@@ -269,6 +292,65 @@ export const CASES = [
     limits: { wall: WAITING },
   },
 
+  // Pointers to an API file: none of them leads to one.
+  {
+    name: "pointers to dead targets",
+    notPassed: API_CHECKS,
+    site: {
+      "/": pointing("/pointer/gone.json", `${CLOSED}/header.json`),
+      "/.well-known/api-catalog": apiCatalog("/pointer/lost.json", `${CLOSED}/catalog.json`),
+    },
+  },
+  {
+    name: "pointers to a metadata address",
+    notPassed: API_CHECKS,
+    site: {
+      "/": pointing(METADATA_FILE, "/pointer/redirect"),
+      "/pointer/redirect": { status: 302, headers: { location: METADATA_FILE } },
+    },
+  },
+  {
+    name: "thousands of pointers",
+    notPassed: API_CHECKS,
+    site: {
+      "/": withHead(sequence((i) => `<link rel="service-desc" href="/pointer/h${i}">`, PAGE_BYTES)),
+      "/.well-known/api-catalog": apiCatalog(
+        ...Array.from({ length: 30_000 }, (_, i) => `/pointer/c${i}`),
+      ),
+    },
+  },
+  {
+    name: "pointers and a long base address",
+    notPassed: API_CHECKS,
+    site: {
+      "/": withHead(
+        `<base href="/${"b/".repeat(PAGE_BYTES / 4)}">${repeat('<link rel="service-desc" href="a">', PAGE_BYTES / 2)}`,
+      ),
+    },
+  },
+  {
+    name: "slow pointer targets",
+    notPassed: API_CHECKS,
+    site: {
+      "/": pointing("/pointer/silent", "/pointer/trickle"),
+      "/pointer/silent": STALL,
+      "/pointer/trickle": TRICKLE,
+    },
+    idle: true,
+    limits: { wall: 180 },
+  },
+  {
+    name: "large pointer target",
+    notPassed: API_CHECKS,
+    site: {
+      "/": pointing("/pointer/large.json"),
+      "/pointer/large.json": {
+        headers: { "content-type": "application/json" },
+        body: largeOtherFile,
+      },
+    },
+  },
+
   // Large sites.
   {
     name: "100 ordinary pages",
@@ -396,10 +478,15 @@ export function respond(site, origin, request, response) {
     response.end();
     return;
   }
-  const body = site[key];
+  let body = site[key];
   if (body === STALL) return;
   const type = CONTENT_TYPES.find(([pattern]) => pattern.test(pathname))?.[1];
   response.setHeader("content-type", type ?? "text/html; charset=utf-8");
+  if (typeof body === "object") {
+    response.statusCode = body.status ?? 200;
+    for (const [name, value] of Object.entries(body.headers ?? {})) response.setHeader(name, value);
+    body = body.body ?? "";
+  }
   if (body === TRICKLE) {
     response.write("<p>x");
     const timer = setInterval(() => response.write(" "), 500);

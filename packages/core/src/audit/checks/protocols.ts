@@ -3,6 +3,7 @@ import type { HtmlNode, HtmlQuery, HtmlSelection } from "../../shared/dom.js";
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
 import { isCodeScript, parsePage, scriptText } from "../../shared/html-parser.js";
 import { pageFact } from "../../shared/page-facts.js";
+import { describeDeclaredOpenapi } from "../shared/declared.js";
 import { DetailRows } from "../shared/detail-rows.js";
 import { parseJsonObject } from "../shared/json.js";
 import type { Check } from "../types.js";
@@ -97,11 +98,12 @@ export const apiEndpoints: Check = {
   category: "agent-protocols",
   weight: 1,
   severity: "info",
-  run: (pages, _metadata) => {
+  run: (pages, metadata) => {
     let indicators = 0;
     for (const page of pages) indicators += apiReferences(page);
+    const declared = metadata.declared?.openapi;
 
-    const score = indicators > 0 ? 100 : 0;
+    const score = indicators > 0 || declared ? 100 : 0;
 
     return {
       id: "api-endpoints",
@@ -112,9 +114,11 @@ export const apiEndpoints: Check = {
       maxScore: 100,
       weight: 1,
       message:
-        score > 0
+        indicators > 0
           ? `Found ${indicators} API endpoint reference(s)`
-          : "No discoverable API endpoints (OpenAPI, GraphQL, etc.)",
+          : declared
+            ? `API endpoints: ${describeDeclaredOpenapi(declared)}`
+            : "No discoverable API endpoints (OpenAPI, GraphQL, etc.)",
       severity: "info",
     };
   },

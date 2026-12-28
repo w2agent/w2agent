@@ -807,3 +807,53 @@ describe("api-endpoints", () => {
     expect(result).toMatchObject({ status: "fail", score: 0 });
   });
 });
+
+describe("api-endpoints: a declared API file", () => {
+  const meta: SiteMetadata = {
+    ...baseMeta,
+    declared: {
+      openapi: {
+        url: "https://api.other.test/openapi.json",
+        via: "link",
+        operations: 4,
+        partial: false,
+      },
+    },
+  };
+
+  it("passes with the declared file alone", () => {
+    expect(apiEndpoints.run([basePage], meta)).toMatchObject({
+      status: "pass",
+      score: 100,
+      message:
+        "API endpoints: OpenAPI spec with 4 operation(s) at api.other.test, declared by a link of the homepage",
+    });
+  });
+
+  it("says that a large file was read in part, without a number", () => {
+    const partial: SiteMetadata = {
+      ...baseMeta,
+      declared: { openapi: { ...meta.declared!.openapi!, operations: null, partial: true } },
+    };
+    expect(apiEndpoints.run([basePage], partial)).toMatchObject({
+      message:
+        "API endpoints: OpenAPI spec at api.other.test (large file, first part read), declared by a link of the homepage",
+    });
+  });
+
+  it("keeps the message of an existing pass", () => {
+    const html = '<a href="/api-docs">Docs</a>';
+    expect(apiEndpoints.run([{ ...basePage, html }], meta)).toMatchObject({
+      status: "pass",
+      message: "Found 1 API endpoint reference(s)",
+    });
+  });
+
+  it("fails as before when nothing is declared", () => {
+    expect(apiEndpoints.run([basePage], baseMeta)).toMatchObject({
+      status: "fail",
+      score: 0,
+      message: "No discoverable API endpoints (OpenAPI, GraphQL, etc.)",
+    });
+  });
+});

@@ -208,13 +208,7 @@ describe("declared OpenAPI file", () => {
   it("requests only http and https addresses without a user name or password", async () => {
     const { requests } = await probe({
       [`${SITE}/`]: home(
-        [
-          "ftp://a.test/x",
-          "javascript:x",
-          "https://u:p@host/x",
-          "https://:p@host/x",
-          "http://[",
-        ]
+        ["ftp://a.test/x", "javascript:x", "https://u:p@host/x", "https://:p@host/x", "http://["]
           .map((href) => linkTag(href))
           .join(""),
       ),

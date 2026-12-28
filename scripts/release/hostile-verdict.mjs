@@ -1,6 +1,11 @@
 /** A stack trace or a JavaScript error, not a message for the user. */
 const CRASH = /^\s+at \S|\b(Type|Range|Reference|Syntax)Error\b/m;
 
+/** The checks of `job.notPassed` that passed in an audit. */
+export function forbiddenPasses(job, run) {
+  return (job.notPassed ?? []).filter((id) => run.result?.passed?.includes(id));
+}
+
 /** True when a run broke a limit, crashed, or did not end the way the case expects. */
 export function isBad(job, run) {
   if (job.expect === "error") {
@@ -8,6 +13,7 @@ export function isBad(job, run) {
     return run.outcome !== "exit 1" || CRASH.test(output) || !job.message.test(output);
   }
   if (run.outcome !== "exit 0" || !run.result) return true;
+  if (forbiddenPasses(job, run).length > 0) return true;
   return job.minPages !== undefined && !(run.result.pages >= job.minPages);
 }
 
@@ -16,6 +22,8 @@ export function isBad(job, run) {
  * one. The margins are wide because the two runs share a busy machine.
  */
 export function compareRuns(job, { old, new: candidate }) {
+  const forbidden = forbiddenPasses(job, candidate);
+  if (forbidden.length > 0) return [`passed ${forbidden.join(", ")}`];
   if (isBad(job, candidate)) {
     const wanted = job.expect === "error" ? "an error message was expected" : "no usable result";
     const reason = candidate.outcome.startsWith("exit ") ? `, ${wanted}` : "";
