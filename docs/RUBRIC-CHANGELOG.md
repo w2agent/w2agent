@@ -33,11 +33,16 @@ All weights are unchanged.
 | `public-api` | agent-auth | 2 | fix (detection) | An API probe answer or 3 or more API links → also a declared OpenAPI file | Up: fail or partial (1–2 links) becomes pass |
 | `api-endpoints` | agent-protocols | 1 | fix (detection) | Links on crawled pages → also a declared OpenAPI file | Up: fail becomes pass |
 | `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | A candidate that timed out or answered 429 or 5xx was treated like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found" → when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint | Up, only where a candidate answers that way, as a 0 leaves the Agent Protocols denominator |
-| `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | Only homepage links, `/mcp` and `mcp.<domain>` → when these find nothing, also the servers that a server card of the AI Catalog declares (see below), on another host when the catalog entry names the audited domain. The card earns nothing: the address must answer the MCP probe. Scores are unchanged (100, 75, 50) | Up: fail or `error` becomes pass or partial. `oauth-discovery` and `mcp-auth` then apply, as for any endpoint |
+| `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | Only homepage links, `/mcp` and `mcp.<domain>` → when these find nothing, also the servers that a server card of the AI Catalog declares (see below), on another host when the catalog entry names the audited domain. The card earns nothing: the address must answer the MCP probe. Scores are unchanged (100, 75, 50) | Up: fail or `error` becomes pass or partial. `mcp-auth` then applies as for any endpoint, and so does `oauth-discovery` unless the login rule below makes it N/A |
 | `markdown-alternate` | agent-discovery | 0.5 | fix (detection) | Only `<link rel="alternate">` with a Markdown type in the HTML → also a link of the page's `Link` response header (RFC 8288) whose `rel` includes `alternate` and whose `type` contains `markdown`. A page with both counts once; a link with an `anchor` is ignored; nothing is fetched. The `type` is now compared without case. 25 per page as before | Up: fail becomes pass, or the score rises, for pages that name it in the header |
-| `developer-portal`, `api-catalog-rfc9727`, `oauth-discovery` | agent-auth | 2, 1, 3 | cascade | N/A while `public-api` failed (`oauth-discovery` only without an MCP endpoint) → applicable when a declared file makes `public-api` pass | Down where they fail: they join the denominator with 0 |
+| `developer-portal`, `api-catalog-rfc9727`, `oauth-discovery` | agent-auth | 2, 1, 3 | cascade | N/A while `public-api` failed (`oauth-discovery` only without an MCP endpoint, or with one that the login rule below covers) → applicable when a declared file makes `public-api` pass | Down where they fail: they join the denominator with 0 |
+| `oauth-discovery` | agent-auth | 3 | cascade (login rule) | N/A when `public-api` failed and no MCP endpoint was found → also when the MCP endpoint found completes a handshake without a login | Up or unchanged: a 0 leaves the denominator |
+| `pkce-s256` | agent-auth | 1.5 | cascade (login rule) | N/A when `oauth-discovery` and `developer-portal` both failed or were N/A → also when `oauth-discovery` is N/A, whatever the portal result | Up or unchanged |
+| `scoped-permissions` | agent-auth | 1.5 | cascade (login rule) | N/A when `developer-portal` failed → also when `oauth-discovery` is N/A and `agent-auth-docs` is `fail` | Up or unchanged |
 
-`agent-auth-docs`, `scoped-permissions` and `pkce-s256` do not change through this cascade: a parent that fails leaves them N/A, as a skipped parent did.
+The declared API file does not change `agent-auth-docs`, `scoped-permissions` or `pkce-s256` through the cascade: a parent that fails leaves them N/A, as a skipped parent did. The login rule below can make `scoped-permissions` and `pkce-s256` N/A.
+
+**Login rule.** A website loses no points for a login standard when nothing found asks for a login. An MCP server counts as open only after a completed handshake without a login: a 401, a protocol error or the old SSE transport alone does not show that. The new conditions apply only when the MCP search was conclusive, meaning no candidate was left unchecked and none answered in a way that could hide a login. This holds also when a server answers afterwards: an open server does not clear a candidate asked before it. Candidates after the one that answered are not asked. A `pass` or `partial` result is always kept, and a `partial` `public-api` still counts as an API. A known property: a website that hides its API or its credential documentation can make these checks N/A.
 
 ### Engine-level changes
 
@@ -60,7 +65,7 @@ All weights are unchanged.
 
 ### Why minor
 
-The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer.
+The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer. The login rule changes only when three existing checks apply: it removes questions that have no subject on the website.
 
 ### Not changed
 
@@ -69,6 +74,7 @@ The questions the checks ask are unchanged: does the website offer a public API,
 - A file on another host that the website does not declare is still not found, unless the caller allows that host.
 - The generators do not read what a website declares. `generate` shares the metadata probes, so it requests the declared addresses too (up to 15 s more). Their output does not change: a declared MCP server adds no file, no address and no `AGENTS.md` line. Discovery keeps its host rule apart from `www.`.
 - `mcp-server-card` does not read inline cards.
+- An API whose OpenAPI file lists no login is not treated as open: the login checks still apply.
 - No check id, weight, category or tracked status changes. The counts stay 57 / 50 / 7.
 
 ### Expected median delta
@@ -78,7 +84,8 @@ This is reasoning, not a measurement.
 - Sites that declare an OpenAPI file which was not found before: `openapi-spec`, `public-api` and `api-endpoints` **up** where they did not pass.
 - Where `public-api` failed before, `developer-portal`, `api-catalog-rfc9727` and, without an MCP endpoint, `oauth-discovery` become applicable. Auth & Access is expected **up** for most such sites, but can go **down** for one whose other auth checks already scored high.
 - Sites with an OpenAPI file behind the `www.` rule: `openapi-spec` **up**.
-- Sites that declare a working MCP server which was not found before: `mcp-discovery` **up**. `oauth-discovery` and `mcp-auth` become applicable, and can lower Auth & Access where they fail.
+- Sites that declare a working MCP server which was not found before: `mcp-discovery` **up**. `mcp-auth` and, unless the login rule makes it N/A, `oauth-discovery` become applicable, and can lower Auth & Access where they fail.
+- Sites where nothing found asks for a login: Auth & Access **up** or unchanged, as failed login checks leave the denominator.
 - Sites with an MCP candidate that does not answer: Agent Protocols **up**.
 - Sites with a small crawl and a sitemap index: **up**.
 - Sites that name a Markdown version in the `Link` header: `markdown-alternate` **up**.

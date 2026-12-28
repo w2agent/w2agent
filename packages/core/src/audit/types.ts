@@ -200,8 +200,8 @@ export interface SiteMetadata {
   /** Set only when no MCP endpoint was found and a candidate could not be checked. */
   mcpUnchecked?: McpUnchecked;
   /**
-   * Set only when no MCP endpoint was found and one behind a login cannot be ruled out: an
-   * address or card could not be checked, or answered 401 without the MCP challenge.
+   * An MCP server behind a login cannot be ruled out: an address or card could not be checked,
+   * or answered 401 without the MCP challenge. Also set when a later address was an endpoint.
    */
   mcpLoginUnknown?: true;
   multiUaResponses?: Record<string, MultiUaResponse>;

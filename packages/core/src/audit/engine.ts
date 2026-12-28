@@ -233,13 +233,21 @@ function isFailOrNa(r: CheckResult | undefined): boolean {
 
 export function applyNaCascade(
   results: CheckResult[],
-  metadata: Pick<SiteMetadata, "mcpEndpoint">,
+  metadata: Pick<SiteMetadata, "mcpEndpoint" | "mcpInit" | "mcpUnchecked" | "mcpLoginUnknown">,
   siteType?: SiteType,
 ): CheckResult[] {
   const byId = new Map(results.map((r) => [r.id, r]));
   const noMcpEndpoint = () => metadata.mcpEndpoint === undefined;
+  // Login rule: a login standard is not asked for when nothing found asks for a login. It holds
+  // back when the MCP search could have missed a server behind a login.
+  const mcpSearched = () => !metadata.mcpUnchecked && !metadata.mcpLoginUnknown;
+  // Only a completed handshake shows a server that answers without a login.
+  const mcpOpen = () => metadata.mcpInit?.success === true;
+  const noOAuth = (m: Map<string, CheckResult>) =>
+    mcpSearched() && m.get("oauth-discovery")?.status === "skip";
   // §5.6 cascade — order matches §3 dependency graph (acyclic; references only earlier checks).
   // sentinel rows demote even pass/partial targets and zero their score.
+  // A later row for the same id sets the message when both apply.
   const cascade: Array<{
     id: string;
     naWhen: (m: Map<string, CheckResult>) => boolean;
@@ -251,9 +259,26 @@ export function applyNaCascade(
     { id: "agent-auth-docs", naWhen: (m) => isFailOrNa(m.get("developer-portal")) },
     {
       id: "oauth-discovery",
+      naWhen: (m) => isFailOrNa(m.get("public-api")) && mcpOpen() && mcpSearched(),
+      message:
+        "Not applicable — nothing found asks for a login (no public API; the MCP server answers without one)",
+    },
+    {
+      id: "oauth-discovery",
       naWhen: (m) => isFailOrNa(m.get("public-api")) && noMcpEndpoint(),
     },
+    {
+      id: "scoped-permissions",
+      naWhen: (m) => noOAuth(m) && m.get("agent-auth-docs")?.status === "fail",
+      message:
+        "Not applicable — nothing found asks for a login (OAuth discovery does not apply; the documentation shows no sign of credentials)",
+    },
     { id: "scoped-permissions", naWhen: (m) => isFailOrNa(m.get("developer-portal")) },
+    {
+      id: "pkce-s256",
+      naWhen: noOAuth,
+      message: "Not applicable — nothing found asks for a login (OAuth discovery does not apply)",
+    },
     {
       id: "pkce-s256",
       naWhen: (m) => isFailOrNa(m.get("oauth-discovery")) && isFailOrNa(m.get("developer-portal")),

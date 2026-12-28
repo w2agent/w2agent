@@ -492,11 +492,11 @@ export async function probeSiteMetadata(
   if (mcp) {
     metadata.mcpInit = mcp;
     metadata.mcpEndpoint = mcp.mcpEndpointUrl;
-  } else {
-    if (mcpMissed.unchecked) metadata.mcpUnchecked = mcpMissed.unchecked;
-    const { unchecked, declaredUnchecked, noChallenge } = mcpMissed;
-    if (unchecked || declaredUnchecked || noChallenge) metadata.mcpLoginUnknown = true;
+  } else if (mcpMissed.unchecked) {
+    metadata.mcpUnchecked = mcpMissed.unchecked;
   }
+  const { unchecked, declaredUnchecked, noChallenge } = mcpMissed;
+  if (unchecked || declaredUnchecked || noChallenge) metadata.mcpLoginUnknown = true;
 
   onProgress?.("Simulating agent user-agents...");
   const { responses, edgeProbe } = await fetchUnderUas(url, options, {

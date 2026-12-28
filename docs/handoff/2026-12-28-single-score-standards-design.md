@@ -205,3 +205,30 @@ implement-loop: slice 1 shipped 6b36b0e; remaining: [2, 3, 4, 5]
 
 **Touches**
 - `audit/checks/discovery.ts`, its test, `guides.generated.ts`, one check guide, rubric changelog, `docs/CHECKS.md`, spec §6.4 and v1.3 line.
+
+## Slice 2, task 3: the login rule in `applyNaCascade`
+
+**Decisions**
+- New rows stand before the old row of the same id. A later row sets the message, so the older text stays where both apply.
+- Open is `mcpInit.success === true` only. Conclusive is neither `mcpUnchecked` nor `mcpLoginUnknown`, and gates only the new conditions.
+- The new conditions read the exact status (`skip`, `fail`). A missing result does not meet them.
+- `pkce-s256` and `scoped-permissions` read the `oauth-discovery` status after its rows ran. That check never returns `skip` itself.
+- This supersedes the task 1 statement that `mcpLoginUnknown` is unread: the cascade reads it.
+
+**Rejected**
+- One combined `naWhen` per id: one message for two different reasons.
+- `isFailOrNa` in the new conditions: a failed or absent parent would drop checks of a website that does ask for a login.
+- Treating an OpenAPI file without security schemes as open: not in the rule.
+
+**Assumptions**
+- The expected results of real websites rest on unit data with their check statuses. No website was audited. Check: `tests/engine.test.ts`, "login rule".
+- A completed handshake means no login for the server. A server that asks for one only on tool calls counts as open.
+- Correction: `mcpLoginUnknown` is now also set when an endpoint was found after a candidate that was unchecked or answered a bare 401. So an open server found later is not proof. `mcpUnchecked` and `mcp-discovery` are unchanged.
+- Candidates after the endpoint that answered are not asked, so a login there is not seen.
+
+**Deferred**
+- A website that hides its API or credential documentation can make these checks not applicable (stated in spec §5 and the changelog).
+- Measured delta stays pending.
+
+**Touches**
+- `audit/engine.ts` (`applyNaCascade` takes more `metadata` fields), its test, `guides.generated.ts`, one check guide, rubric changelog, `docs/CHECKS.md`, spec §5, §6.5, §6.7 and v1.3 line.

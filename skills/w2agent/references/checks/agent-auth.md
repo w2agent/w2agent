@@ -35,13 +35,15 @@ These checks only describe a site that has a public API or an MCP server, and ho
 
 Several results are set to `skip` by the audit itself, in this order (engine, cascade): `openapi-spec`, `developer-portal` and `api-catalog-rfc9727` when `public-api` is `fail` or `skip`; `agent-auth-docs` and `scoped-permissions` when `developer-portal` is `fail` or `skip` (so also after it was just set to `skip`); `oauth-discovery` when `public-api` is `fail` or `skip` and no MCP endpoint exists; `pkce-s256` when both `oauth-discovery` and `developer-portal` are `fail` or `skip`; `mcp-auth` when no MCP endpoint exists (this one is set even when it would have passed, and its score becomes 0). The message reads "Not applicable — dependency unmet". A passing or partial result is kept, except for `mcp-auth`.
 
+The login rule adds three cases, with the message "Not applicable — nothing found asks for a login". `oauth-discovery`: `public-api` is `fail` or `skip` and the MCP server completed a handshake without a login. `pkce-s256`: `oauth-discovery` is `skip`. `scoped-permissions`: `oauth-discovery` is `skip` and `agent-auth-docs` is `fail`. None of the three applies when an MCP candidate could not be checked or could be behind a login, even if another candidate answered without one. An API whose OpenAPI file lists no login is not treated as open. Hiding an API or credential documentation can make these checks not applicable; that is no reason to hide either.
+
 ## Who fixes it
 
 The owner does (`fixBy: owner`). Whether a public API exists, how agents authenticate and what scopes it offers are product and security decisions. You cannot add an API, an OAuth server or a signing key by writing their descriptions, and a wrong one is a security fault. `integrate` writes none of these files.
 
 Read each non-pass result by its kind:
 
-- Cascade `skip` ("dependency unmet"): not applicable. The site has no public API (or no MCP server), so these checks have nothing to measure. No edit. Report "not applicable: no public API detected".
+- Cascade `skip` ("dependency unmet" or "nothing found asks for a login"): not applicable. The site has no public API, no MCP server or nothing that asks for a login, so these checks have nothing to measure. No edit. Report "not applicable: no public API detected".
 - `skip` with "Could not verify portal (network unreachable)": not measured. Re-run the audit once. If it repeats, report it as unmeasured.
 - Own `skip` (`cimd-support`, `agent-operator-signing`): the site does not offer it. No edit.
 - `fail` or `partial` on a check that did run: a finding. It is still the owner's, and only meaningful if the site really has the API or server that the check describes.
@@ -50,7 +52,7 @@ Read each non-pass result by its kind:
 
 Do not edit anything. For the final report:
 
-1. If `public-api` is `fail` and the checks below it are cascade `skip`, write one line: "No public API or MCP server detected; the agent-auth checks do not apply." Stop there.
+1. If `public-api` is `fail` and the checks below it are cascade `skip`, write one line: "No public API or MCP server detected; the agent-auth checks do not apply." When the audit did find an MCP server that answers without a login, write instead: "No public API detected and nothing asks for a login; the agent-auth checks do not apply." Stop there.
 2. If the owner says the site does have an API: name what the audit did not find (an OpenAPI file at a probed path or declared, a developer portal at a probed path, protected-resource metadata, a catalog), and ask the owner to publish or point to it.
 3. If an OpenAPI file exists but the audit did not find it, for example on an API host, the owner can declare it: a `Link: <https://api.example.com/openapi.json>; rel="service-desc"` header or `<link rel="service-desc" href="...">` in the `<head>` of the home page, or an entry with `service-desc` in `/.well-known/api-catalog` (served as `application/linkset+json`). Use the real address. Never declare an API that does not exist.
 4. For `partial` or `fail` on OAuth checks, report the audit's message: it names which step of the discovery chain broke.

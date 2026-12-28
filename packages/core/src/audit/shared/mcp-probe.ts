@@ -227,7 +227,7 @@ function resultFrom(
   return result;
 }
 
-/** Why a probe that found nothing cannot say that there is nothing. */
+/** What the probe could not rule out among the candidates it asked. */
 export interface McpMissed {
   /** The first candidate that could not be checked. */
   unchecked?: McpUnchecked;
@@ -391,7 +391,7 @@ async function probeCandidate(url: string, ctx: ProbeContext): Promise<McpInitRe
   }
 }
 
-/** When no endpoint is found, `missed` tells what could not be checked. */
+/** `missed` tells what could not be ruled out up to the endpoint that was found, or in all. */
 export async function probeMcpEndpoint(
   baseUrl: string,
   homepageHtml: string,
@@ -419,7 +419,10 @@ export async function probeMcpEndpoint(
     }
     probed.add(url);
     const result = await probeCandidate(url, ctx);
-    if (result) return result;
+    if (result) {
+      Object.assign(missed, ctx.missed);
+      return result;
+    }
   }
   Object.assign(missed, ctx.missed);
   return undefined;

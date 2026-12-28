@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { agentAuthChecks } from "../src/audit/checks/agent-auth.js";
 import { allChecks } from "../src/audit/checks/index.js";
 import { wellKnownUcp } from "../src/audit/checks/protocols.js";
 import { reachChecks, reachGoogle, reachPerplexity } from "../src/audit/checks/reach.js";
@@ -474,6 +475,234 @@ describe("applyNaCascade (§5.6)", () => {
     expect(ucp("fail", "ecommerce").status).toBe("fail");
     // The detector can miss a real store: its valid profile keeps full credit.
     expect(ucp("pass")).toMatchObject({ status: "pass", score: 100 });
+  });
+
+  describe("login rule: nothing found asks for a login", () => {
+    type Status = CheckResult["status"];
+    type Meta = Parameters<typeof applyNaCascade>[1];
+    const ENDPOINT = "https://example.com/mcp";
+    const handshake = (success: boolean, status: number): Meta => ({
+      mcpEndpoint: ENDPOINT,
+      mcpInit: { mcpEndpointUrl: ENDPOINT, success, status },
+    });
+    const OPEN = handshake(true, 200);
+    const LOCKED = handshake(false, 401);
+    const UNCHECKED = { url: ENDPOINT, reason: "HTTP 503" };
+
+    const run = (
+      api: Status,
+      portal: Status,
+      docs: Status | undefined,
+      meta: Meta,
+      scoped: Status = "fail",
+      pkce: Status = "fail",
+    ) => {
+      const results = [
+        r("public-api", api),
+        r("developer-portal", portal),
+        ...(docs ? [r("agent-auth-docs", docs)] : []),
+        r("oauth-discovery", "fail"),
+        r("scoped-permissions", scoped),
+        r("pkce-s256", pkce),
+      ];
+      applyNaCascade(results, meta);
+      const of = (id: string) => results.find((x) => x.id === id) as CheckResult;
+      return {
+        oauth: of("oauth-discovery"),
+        pkce: of("pkce-s256"),
+        scoped: of("scoped-permissions"),
+      };
+    };
+    const statuses = (out: ReturnType<typeof run>) => [
+      out.oauth.status,
+      out.pkce.status,
+      out.scoped.status,
+    ];
+
+    it.each<[string, Status, Status, Status, Meta, Status[]]>([
+      ["open MCP, no API, silent docs", "fail", "pass", "fail", OPEN, ["skip", "skip", "skip"]],
+      ["no API, no MCP, credential docs", "fail", "pass", "pass", NO_MCP, ["skip", "skip", "fail"]],
+      ["no API, no MCP, silent docs", "fail", "partial", "fail", NO_MCP, ["skip", "skip", "skip"]],
+      ["API, MCP behind a login", "pass", "pass", "fail", LOCKED, ["fail", "fail", "fail"]],
+      ["API, open MCP", "pass", "pass", "fail", OPEN, ["fail", "fail", "fail"]],
+      ["partial API, no MCP", "partial", "pass", "fail", NO_MCP, ["fail", "fail", "fail"]],
+      ["no API, MCP behind a login", "fail", "pass", "fail", LOCKED, ["fail", "fail", "fail"]],
+      [
+        "no API, MCP with a protocol error",
+        "fail",
+        "pass",
+        "fail",
+        handshake(false, 200),
+        ["fail", "fail", "fail"],
+      ],
+      [
+        "no API, MCP without a recorded handshake",
+        "fail",
+        "pass",
+        "fail",
+        WITH_MCP,
+        ["fail", "fail", "fail"],
+      ],
+      [
+        "open MCP, another candidate unchecked",
+        "fail",
+        "pass",
+        "fail",
+        { ...OPEN, mcpUnchecked: UNCHECKED },
+        ["fail", "fail", "fail"],
+      ],
+      [
+        "open MCP, login unknown",
+        "fail",
+        "pass",
+        "fail",
+        { ...OPEN, mcpLoginUnknown: true },
+        ["fail", "fail", "fail"],
+      ],
+      [
+        "no MCP found, a candidate unchecked",
+        "fail",
+        "pass",
+        "fail",
+        { ...NO_MCP, mcpUnchecked: UNCHECKED },
+        ["skip", "fail", "fail"],
+      ],
+      [
+        "no MCP found, login unknown",
+        "fail",
+        "pass",
+        "fail",
+        { ...NO_MCP, mcpLoginUnknown: true },
+        ["skip", "fail", "fail"],
+      ],
+    ])("%s", (_label, api, portal, docs, meta, expected) => {
+      expect(statuses(run(api, portal, docs, meta))).toEqual(expected);
+    });
+
+    it.each<[Status | undefined]>([
+      ["pass"],
+      ["partial"],
+      ["skip"],
+      [undefined],
+    ])("keeps scoped-permissions when agent-auth-docs is %s", (docs) => {
+      expect(run("fail", "pass", docs, NO_MCP).scoped.status).toBe("fail");
+    });
+
+    it("keeps a pass or partial result", () => {
+      for (const found of ["pass", "partial"] as const) {
+        const out = run("fail", "pass", "fail", OPEN, found, found);
+        expect([out.pkce.status, out.scoped.status]).toEqual([found, found]);
+      }
+    });
+
+    it("says why, and keeps the older message where the older rule applies too", () => {
+      const open = run("fail", "pass", "fail", OPEN);
+      expect(open.oauth.message).toBe(
+        "Not applicable — nothing found asks for a login (no public API; the MCP server answers without one)",
+      );
+      expect(open.pkce.message).toMatch(/nothing found asks for a login/);
+      expect(open.scoped.message).toMatch(/nothing found asks for a login/);
+      const bare = run("fail", "fail", "fail", NO_MCP);
+      for (const row of [bare.oauth, bare.pkce, bare.scoped]) {
+        expect(row.message).toBe(`Not applicable — dependency unmet (${row.id} cascade)`);
+      }
+    });
+
+    describe("in a full audit", () => {
+      const PORTAL = `<html><body><h1>Developers</h1><p>${"Read our guides and examples. ".repeat(60)}</p></body></html>`;
+      type Answer = (init?: RequestInit) => Response | Promise<Response>;
+      const open: Answer = () =>
+        new Response(JSON.stringify({ jsonrpc: "2.0", id: 1, result: { supportedVersions: [] } }), {
+          headers: { "content-type": "application/json" },
+        });
+      const bare401: Answer = () => new Response(null, { status: 401 });
+      const hang: Answer = (init) =>
+        new Promise((_resolve, reject) => {
+          init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
+        });
+      /** `posts` answers MCP requests by address; `catalog` is the AI Catalog of the website. */
+      const audit = async (posts: Record<string, Answer>, catalog?: unknown) => {
+        fetchMock?.mockImplementation(async (input, init) => {
+          const url = String(input);
+          const html = { "content-type": "text/html" };
+          if (url === "https://site.test" || url === "https://site.test/")
+            return new Response("<html><body><h1>Shop</h1></body></html>", { headers: html });
+          if (url === "https://site.test/developers")
+            return new Response(PORTAL, { headers: html });
+          if (catalog && url === "https://site.test/.well-known/ai-catalog.json")
+            return Response.json(catalog);
+          if (posts[url] && init?.method === "POST") return posts[url](init);
+          return new Response("", { status: 404 });
+        });
+        const report = await runAudit(
+          "https://site.test",
+          { maxPages: 1, requestDelay: 0, timeout: 500 },
+          undefined,
+          agentAuthChecks,
+        );
+        const rows = report.categories.flatMap((c) => c.checks);
+        return (id: string) => rows.find((x) => x.id === id);
+      };
+
+      it("asks for no login standard with an open MCP server and no API", async () => {
+        const row = await audit({ "https://site.test/mcp": open });
+        expect(row("public-api")?.status).toBe("fail");
+        expect(row("developer-portal")?.status).toBe("pass");
+        expect(row("agent-auth-docs")?.status).toBe("fail");
+        expect(row("oauth-discovery")?.message).toMatch(/the MCP server answers without one/);
+        for (const id of ["oauth-discovery", "pkce-s256", "scoped-permissions"]) {
+          expect(row(id)?.status).toBe("skip");
+        }
+      });
+
+      it("keeps pkce-s256 failing when /mcp answers a bare 401", async () => {
+        const row = await audit({ "https://site.test/mcp": bare401 });
+        expect(row("developer-portal")?.status).toBe("pass");
+        expect(row("oauth-discovery")?.message).toBe(
+          "Not applicable — dependency unmet (oauth-discovery cascade)",
+        );
+        expect(row("pkce-s256")?.status).toBe("fail");
+        expect(row("scoped-permissions")?.status).toBe("fail");
+      });
+
+      const declared = {
+        entries: [
+          {
+            identifier: "urn:air:site.test:mcp:server",
+            type: "application/mcp-server-card+json",
+            data: { remotes: [{ type: "streamable-http", url: "https://site.test/api/agent" }] },
+          },
+        ],
+      };
+
+      it.each<[string, Record<string, Answer>, unknown]>([
+        [
+          "a bare 401 at /mcp",
+          { "https://site.test/mcp": bare401, "https://mcp.site.test/mcp": open },
+          undefined,
+        ],
+        [
+          "no answer at /mcp",
+          { "https://site.test/mcp": hang, "https://mcp.site.test/mcp": open },
+          undefined,
+        ],
+        [
+          "a bare 401 at a guess, the open server declared",
+          { "https://site.test/mcp": bare401, "https://site.test/api/agent": open },
+          declared,
+        ],
+      ])("keeps the login standards with an open server after %s", async (_label, posts, list) => {
+        const row = await audit(posts, list);
+        for (const id of ["oauth-discovery", "pkce-s256", "scoped-permissions"]) {
+          expect(row(id)?.status).toBe("fail");
+        }
+      });
+
+      it("asks for none with a declared open server when every guess is a clean 404", async () => {
+        const row = await audit({ "https://site.test/api/agent": open }, declared);
+        expect(row("oauth-discovery")?.message).toMatch(/the MCP server answers without one/);
+      });
+    });
   });
 
   it("skip in byId is treated as NA (already cascaded checks propagate further)", () => {
