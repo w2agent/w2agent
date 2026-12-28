@@ -496,16 +496,18 @@ describe("applyNaCascade (§5.6)", () => {
       meta: Meta,
       scoped: Status = "fail",
       pkce: Status = "fail",
+      oauth: Status = "fail",
+      ownLogin = false,
     ) => {
       const results = [
         r("public-api", api),
         r("developer-portal", portal),
         ...(docs ? [r("agent-auth-docs", docs)] : []),
-        r("oauth-discovery", "fail"),
+        r("oauth-discovery", oauth),
         r("scoped-permissions", scoped),
         r("pkce-s256", pkce),
       ];
-      applyNaCascade(results, meta);
+      applyNaCascade(results, meta, undefined, ownLogin);
       const of = (id: string) => results.find((x) => x.id === id) as CheckResult;
       return {
         oauth: of("oauth-discovery"),
@@ -541,14 +543,6 @@ describe("applyNaCascade (§5.6)", () => {
         "pass",
         "fail",
         WITH_MCP,
-        ["fail", "fail", "fail"],
-      ],
-      [
-        "open MCP, another candidate unchecked",
-        "fail",
-        "pass",
-        "fail",
-        { ...OPEN, mcpUnchecked: UNCHECKED },
         ["fail", "fail", "fail"],
       ],
       [
@@ -595,6 +589,24 @@ describe("applyNaCascade (§5.6)", () => {
       }
     });
 
+    it.each([
+      "pass",
+      "partial",
+    ] as const)("keeps a %s oauth-discovery, and then judges the other two", (found) => {
+      for (const meta of [OPEN, NO_MCP]) {
+        const out = run("fail", "pass", "fail", meta, "fail", "fail", found);
+        expect(statuses(out)).toEqual([found, "fail", "fail"]);
+      }
+    });
+
+    it("applies no new condition when the audit saw a login of the website", () => {
+      const open = run("fail", "pass", "fail", OPEN, "fail", "fail", "fail", true);
+      expect(statuses(open)).toEqual(["fail", "fail", "fail"]);
+      // The older rule of oauth-discovery stays.
+      const none = run("fail", "pass", "fail", NO_MCP, "fail", "fail", "fail", true);
+      expect(statuses(none)).toEqual(["skip", "fail", "fail"]);
+    });
+
     it("says why, and keeps the older message where the older rule applies too", () => {
       const open = run("fail", "pass", "fail", OPEN);
       expect(open.oauth.message).toBe(
@@ -620,8 +632,16 @@ describe("applyNaCascade (§5.6)", () => {
         new Promise((_resolve, reject) => {
           init?.signal?.addEventListener("abort", () => reject(init.signal?.reason));
         });
-      /** `posts` answers MCP requests by address; `catalog` is the AI Catalog of the website. */
-      const audit = async (posts: Record<string, Answer>, catalog?: unknown) => {
+      const NOT_REQUIRED = "MCP endpoint does not require authorization";
+      /**
+       * `posts` answers MCP requests by address; `catalog` is the AI Catalog of the website;
+       * `gets` answers other requests by address.
+       */
+      const audit = async (
+        posts: Record<string, Answer>,
+        catalog?: unknown,
+        gets: Record<string, Answer> = {},
+      ) => {
         fetchMock?.mockImplementation(async (input, init) => {
           const url = String(input);
           const html = { "content-type": "text/html" };
@@ -632,6 +652,7 @@ describe("applyNaCascade (§5.6)", () => {
           if (catalog && url === "https://site.test/.well-known/ai-catalog.json")
             return Response.json(catalog);
           if (posts[url] && init?.method === "POST") return posts[url](init);
+          if (gets[url]) return gets[url](init);
           return new Response("", { status: 404 });
         });
         const report = await runAudit(
@@ -693,9 +714,43 @@ describe("applyNaCascade (§5.6)", () => {
         ],
       ])("keeps the login standards with an open server after %s", async (_label, posts, list) => {
         const row = await audit(posts, list);
+        // The open server was found.
+        expect(row("mcp-auth")?.message).toBe(NOT_REQUIRED);
         for (const id of ["oauth-discovery", "pkce-s256", "scoped-permissions"]) {
           expect(row(id)?.status).toBe("fail");
         }
+      });
+
+      const denied: Answer = () => new Response("Unauthorized", { status: 401 });
+      const brokenAs: Answer = () => Response.json({ issuer: "https://elsewhere.test" });
+
+      it.each<[string, Record<string, Answer>]>([
+        ["/api/ answers 401", { "https://site.test/api/": denied }],
+        ["api.<domain> answers 401", { "https://api.site.test/": denied }],
+        [
+          "the website publishes authorization server metadata",
+          { "https://site.test/.well-known/oauth-authorization-server": brokenAs },
+        ],
+        [
+          "the website publishes protected resource metadata",
+          { "https://site.test/.well-known/oauth-protected-resource": brokenAs },
+        ],
+      ])("keeps the login standards with an open server when %s", async (_label, gets) => {
+        const row = await audit({ "https://site.test/mcp": open }, undefined, gets);
+        expect(row("public-api")?.status).toBe("fail");
+        expect(row("mcp-auth")?.message).toBe(NOT_REQUIRED);
+        for (const id of ["oauth-discovery", "pkce-s256", "scoped-permissions"]) {
+          expect(row(id)?.status).toBe("fail");
+        }
+      });
+
+      it("keeps pkce-s256 failing without an MCP server when /api/ answers 401", async () => {
+        const row = await audit({}, undefined, { "https://site.test/api/": denied });
+        expect(row("oauth-discovery")?.message).toBe(
+          "Not applicable — dependency unmet (oauth-discovery cascade)",
+        );
+        expect(row("pkce-s256")?.status).toBe("fail");
+        expect(row("scoped-permissions")?.status).toBe("fail");
       });
 
       it("asks for none with a declared open server when every guess is a clean 404", async () => {

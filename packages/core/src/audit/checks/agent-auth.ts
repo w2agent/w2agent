@@ -216,6 +216,19 @@ function cachedApiProbes(
   return apiProbeCache.get(pages)!;
 }
 
+/**
+ * True when the audit saw a login of the website itself: an API probe answered 401, or the website
+ * publishes OAuth metadata, valid or not. Sends no request: without probes, only the files count.
+ */
+export async function sawOwnLogin(pages: object, metadata: SiteMetadata): Promise<boolean> {
+  const published = ["oauth-protected-resource", "oauth-authorization-server"].some(
+    (name) => metadata.wellKnown[name] !== undefined,
+  );
+  if (published) return true;
+  const probes = (await apiProbeCache.get(pages)) ?? [];
+  return probes.some(({ probe }) => probe?.status === 401);
+}
+
 const discoveryCache = new WeakMap<object, Promise<OAuthDiscovery>>();
 const prmBodyCache = new WeakMap<object, PrmBodyCache>();
 

@@ -552,6 +552,43 @@ describe("what could not be checked", () => {
   });
 });
 
+describe("what was left unasked makes the login unknown", () => {
+  const OPEN_AT = `${SITE}/api/agent`;
+  const openServer = json({ jsonrpc: "2.0", id: 1, result: { supportedVersions: [] } });
+  const unused = (n: number) => `${SITE}/unused/${n}`;
+  const cardsAt = (count: number) => Array.from({ length: count }, (_, n) => linked(unused(n)));
+
+  it.each<[string, Routes, true | undefined]>([
+    ["a fourth card entry", { [CATALOG]: catalog(...cardsAt(4)) }, true],
+    ["three card entries", { [CATALOG]: catalog(...cardsAt(3)) }, undefined],
+    ["an eleventh remote", { [CATALOG]: catalog(inline(card(...Array(11).fill("{t}")))) }, true],
+    ["ten remotes", { [CATALOG]: catalog(inline(card(...Array(10).fill("{t}")))) }, undefined],
+    ["a card behind a login", { ...declaring(OPEN_AT), [CARD_URL]: status(401) }, true],
+    [
+      "a card behind a login before an open server",
+      { [CATALOG]: catalog(linked(), inline(card(OPEN_AT))), [CARD_URL]: status(401) },
+      true,
+    ],
+    [
+      "entries and remotes after an open server",
+      {
+        [CATALOG]: catalog(inline(card(OPEN_AT, ...Array(10).fill("{t}"))), ...cardsAt(3)),
+      },
+      undefined,
+    ],
+  ])("for %s", async (_label, routes, expected) => {
+    const { metadata, result } = await probe({ [OPEN_AT]: openServer, ...routes });
+    expect(metadata.mcpLoginUnknown).toBe(expected);
+    expect(result.status).not.toBe("error");
+  });
+
+  it("asks for a card behind a login once", async () => {
+    const log = await probe({ ...declaring(OPEN_AT), [CARD_URL]: status(401) });
+    await mcpServerCard.run([], log.metadata);
+    expect(log.asked(CARD_URL)).toBe(1);
+  });
+});
+
 describe("one request for one card", () => {
   const routes = { ...declaring(REMOTE), [REMOTE]: challenge };
 

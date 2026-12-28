@@ -5,6 +5,7 @@ import { limitKeptDoms, MAX_JSON_LD_VALUES, parsePage } from "../shared/html-par
 import { readPageFacts } from "../shared/page-facts.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
+import { sawOwnLogin } from "./checks/agent-auth.js";
 import { crawlPages, crawlSite } from "./crawler.js";
 import { classifyHomepage } from "./errors.js";
 import { withGuide } from "./guides.js";
@@ -133,7 +134,8 @@ export async function runAudit(
       return check.tracked ? { ...result, tracked: true } : result;
     }),
   );
-  applyNaCascade(results, metadata, detectedSiteType?.siteType);
+  const ownLogin = await sawOwnLogin(pages, metadata);
+  applyNaCascade(results, metadata, detectedSiteType?.siteType, ownLogin);
   for (let i = 0; i < results.length; i++) results[i] = withGuide(results[i]);
 
   // Group by category
@@ -235,16 +237,17 @@ export function applyNaCascade(
   results: CheckResult[],
   metadata: Pick<SiteMetadata, "mcpEndpoint" | "mcpInit" | "mcpUnchecked" | "mcpLoginUnknown">,
   siteType?: SiteType,
+  ownLogin = false,
 ): CheckResult[] {
   const byId = new Map(results.map((r) => [r.id, r]));
   const noMcpEndpoint = () => metadata.mcpEndpoint === undefined;
   // Login rule: a login standard is not asked for when nothing found asks for a login. It holds
-  // back when the MCP search could have missed a server behind a login.
-  const mcpSearched = () => !metadata.mcpUnchecked && !metadata.mcpLoginUnknown;
+  // back when the audit saw a login of the website, or the MCP search could have missed one.
+  const mayHoldBack = () => !ownLogin && !metadata.mcpUnchecked && !metadata.mcpLoginUnknown;
   // Only a completed handshake shows a server that answers without a login.
   const mcpOpen = () => metadata.mcpInit?.success === true;
   const noOAuth = (m: Map<string, CheckResult>) =>
-    mcpSearched() && m.get("oauth-discovery")?.status === "skip";
+    mayHoldBack() && m.get("oauth-discovery")?.status === "skip";
   // §5.6 cascade — order matches §3 dependency graph (acyclic; references only earlier checks).
   // sentinel rows demote even pass/partial targets and zero their score.
   // A later row for the same id sets the message when both apply.
@@ -259,7 +262,7 @@ export function applyNaCascade(
     { id: "agent-auth-docs", naWhen: (m) => isFailOrNa(m.get("developer-portal")) },
     {
       id: "oauth-discovery",
-      naWhen: (m) => isFailOrNa(m.get("public-api")) && mcpOpen() && mcpSearched(),
+      naWhen: (m) => isFailOrNa(m.get("public-api")) && mcpOpen() && mayHoldBack(),
       message:
         "Not applicable — nothing found asks for a login (no public API; the MCP server answers without one)",
     },
@@ -271,7 +274,7 @@ export function applyNaCascade(
       id: "scoped-permissions",
       naWhen: (m) => noOAuth(m) && m.get("agent-auth-docs")?.status === "fail",
       message:
-        "Not applicable — nothing found asks for a login (OAuth discovery does not apply; the documentation shows no sign of credentials)",
+        "Not applicable — nothing found asks for a login (OAuth discovery does not apply; no agent auth documentation was found)",
     },
     { id: "scoped-permissions", naWhen: (m) => isFailOrNa(m.get("developer-portal")) },
     {

@@ -70,6 +70,8 @@ export interface ServerCardAnswer {
   /** The card could not be checked: no time, no answer in time, or a temporary status. */
   unchecked?: boolean;
   timedOut?: boolean;
+  /** The card is behind a login. */
+  needsLogin?: boolean;
 }
 
 async function fetchCard(
@@ -85,7 +87,7 @@ async function fetchCard(
     );
     if (res.status !== 200 || !isJsonContentType(res.headers.get("content-type") ?? "")) {
       await res.body?.cancel().catch(() => {});
-      return { unchecked: isTemporaryStatus(res.status) };
+      return { unchecked: isTemporaryStatus(res.status), needsLogin: res.status === 401 };
     }
     const { text } = await readBodyCappedDetailed(res, MAX_SERVER_CARD_BYTES, signal);
     return { text, url: res.url || url };
@@ -192,14 +194,15 @@ export async function findDeclaredMcp(
     const tried = new Set(missed.probed);
     let addresses = 0;
 
-    for (const entry of catalogCardEntries(metadata).slice(0, MAX_CATALOG_ENTRIES)) {
+    const entries = catalogCardEntries(metadata);
+    for (const entry of entries.slice(0, MAX_CATALOG_ENTRIES)) {
       let card: Record<string, unknown> | null = null;
       let base = served.catalog ?? catalogUrlOf(metadata);
       if (entry.url === undefined) {
         if (entry.data && isSmallEnough(entry.data)) card = entry.data;
       } else {
         const answer = await loadServerCard(metadata, entry.url, timeLimit, isAllowedTarget);
-        if (answer.unchecked) missed.declaredUnchecked = true;
+        if (answer.unchecked || answer.needsLogin) missed.declaredUnchecked = true;
         card = parseJsonObject(answer.text);
         const own = entry.url === ownCardUrlOf(metadata) ? served.ownCard : undefined;
         base = own ?? answer.url ?? entry.url;
@@ -234,7 +237,12 @@ export async function findDeclaredMcp(
         if (found.unchecked) missed.declaredUnchecked = true;
         if (found.noChallenge) missed.noChallenge = true;
       }
+      // After the addresses, so that an endpoint among them is not marked by what comes later.
+      if (Array.isArray(card.remotes) && card.remotes.length > MAX_REMOTES) {
+        missed.declaredUnchecked = true;
+      }
     }
+    if (entries.length > MAX_CATALOG_ENTRIES) missed.declaredUnchecked = true;
   } catch {
     // A declaration is extra evidence. It must not fail the audit.
   }

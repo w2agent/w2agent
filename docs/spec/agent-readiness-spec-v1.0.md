@@ -192,23 +192,26 @@ The cascade runs after every check has returned, in the order below. A dependenc
 | `openapi-spec` | `public-api` is fail/skip | non-sentinel |
 | `developer-portal` | `public-api` is fail/skip | non-sentinel |
 | `agent-auth-docs` | `developer-portal` is fail/skip | non-sentinel |
-| `oauth-discovery` | `public-api` is fail/skip AND either no MCP endpoint was discovered (`metadata.mcpEndpoint` unset), or the MCP endpoint is open and the MCP search was conclusive | non-sentinel |
-| `scoped-permissions` | `developer-portal` is fail/skip; OR `oauth-discovery` is skip, `agent-auth-docs` is fail and the MCP search was conclusive | non-sentinel |
-| `pkce-s256` | BOTH `oauth-discovery` AND `developer-portal` are fail/skip; OR `oauth-discovery` is skip and the MCP search was conclusive | non-sentinel |
+| `oauth-discovery` | `public-api` is fail/skip AND either no MCP endpoint was discovered (`metadata.mcpEndpoint` unset), or the MCP endpoint is open, the MCP search was conclusive and no own login was seen | non-sentinel |
+| `scoped-permissions` | `developer-portal` is fail/skip; OR `oauth-discovery` is skip, `agent-auth-docs` is fail, the MCP search was conclusive and no own login was seen | non-sentinel |
+| `pkce-s256` | BOTH `oauth-discovery` AND `developer-portal` are fail/skip; OR `oauth-discovery` is skip, the MCP search was conclusive and no own login was seen | non-sentinel |
 | `mcp-auth` | no MCP endpoint was discovered (`metadata.mcpEndpoint` unset) | **sentinel** |
 | `api-catalog-rfc9727` | `public-api` is fail/skip | non-sentinel |
 | `well-known-ucp` | the site is not detected as `ecommerce` | non-sentinel: a valid profile on a store the detector missed keeps its pass |
 
-**Login rule.** No website loses points for a login standard when nothing found asks for a login. Two terms in the table belong to it:
+**Login rule.** No website loses points for a login standard when nothing found asks for a login. Three terms in the table belong to it:
 
 - **Open** MCP endpoint: a handshake completed without a login (`metadata.mcpInit.success`). A 401, a protocol error, the HTTP+SSE transport without a handshake and a missing handshake record are not open.
-- **Conclusive** MCP search: neither `metadata.mcpUnchecked` nor `metadata.mcpLoginUnknown` is set, that is, no candidate was left unchecked and none answered in a way that could hide a login. This holds also when a server answers afterwards: an open server does not clear a candidate asked before it. Candidates after the one that answered are not asked. When the search is not conclusive, the conditions that need it do not apply.
+- **Conclusive** MCP search: neither `metadata.mcpUnchecked` nor `metadata.mcpLoginUnknown` is set, that is, no candidate was left unchecked and none answered in a way that could hide a login. This holds also when a server answers afterwards: an open server does not clear a candidate asked before it. Candidates after the one that answered are not asked. A declared card that answers 401, and a card entry, remote or address over the limits of §6.0 that comes before the server that answered, also leave the search not conclusive.
+- **Own login** seen: `/api/` or `api.<domain>/` answered 401, or the website publishes `/.well-known/oauth-protected-resource` or `/.well-known/oauth-authorization-server`, valid or not. The audit sends no extra request for this.
+
+The three conditions that the login rule adds do not apply when the search is not conclusive or an own login was seen. The older conditions do not read either.
 
 The new conditions read the exact status named (`skip`, `fail`); a missing result does not meet them. Known property: a website that hides its API or its credential documentation can make these checks N/A. An API whose OpenAPI file lists no login is not treated as open.
 
 Rules for checks retired in 3.0 are gone (§6.9); tracked checks have no cascade rule. Many checks also return `skip` on their own (for example `llms-txt-valid` with no llms.txt, `cimd-support` without a full OAuth chain); §6 states those per check.
 
-**Why this structure.** Each rule encodes a "does not apply because" argument: a site with no public API has no OpenAPI contract, portal or API catalog to grade; a site with no developer portal has no auth docs or scopes to read; OAuth discovery applies to an API or to an MCP endpoint that may ask for a login, not to a brochure site or an open MCP server without an API; PKCE can be read from either the resolved authorization server or the portal, so it is N/A when both are absent, and also when OAuth discovery does not apply; scopes are not asked for when OAuth discovery does not apply and the documentation shows no sign of credentials; `mcp-auth` reads the MCP endpoint's 401 challenge, which does not exist without a discovered endpoint; UCP is a commerce protocol. Rules are non-sentinel by default so that a dependent check that finds real evidence keeps its credit even when its parent missed it (a detector false negative should not erase a positive finding). `mcp-auth` is the one sentinel because without an endpoint it has no input at all.
+**Why this structure.** Each rule encodes a "does not apply because" argument: a site with no public API has no OpenAPI contract, portal or API catalog to grade; a site with no developer portal has no auth docs or scopes to read; OAuth discovery applies to an API or to an MCP endpoint that may ask for a login, not to a brochure site or an open MCP server without an API; PKCE can be read from either the resolved authorization server or the portal, so it is N/A when both are absent, and also when OAuth discovery does not apply; scopes are not asked for when OAuth discovery does not apply and no agent auth documentation was found; `mcp-auth` reads the MCP endpoint's 401 challenge, which does not exist without a discovered endpoint; UCP is a commerce protocol. Rules are non-sentinel by default so that a dependent check that finds real evidence keeps its credit even when its parent missed it (a detector false negative should not erase a positive finding). `mcp-auth` is the one sentinel because without an endpoint it has no input at all.
 
 ## 6. Check Catalog
 
@@ -775,7 +778,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Tracked (not scored).** Moved from Auth & Access to Agent Discovery in 3.0.
 
-**What it measures.** The first valid card among: `<MCP endpoint>/server-card`; up to 3 `/.well-known/ai-catalog.json` entries of type `application/mcp-server-card+json` (fetched off-origin too, through the fetch allow-hook); the legacy `/.well-known/mcp/server-card.json`. Pass 100 = a JSON object with `name`, `version` and `description`. Fail 0 = a card was found but misses a field (the message names it and where). Skip = no card.
+**What it measures.** The first valid card among: `<MCP endpoint>/server-card`; up to 3 `/.well-known/ai-catalog.json` entries of type `application/mcp-server-card+json` (fetched off-origin too, through the caller's fetch allow-hook or, without one, the default guard of §6.0); the legacy `/.well-known/mcp/server-card.json`. Pass 100 = a JSON object with `name`, `version` and `description`. Fail 0 = a card was found but misses a field (the message names it and where). Skip = no card.
 
 **Maturity.** M3 (single-vendor, or path or schema still changing, §7.1).
 
@@ -1195,7 +1198,7 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 **Why this check.** The portal is where humans build the integration. An agent that needs to understand a platform's auth model, rate limits, idempotency keys, webhook signatures — they all live in the portal prose, not the OpenAPI spec. Without a portal, agentic integration is materially harder.
 
-**Why weight 2.0.** Co-equal with `public-api` and `openapi-spec` — these three are the universal-fundamental triad. Failure NA-cascades `agent-auth-docs` and `scoped-permissions`, and, together with a failing `oauth-discovery`, `pkce-s256`; a dependent that passes or partially passes keeps its result (non-sentinel, §5). The login rule of §5 can also make `scoped-permissions` and `pkce-s256` N/A under a passing portal.
+**Why weight 2.0.** Co-equal with `public-api` and `openapi-spec` — these three are the universal-fundamental triad. Failure NA-cascades `agent-auth-docs` and `scoped-permissions`, and, together with a failing `oauth-discovery`, `pkce-s256`; a dependent that passes or partially passes keeps its result (non-sentinel, §5). The login rule of §5 can also make `scoped-permissions` and `pkce-s256` N/A under a passing portal, when the MCP search was conclusive and no own login was seen.
 
 **Provenance.** No formal spec — convention. The 8 path/subdomain probes are observed-defaults across SaaS platforms. Pattern verified against Stripe, Twilio, OpenAI, GitHub, Cloudflare.
 
@@ -1231,7 +1234,7 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 **Provenance.** OAuth scopes (RFC 6749 §3.3), GitHub fine-grained PATs (2022), Stripe restricted keys (2017), per-app permissions (Slack, Notion). The graduated-access regex patterns are tuned against Stripe's restricted-keys page specifically — added 2026-05-07 after Stripe scoring miss.
 
-**Evidence boundary.** Four signal channels (regex scope syntax, scope-keyword pairs, bullet patterns, graduated-access vocabulary). Threshold = 3 for pass to require *some breadth* of signal — a single mention isn't enough, but three matches of one channel (three `read:x` scopes) also pass. Channel (c) rarely fires: tag stripping collapses the text to one line, so the pattern can match only at its very start. N/A when `developer-portal` fails, or under the login rule (§5), unless it passes or partially passes.
+**Evidence boundary.** Four signal channels (regex scope syntax, scope-keyword pairs, bullet patterns, graduated-access vocabulary). Threshold = 3 for pass to require *some breadth* of signal — a single mention isn't enough, but three matches of one channel (three `read:x` scopes) also pass. Channel (c) rarely fires: tag stripping collapses the text to one line, so the pattern can match only at its very start. N/A when `developer-portal` fails, or when `oauth-discovery` does not apply, `agent-auth-docs` fails, the MCP search was conclusive and no own login was seen (login rule, §5), unless it passes or partially passes.
 
 **Known limitations.** English-only vocabulary. Doesn't measure whether documented scopes are *actually enforced* by the auth system.
 
@@ -1256,7 +1259,7 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 **Provenance.** RFC 9728 (April 2025) Protected Resource Metadata; RFC 8414 (June 2018) Authorization Server Metadata; OpenID Connect Discovery; discovery order per the MCP 2026-07-28 authorization spec. IETF standards-track.
 
-**Evidence boundary.** Off-origin PRM and AS documents are fetched through the fetch allow-hook (SSRF guard). An issuer-matched document without both endpoints does not stop the walk. 15 s budget for the whole chain. NA-cascaded when `public-api` fails and no MCP endpoint was found or the one found is open (login rule), unless it passes or partially passes (non-sentinel, §5).
+**Evidence boundary.** Off-origin PRM and AS documents are fetched through the fetch allow-hook (SSRF guard). An issuer-matched document without both endpoints does not stop the walk. 15 s budget for the whole chain. NA-cascaded when `public-api` fails and no MCP endpoint was found, or the one found is open, the MCP search was conclusive and no own login was seen (login rule), unless it passes or partially passes (non-sentinel, §5).
 
 **Known limitations.** Doesn't exercise the endpoints (no token request). An API that returns 401 only on paths other than `/api/`, `api.<domain>/` or the MCP endpoint, and publishes no root PRM, is missed.
 
@@ -1268,7 +1271,7 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 **Why this check.** PKCE with S256 is the OAuth security baseline for public clients (mobile apps, SPAs, agents). RFC 6749 + RFC 7636 + the OAuth 2.1 BCP all require it. A site offering OAuth without PKCE is offering a token-leak vulnerability.
 
-**Why weight 1.5.** Unchanged from 2.0 — RFC 7636 is a 2015 spec, ratified, no excuse. NA-cascaded when BOTH `oauth-discovery` AND `developer-portal` fail (because we can detect it from either source), or when `oauth-discovery` does not apply and the MCP search was conclusive (login rule), unless it passes or partially passes (non-sentinel, §5). Absorbs the 2.0 MCP-specific PKCE check, which measured the same fact a second time.
+**Why weight 1.5.** Unchanged from 2.0 — RFC 7636 is a 2015 spec, ratified, no excuse. NA-cascaded when BOTH `oauth-discovery` AND `developer-portal` fail (because we can detect it from either source), or when `oauth-discovery` does not apply, the MCP search was conclusive and no own login was seen (login rule), unless it passes or partially passes (non-sentinel, §5). Absorbs the 2.0 MCP-specific PKCE check, which measured the same fact a second time.
 
 **Provenance.** RFC 7636 (September 2015) — Proof Key for Code Exchange. Required by OAuth 2.1 (BCP 240, in progress). S256 is one of two methods (the other, "plain", is deprecated for security reasons).
 

@@ -232,3 +232,22 @@ implement-loop: slice 1 shipped 6b36b0e; remaining: [2, 3, 4, 5]
 
 **Touches**
 - `audit/engine.ts` (`applyNaCascade` takes more `metadata` fields), its test, `guides.generated.ts`, one check guide, rubric changelog, `docs/CHECKS.md`, spec §5, §6.5, §6.7 and v1.3 line.
+
+### Slice 2, gate fixes
+
+**Decisions**
+- Supersedes the task 3 conditions: the three new ones also need that no own login was seen. It is a 401 of an API probe, or a published OAuth metadata file, valid or not.
+- `sawOwnLogin` in `checks/agent-auth.ts` reads the cached probes and sends nothing. `applyNaCascade` takes it as `ownLogin`, default false.
+- Card entries over 3, remotes over 10 and a card with 401 set `declaredUnchecked`, only for what comes before an endpoint. A 401 card stays memoised.
+- The unit row with `mcpUnchecked` next to an endpoint is gone: the crawler cannot produce it.
+
+**Rejected**
+- New probes in the cascade: a custom check list would send requests that nothing asked for.
+- The flag from the OAuth discovery result: a broken file gives outcome `none`.
+
+**Deferred**
+- Without the API probes (custom check list) only the published files count.
+- A metadata file served without a JSON content type is not seen, as before.
+
+**Touches**
+- `audit/{engine.ts,checks/agent-auth.ts,shared/server-card.ts}` (`applyNaCascade` parameter, `ServerCardAnswer.needsLogin`), two test files, two check guides, spec, changelog, checks.
