@@ -381,3 +381,23 @@ implement-loop: slice 2 shipped b43069f; remaining: [3, 4, 5]
 **Touches**
 - `engine.ts` (cascade), `checks/agent-auth.ts`, `checks/discovery.ts` (`AI_CATALOG_FIX_SNIPPET` exported), `checks/protocols.ts`, `shared/declared.ts`.
 - Three guides and `guides.generated.ts`. Spec, CHECKS, rubric changelog. New `tests/checks/fix-snippets.test.ts`.
+
+### Slice 3, gate fixes
+
+**Decisions**
+- On `window.toolManager`, `registerTool` must be called on the global, on a name assigned from it, or on a bare `toolManager`. This supersedes the task 2 wording that access and registration are searched apart.
+- Alias search is two static passes (assignments, then `name.registerTool` against a set of at most 32 names). No regex is built from page text.
+- The gap after `=` is at most 120 characters, without `;`, `,` or another assignment. `,` gives the nearest name of a comma chain. The `=` of a comparison stays, for `typeof window !== "undefined" ? ...`.
+- Texts: only `openapi-spec` accepts nothing but a read file. `public-api` counts homepage `href`s, and `api-endpoints` counts `<a>` links and `<link rel="api">`, both unopened.
+
+**Rejected**
+- One regex per alias: it needs escaping and one pass for each name.
+- Changing the API link scoring: older, and out of scope.
+
+**Deferred**
+- Not followed: a property alias (`this.tm = window.toolManager`), destructured `registerTool`, a function parameter that receives the global, a gap with a comma (`pick(a, window.toolManager)`), `||=`.
+- Scope is not read: the same short name reused elsewhere in a minified script can pass.
+- An alias name after a spaced dot (`app.\n tm.registerTool`) passes when an alias has that name.
+
+**Touches**
+- `checks/protocols.ts`, `checks/discovery.ts` (snippet `specVersion` 0.9), `shared/declared.ts`, two test files, `CHECKS.md`, spec, rubric changelog, three guides, `guides.generated.ts`.

@@ -58,7 +58,7 @@ Do not edit anything. For the final report:
    - On the home page, a response header such as `Link: <https://api.example.com/openapi.json>; rel="service-desc", </.well-known/api-catalog>; rel="api-catalog"`, or the same `rel` values on `<link>` elements in `<head>`. Leave out `api-catalog` without a catalog.
    - In `/.well-known/api-catalog` (RFC 9727, served as `application/linkset+json`), a `linkset` entry with an `anchor` and `service-desc` links.
 
-   For `public-api`, `openapi-spec` and `api-endpoints` only a real target counts: a JSON OpenAPI file with at least one operation (YAML is not read). A pointer alone, or one to a dead or invented address, earns nothing there. `api-catalog-rfc9727` reads only the shape of the catalog, so check each address yourself. Never declare an API that does not exist. For an MCP server, see the `agent-protocols` guide.
+   A declaration counts only when the audit can read its target: a JSON OpenAPI file with at least one operation (YAML is not read). `openapi-spec` accepts only a file it reads. `public-api` also counts home page `href`s that look like API links, `<link>` elements included, and `api-endpoints` some page links (see `agent-protocols`); neither opens them, so never link to something that does not work. `api-catalog-rfc9727` reads only the shape of the catalog, so check each address yourself. Never declare an API that does not exist. For an MCP server, see the `agent-protocols` guide.
 4. For `partial` or `fail` on OAuth checks, report the audit's message: it names which step of the discovery chain broke.
 
 ## Pitfalls

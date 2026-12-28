@@ -48,6 +48,8 @@ const linkExamples = (text: string) =>
 describe("fix snippets pass the checks they are for", () => {
   it("AI Catalog, also as the snippet of mcp-discovery", async () => {
     const fromCheck = evaluateAiCatalog("[]", "https://example.com").fixSnippet;
+    // Producers name the version they implement; 1.0 is reserved for the final specification.
+    expect(JSON.parse(json(fromCheck)).specVersion).toBe("0.9");
     expect(evaluateAiCatalog(json(fromCheck), "https://example.com")).toMatchObject({
       score: 100,
     });

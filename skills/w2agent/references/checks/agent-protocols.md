@@ -52,7 +52,7 @@ The owner can point to what the site really runs:
 - An API with an OpenAPI file (`api-endpoints`): on the home page, a response header such as `Link: <https://api.example.com/openapi.json>; rel="service-desc", </.well-known/api-catalog>; rel="api-catalog"` (leave out the second part without a catalog). The `agent-auth` guide has the other forms.
 - An MCP server that is not at one of the addresses the audit tries (see `mcp-discovery` above): an entry in `/.well-known/ai-catalog.json` with `type` `application/mcp-server-card+json` and the server card as `url` or `data`. The card's `remotes` (type `streamable-http` or `sse`) name the server. A server outside the audited domain and its subdomains counts only when the entry `identifier` is `urn:air:<the audited domain>:<name>`. The server must answer the MCP handshake, or ask for a login (401 with an OAuth Bearer challenge).
 
-The audit follows both pointers and only a real target earns points: a pointer alone, or one to a dead or invented address, earns nothing. Never declare a service that does not exist.
+The audit follows both pointers, and as a declaration only a real target earns points. API-looking links on pages count as before, without being opened (`api-endpoints`, `public-api`), so never link to something that does not work. Never declare a service that does not exist.
 
 ## Next.js (App Router)
 

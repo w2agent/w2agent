@@ -553,7 +553,7 @@ const CATALOG_MAJORS = ["0", "1"];
 export const AI_CATALOG_FIX_SNIPPET = `# Serve ${AI_CATALOG_PATH} as application/json (see https://github.com/Agent-Card/ai-catalog).
 # Replace example.com with your domain. Only a real target is useful: list what you actually run.
 {
-  "specVersion": "1.0",
+  "specVersion": "0.9",
   "entries": [
     {
       "identifier": "urn:air:example.com:mcp:server",

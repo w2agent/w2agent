@@ -407,6 +407,18 @@ describe("webmcp-imperative", () => {
     ["bare toolManager", "toolManager.registerTool(x)"],
     ["bare toolManager after return", "return toolManager?.registerTool(x)"],
     ["bare toolManager at the start of a line", "a();\n  toolManager\n  .registerTool(x)"],
+    [
+      "a ternary alias",
+      'const tm = "toolManager" in window ? window.toolManager : null; tm?.registerTool(x)',
+    ],
+    [
+      "an alias behind a window guard",
+      'const tm = typeof window !== "undefined" ? window.toolManager : void 0; tm.registerTool(x)',
+    ],
+    ["an alias behind &&", "const tm = a && window.toolManager; tm . registerTool(x)"],
+    ["a minified alias of self", "t=self.toolManager;t.registerTool(x)"],
+    ["an alias in a comma chain", "var e=1,t=window.toolManager;t.registerTool(x)"],
+    ["an alias with $", "const $t=window.toolManager;$t.registerTool(x)"],
   ])("registration on %s → pass, inline and in a script file", async (_label, code) => {
     serve({ [`${SITE}/a.js`]: () => js(code) });
     for (const body of [`<script>${code}</script>`, '<script src="/a.js"></script>']) {
@@ -429,6 +441,24 @@ describe("webmcp-imperative", () => {
     ["a property named window", "app.window.toolManager; a.registerTool(x)"],
     ["a longer global name", "mywindow.toolManager; a.registerTool(x)"],
     ["a registerTool that is no member", "window.toolManager; registerTool(x)"],
+    [
+      "another library that owns the global",
+      "window.toolManager = new PaintTools(); editor.registerTool(brush)",
+    ],
+    ["another object after the global", "window.toolManager; plugins.registerTool(x)"],
+    ["the global that keeps itself", "window.toolManager = window.toolManager || {};"],
+    ["another object beside an alias", "const tm=window.toolManager;plugins.registerTool(x)"],
+    ["a property with the name of an alias", "const tm=window.toolManager;app.tm.registerTool(x)"],
+    [
+      "a private field with the name of an alias",
+      "const tm=window.toolManager;this.#tm.registerTool(x)",
+    ],
+    [
+      "a longer name than the alias",
+      "const tm=window.toolManager;atm.registerTool(x);$tm.registerTool(x)",
+    ],
+    ["an arrow that returns the global", "get = () => window.toolManager; get.registerTool(x)"],
+    ["an earlier name of a comma chain", "var e=1,t=window.toolManager;e.registerTool(x)"],
   ])("%s → skip", async (_label, code) => {
     serve({});
     const result = await webmcpImperative.run([page(`<script>${code}</script>`)], baseMeta);
@@ -448,6 +478,20 @@ describe("webmcp-imperative", () => {
     ["toolManager and spaces", (n: number) => "toolManager   ".repeat(n / 14)],
     ["spaces before toolManager", (n: number) => `.${" ".repeat(n)}toolManager.registerTool`],
     ["dotted toolManager", (n: number) => ". toolManager . ".repeat(n / 16)],
+    [
+      "many aliases",
+      (n: number) =>
+        Array.from({ length: n / 24 }, (_, i) => `a${i}=window.toolManager;`).join("") +
+        "b.registerTool(x);".repeat(n / 36),
+    ],
+    ["a long identifier", (n: number) => `${"x".repeat(n)}=window.toolManager`],
+    ["assignments with no end", (n: number) => "a=b ".repeat(n / 4)],
+    ["a run of equals signs", (n: number) => `a=!${"=".repeat(n)}`],
+    ["many runs of equals signs", (n: number) => `a=!${"=".repeat(110)};`.repeat(n / 114)],
+    [
+      "spaces around an alias",
+      (n: number) => `t=window.toolManager;a${" ".repeat(n)}=${" ".repeat(n)}t${" ".repeat(n)}`,
+    ],
   ])(
     "takes linear time on %s",
     async (_label, code) => {

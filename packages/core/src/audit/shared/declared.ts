@@ -69,7 +69,8 @@ export const DECLARE_API_FIX_SNIPPET = `# Only if this site already has a public
 # Send this response header, or use <link rel="service-desc" href="..."> in <head>. Use your real addresses.
 # Leave out the api-catalog part if you publish no catalog.
 Link: <https://api.example.com/openapi.json>; rel="service-desc", </.well-known/api-catalog>; rel="api-catalog"
-# The audit reads the file: a pointer to a dead or invented address earns nothing.`;
+# A declaration counts only if the audit can read the file. Some checks also count API-looking links
+# on a page without opening them: never link to a dead address.`;
 
 /** An absolute http(s) address without a hash. Undefined for any other value. */
 export function resolveTarget(href: unknown, base: string): string | undefined {

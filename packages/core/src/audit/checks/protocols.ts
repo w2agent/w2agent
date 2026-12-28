@@ -424,21 +424,45 @@ export const webmcpDeclarative: Check = {
 
 const WEBMCP_SCRIPT_PATTERN =
   /\b(?:document|navigator)\s*\??\.\s*modelContext\b|\[\s*["'`]modelContext["'`]\s*\]|\bmodelContext\s*\??\.\s*registerTool\b/;
-// The current draft registers on `window.toolManager`. Minified code often keeps that object in an
-// alias, so the access and the `registerTool` call are searched apart in one script. Each `\s*` has
-// a token on both sides: two in a row would be quadratic on a long run of spaces.
-const TOOL_MANAGER_GLOBAL_PATTERN =
-  /(?<![\w$.])(?:window|self|globalThis)\s*(?:\??\.\s*toolManager\b|(?:\?\.\s*)?\[\s*["'`]toolManager["'`]\s*\])/;
-const REGISTER_TOOL_PATTERN = /\.\s*registerTool\b/;
+// The current draft registers on `window.toolManager`. `registerTool` must be called on that global,
+// on a name assigned from it (minified code does this), or on a bare `toolManager`. Each `\s*` has a
+// token on both sides: two in a row would be quadratic on a long run of spaces.
+const TOOL_MANAGER_GLOBAL =
+  /(?<![\w$.])(?:window|self|globalThis)\s*(?:\??\.\s*toolManager\b|(?:\?\.\s*)?\[\s*["'`]toolManager["'`]\s*\])/
+    .source;
+const GLOBAL_REGISTER_PATTERN = new RegExp(`${TOOL_MANAGER_GLOBAL}\\s*\\??\\.\\s*registerTool\\b`);
+// `name = <up to 120 characters> window.toolManager`. The gap stops at `;`, `,` and another
+// assignment, so that a comma chain gives the nearest name. The `=` of a comparison stays in the gap;
+// its two forms exclude each other, so a run of `=` cannot make the match backtrack.
+const TOOL_MANAGER_ALIAS_PATTERN = new RegExp(
+  `(?<![\\w$.#])([A-Za-z_$][\\w$]{0,63})\\s*=(?![=>])(?:[^;,=]|(?<=[!=<>])=|(?<![!=<>])=(?==)){0,120}?${TOOL_MANAGER_GLOBAL}`,
+  "g",
+);
+const MAX_TOOL_MANAGER_ALIASES = 32;
+const NAMED_REGISTER_PATTERN = /(?<![\w$.#])([A-Za-z_$][\w$]{0,63})\s*\??\.\s*registerTool\b/g;
 // A bare name only: `this.toolManager` or `app.toolManager` is the object of another library.
 const BARE_TOOL_MANAGER_PATTERN =
   /toolManager(?<![\w$#.]toolManager|\.\s{1,64}toolManager)\s*\??\.\s*registerTool\b/;
+
+function registersOnAlias(code: string): boolean {
+  const aliases = new Set<string>();
+  for (const [, name] of code.matchAll(TOOL_MANAGER_ALIAS_PATTERN)) {
+    aliases.add(name);
+    if (aliases.size >= MAX_TOOL_MANAGER_ALIASES) break;
+  }
+  if (aliases.size === 0) return false;
+  for (const [, name] of code.matchAll(NAMED_REGISTER_PATTERN)) {
+    if (aliases.has(name)) return true;
+  }
+  return false;
+}
 
 function hasWebmcpCode(code: string): boolean {
   return (
     WEBMCP_SCRIPT_PATTERN.test(code) ||
     BARE_TOOL_MANAGER_PATTERN.test(code) ||
-    (TOOL_MANAGER_GLOBAL_PATTERN.test(code) && REGISTER_TOOL_PATTERN.test(code))
+    GLOBAL_REGISTER_PATTERN.test(code) ||
+    registersOnAlias(code)
   );
 }
 
