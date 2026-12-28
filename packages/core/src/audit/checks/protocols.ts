@@ -39,17 +39,22 @@ export const mcpDiscovery: Check = {
         ...base,
         status: "fail",
         score: 0,
-        message: "No MCP endpoint found (tried homepage links, /mcp and mcp.<domain>)",
+        message:
+          "No MCP endpoint found (tried homepage links, /mcp, mcp.<domain> and the AI Catalog)",
       };
     }
     const init = metadata.mcpInit;
-    const details = `Endpoint: ${endpoint}`;
+    const declared = metadata.declared?.mcp;
+    const where = declared ? ` at ${new URL(endpoint).host}, declared in the AI Catalog` : "";
+    const details = declared
+      ? `Endpoint: ${endpoint}\nDeclared by: ${declared.claimedBy.replace(/[\p{Cc}\u2028\u2029]/gu, " ").slice(0, 200)}`
+      : `Endpoint: ${endpoint}`;
     if (init?.transport === "http+sse") {
       return {
         ...base,
         status: "partial",
         score: 50,
-        message: "MCP endpoint uses the deprecated HTTP+SSE transport",
+        message: `MCP endpoint uses the deprecated HTTP+SSE transport${where}`,
         details: init.status === 401 ? `${details} → 401` : details,
       };
     }
@@ -58,7 +63,7 @@ export const mcpDiscovery: Check = {
         ...base,
         status: "pass",
         score: 75,
-        message: "MCP endpoint requires auth (401 — OAuth or other auth expected)",
+        message: `MCP endpoint requires auth (401 — OAuth or other auth expected)${where}`,
         details: `${details} → 401`,
       };
     }
@@ -67,7 +72,7 @@ export const mcpDiscovery: Check = {
       ...base,
       status: "pass",
       score: 100,
-      message: server ? `MCP server found: ${server.name}` : "MCP server found",
+      message: `${server ? `MCP server found: ${server.name}` : "MCP server found"}${where}`,
       details: server ? `${details}\nServer: ${server.name} v${server.version || "?"}` : details,
     };
   },

@@ -33,7 +33,8 @@ export function generateAgentsMd(ctx: GenerateContext): string {
     const count = ctx.metadata.openapi.endpoints.length;
     lines.push(`- API: OpenAPI spec with ${count} endpoint${count !== 1 ? "s" : ""}`);
   }
-  if (ctx.metadata.mcpInit?.success) {
+  // A declared server can be on another host: it is evidence for the audit only.
+  if (ctx.metadata.mcpInit?.success && !ctx.metadata.declared?.mcp) {
     lines.push(`- MCP: Model Context Protocol server available`);
   }
   if (ctx.metadata.sitemapXml) {

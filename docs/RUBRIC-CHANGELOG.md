@@ -17,7 +17,7 @@
 
 ## 3.3 — 2026-12-28
 
-Minor. An OpenAPI file that a website declares now counts as evidence of its API. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
+Minor. An OpenAPI file that a website declares now counts as evidence of its API, and an MCP server that it declares in its AI Catalog can be found. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
 
 More 3.3 changes can be added to this entry until the version is released.
 
@@ -33,6 +33,7 @@ All weights are unchanged.
 | `public-api` | agent-auth | 2 | fix (detection) | An API probe answer or 3 or more API links → also a declared OpenAPI file | Up: fail or partial (1–2 links) becomes pass |
 | `api-endpoints` | agent-protocols | 1 | fix (detection) | Links on crawled pages → also a declared OpenAPI file | Up: fail becomes pass |
 | `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | A candidate that timed out or answered 429 or 5xx was treated like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found" → when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint | Up, only where a candidate answers that way, as a 0 leaves the Agent Protocols denominator |
+| `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | Only homepage links, `/mcp` and `mcp.<domain>` → when these find nothing, also the servers that a server card of the AI Catalog declares (see below), on another host when the catalog entry names the audited domain. The card earns nothing: the address must answer the MCP probe. Scores are unchanged (100, 75, 50) | Up: fail or `error` becomes pass or partial. `oauth-discovery` and `mcp-auth` then apply, as for any endpoint |
 | `developer-portal`, `api-catalog-rfc9727`, `oauth-discovery` | agent-auth | 2, 1, 3 | cascade | N/A while `public-api` failed (`oauth-discovery` only without an MCP endpoint) → applicable when a declared file makes `public-api` pass | Down where they fail: they join the denominator with 0 |
 
 `agent-auth-docs`, `scoped-permissions` and `pkce-s256` do not change through this cascade: a parent that fails leaves them N/A, as a skipped parent did.
@@ -45,20 +46,28 @@ All weights are unchanged.
 | Limits of declared API files | 5 distinct target addresses, 2 linked catalogs, 100 pointers read per source and relation, addresses over 8,192 characters ignored, 15 s for all pointer requests together and the request timeout for each. Of a file over 1 MB only the first 1 MB is read: it counts when that part shows the version and an operation, and the message gives no operation count |
 | Guard for declared addresses | The caller's fetch guard judges every pointer request and redirect; without one, a public website cannot point at a private host, and a private website cannot point at a metadata address |
 | Declared files on another host | A declared file on another host counts, because the website claims that service as its own. A result that rests on a declared file names the host of the file |
+| Declared MCP servers | The metadata probes read the `/.well-known/ai-catalog.json` entries of type `application/mcp-server-card+json`, linked (`url`) or inline (`data`), and probe the `remotes` of type `streamable-http` or `sse`. This runs only when no guessed address is an MCP endpoint, so a declaration cannot lose a result |
+| Claim rule for another host | An address on the audited site (its hostname without `www.`, or a subdomain of it) counts with any entry. An address on another host counts only when the `identifier` of the entry is `urn:air:<domain>:<name>` and `<domain>` equals the audited hostname, ignoring case and `www.`. A parent domain or a subdomain of the audited hostname does not count. The claim is the website's own statement: the audit does not ask the other host to confirm it |
+| Limits of declared MCP servers | 3 server card entries, 256 KB for each card, 10 remotes read of a card, 3 distinct addresses probed; templates with `{` are ignored. 5 s or the request timeout for each request. Cards, handshakes and declared API files share one budget of 15 s |
+| Guard for declared MCP servers | The caller's fetch guard judges every card and handshake request and each redirect; without one, the same default as for declared API files. No credentials are sent. A 307 or 308 of a declared address is followed only to its own host or to the audited site |
+| A declaration that could not be checked | A card or address that gave no answer in time or answered 429 or 5xx leaves `mcp-discovery` at `fail`, not `error`: a slow card must not remove a 0 from the score |
+| OAuth checks and a declared MCP server | `oauth-discovery`, `pkce-s256` and `cimd-support` read the website's own resources first (API answers, its protected resource and authorization server metadata). The declared server is asked only when these lead to nothing, so it cannot replace the website's own chain. Requests that a declared server leads to have the guard above |
+| `mcp-server-card` (tracked) | Shares the card requests with the probe, so one address is requested once. Without a caller guard it now uses the default guard above |
 | `www.` host | OpenAPI discovery treats `example.com` and `www.example.com` with the same scheme and port as one website, for Swagger UI and homepage links and for the server address in the file. A relative or missing server of a file that the `www.` twin delivered means that host. `generate` uses the same discovery, so it now accepts such a file |
 | First usable file | In all phases of discovery the first file with at least one endpoint wins; a refused file does not end the search, and a file without endpoints is the result only when no file has one |
 | Sitemap fallback reads a sitemap index | When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only |
 
 ### Why minor
 
-The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file is more evidence for the same facts, read through standard link relations. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer.
+The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer.
 
 ### Not changed
 
 - YAML API files are not read.
 - A file is not graded by quality: one operation is enough.
 - A file on another host that the website does not declare is still not found, unless the caller allows that host.
-- `generate` does not use the declared pointers. It shares the metadata probes, so it requests them too (up to 15 s more), but they add no file to it. Discovery keeps its host rule apart from `www.`.
+- The generators do not read what a website declares. `generate` shares the metadata probes, so it requests the declared addresses too (up to 15 s more). Their output does not change: a declared MCP server adds no file, no address and no `AGENTS.md` line. Discovery keeps its host rule apart from `www.`.
+- `mcp-server-card` does not read inline cards.
 - No check id, weight, category or tracked status changes. The counts stay 57 / 50 / 7.
 
 ### Expected median delta
@@ -68,6 +77,7 @@ This is reasoning, not a measurement.
 - Sites that declare an OpenAPI file which was not found before: `openapi-spec`, `public-api` and `api-endpoints` **up** where they did not pass.
 - Where `public-api` failed before, `developer-portal`, `api-catalog-rfc9727` and, without an MCP endpoint, `oauth-discovery` become applicable. Auth & Access is expected **up** for most such sites, but can go **down** for one whose other auth checks already scored high.
 - Sites with an OpenAPI file behind the `www.` rule: `openapi-spec` **up**.
+- Sites that declare a working MCP server which was not found before: `mcp-discovery` **up**. `oauth-discovery` and `mcp-auth` become applicable, and can lower Auth & Access where they fail.
 - Sites with an MCP candidate that does not answer: Agent Protocols **up**.
 - Sites with a small crawl and a sitemap index: **up**.
 - Overall median: expected near zero, because each change reaches only sites with that particular setup.

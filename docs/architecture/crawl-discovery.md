@@ -33,7 +33,8 @@ crawlSite(url, options)
   └── OpenAPI probes
         │
         ▼
-  Declared API files (service-desc links, API catalogs)
+  MCP probe (guessed addresses, then server cards of the AI Catalog)
+  and declared API files (service-desc links, API catalogs)
         │
         ▼
   discoverPages({sitemapXml, homepage, baseUrl})

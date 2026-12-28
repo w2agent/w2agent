@@ -1,13 +1,15 @@
-import {
-  fetchText,
-  guardedFetch,
-  type IsAllowedTarget,
-  readBodyCapped,
-} from "../../shared/fetcher.js";
+import { fetchText, type IsAllowedTarget } from "../../shared/fetcher.js";
 import { pageFact } from "../../shared/page-facts.js";
 import { trimTrailingSlashes } from "../../shared/strings.js";
 import { validateAgentCard } from "../shared/agent-card.js";
-import { isJsonContentType, mediaTypeEssence, parseJsonObject } from "../shared/json.js";
+import { defaultGuard } from "../shared/declared.js";
+import { parseJsonObject } from "../shared/json.js";
+import {
+  catalogCardEntries,
+  DECLARED_REQUEST_MS,
+  loadServerCard,
+  MAX_CATALOG_ENTRIES,
+} from "../shared/server-card.js";
 import type { Check, CheckResult, SiteMetadata } from "../types.js";
 
 export const llmsTxtExists: Check = {
@@ -217,11 +219,7 @@ export const wellKnownAgentCard: Check = {
   },
 };
 
-const MCP_SERVER_CARD_TYPE = "application/mcp-server-card+json";
-const MAX_CATALOG_ENTRIES = 3;
-const SERVER_CARD_TIMEOUT_MS = 5000;
 const SERVER_CARD_BUDGET_MS = 10000;
-const MAX_SERVER_CARD_BYTES = 256 * 1024;
 const SERVER_CARD_FIELDS = ["name", "version", "description"];
 
 function serverCardResult(
@@ -242,50 +240,6 @@ function serverCardResult(
   };
 }
 
-async function fetchServerCard(
-  url: string,
-  deadline: number,
-  isAllowedTarget?: IsAllowedTarget,
-): Promise<string | undefined> {
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) return undefined;
-  try {
-    const res = await guardedFetch(
-      url,
-      {
-        headers: { Accept: "application/mcp-server-card+json, application/json;q=0.9" },
-        signal: AbortSignal.timeout(Math.min(SERVER_CARD_TIMEOUT_MS, remaining)),
-      },
-      isAllowedTarget,
-    );
-    if (res.status !== 200 || !isJsonContentType(res.headers.get("content-type") ?? "")) {
-      await res.body?.cancel().catch(() => {});
-      return undefined;
-    }
-    return await readBodyCapped(res, MAX_SERVER_CARD_BYTES);
-  } catch {
-    return undefined;
-  }
-}
-
-function catalogServerCardUrls(metadata: SiteMetadata): string[] {
-  const entries = parseJsonObject(metadata.wellKnown["ai-catalog.json"])?.entries;
-  if (!Array.isArray(entries)) return [];
-  const catalogUrl = `${metadata.baseUrl}/.well-known/ai-catalog.json`;
-  const urls: string[] = [];
-  for (const entry of entries) {
-    if (entry === null || typeof entry !== "object") continue;
-    const { type, url } = entry as Record<string, unknown>;
-    if (typeof type !== "string" || mediaTypeEssence(type) !== MCP_SERVER_CARD_TYPE) continue;
-    if (typeof url !== "string") continue;
-    try {
-      const resolved = new URL(url, catalogUrl);
-      if (resolved.protocol === "https:" || resolved.protocol === "http:") urls.push(resolved.href);
-    } catch {}
-  }
-  return urls.slice(0, MAX_CATALOG_ENTRIES);
-}
-
 export async function findMcpServerCard(
   metadata: SiteMetadata,
   isAllowedTarget?: IsAllowedTarget,
@@ -293,6 +247,15 @@ export async function findMcpServerCard(
 ): Promise<CheckResult> {
   const deadline = Date.now() + budgetMs;
   const siteOrigin = new URL(metadata.baseUrl).origin;
+  const guard = isAllowedTarget ?? defaultGuard(metadata.baseUrl);
+  const timeLimit = () => {
+    const remaining = deadline - Date.now();
+    return remaining > 0
+      ? AbortSignal.timeout(Math.min(DECLARED_REQUEST_MS, remaining))
+      : undefined;
+  };
+  const fetched = async (url: string) =>
+    (await loadServerCard(metadata, url, timeLimit, guard)).text;
   const trusted = (url: string) => metadata.catchAll !== true || new URL(url).origin !== siteOrigin;
   const candidates: Array<{ where: string; load: () => Promise<string | undefined> }> = [];
   if (metadata.mcpEndpoint !== undefined) {
@@ -300,15 +263,16 @@ export async function findMcpServerCard(
     if (trusted(url)) {
       candidates.push({
         where: `${url} (MCP endpoint)`,
-        load: () => fetchServerCard(url, deadline, isAllowedTarget),
+        load: () => fetched(url),
       });
     }
   }
-  for (const url of catalogServerCardUrls(metadata).filter(trusted)) {
-    candidates.push({
-      where: `${url} (ai-catalog.json entry)`,
-      load: () => fetchServerCard(url, deadline, isAllowedTarget),
-    });
+  // Inline cards are not checked here.
+  const cardUrls = catalogCardEntries(metadata)
+    .flatMap(({ url }) => (url === undefined ? [] : [url]))
+    .slice(0, MAX_CATALOG_ENTRIES);
+  for (const url of cardUrls.filter(trusted)) {
+    candidates.push({ where: `${url} (ai-catalog.json entry)`, load: () => fetched(url) });
   }
   candidates.push({
     where: "/.well-known/mcp/server-card.json (legacy)",

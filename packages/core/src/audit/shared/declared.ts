@@ -17,7 +17,7 @@ const MAX_LINKED_CATALOGS = 2;
 const MAX_POINTERS_READ = 100;
 /** Longer addresses are ignored: each relative pointer is resolved against a whole base. */
 const MAX_ADDRESS_LENGTH = 8_192;
-/** For all pointer requests of one audit. */
+/** For all requests to addresses that the website declares, in one audit. */
 const DECLARED_BUDGET_MS = 15_000;
 
 const OPENAPI_ACCEPT = "application/openapi+json, application/json;q=0.9, */*;q=0.1";
@@ -43,8 +43,29 @@ export function describeDeclaredOpenapi({
   return `${what}, ${pointer}`;
 }
 
+/** The signal of one request, or undefined when the time is used up. */
+export type TimeLimit = () => AbortSignal | undefined;
+
+/** One time budget for several readers. It starts with the first request that asks for it. */
+export function lazyBudget(ms = DECLARED_BUDGET_MS): () => AbortSignal {
+  let signal: AbortSignal | undefined;
+  return () => {
+    signal ??= AbortSignal.timeout(ms);
+    return signal;
+  };
+}
+
+/**
+ * The guard for declared addresses when the caller gives none. The addresses come from the
+ * website. A user who audits a private site works on that network.
+ */
+export function defaultGuard(baseUrl: string): (url: string) => boolean {
+  const isRefused = isPrivateHost(new URL(baseUrl).hostname) ? isMetadataHost : isPrivateHost;
+  return (url) => !isRefused(new URL(url).hostname);
+}
+
 /** An absolute http(s) address without a hash. Undefined for any other value. */
-function resolveTarget(href: unknown, base: string): string | undefined {
+export function resolveTarget(href: unknown, base: string): string | undefined {
   if (typeof href !== "string" || !href || href.length > MAX_ADDRESS_LENGTH) return undefined;
   try {
     const url = new URL(href, base);
@@ -137,16 +158,12 @@ export async function findDeclaredOpenapi(
     apiCatalogUrl?: string;
   },
   options: Pick<AuditOptions, "timeout" | "userAgent" | "isAllowedTarget">,
+  budget = lazyBudget(),
 ): Promise<DeclaredOpenapi | undefined> {
-  // The addresses come from the website. A user who audits a private site works on that network.
-  const isRefused = isPrivateHost(new URL(baseUrl).hostname) ? isMetadataHost : isPrivateHost;
-  const isAllowed = options.isAllowedTarget ?? ((url: string) => !isRefused(new URL(url).hostname));
-
-  let budget: AbortSignal | undefined;
+  const isAllowed = options.isAllowedTarget ?? defaultGuard(baseUrl);
   const get = async (url: string, accept: string) => {
     try {
-      budget ??= AbortSignal.timeout(DECLARED_BUDGET_MS);
-      const signal = AbortSignal.any([budget, AbortSignal.timeout(options.timeout)]);
+      const signal = AbortSignal.any([budget(), AbortSignal.timeout(options.timeout)]);
       const response = await guardedFetch(
         url,
         { headers: { "User-Agent": options.userAgent, Accept: accept }, signal },

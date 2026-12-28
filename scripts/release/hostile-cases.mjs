@@ -83,6 +83,28 @@ const apiCatalog = (...hrefs) => ({
     linkset: [{ anchor: "/api", "service-desc": hrefs.map((href) => ({ href })) }],
   }),
 });
+/** A site with an AI Catalog whose entries are MCP server cards. */
+const cataloged = (...entries) => ({
+  "/": HOME,
+  "/.well-known/ai-catalog.json": JSON.stringify({
+    entries: entries.map((entry) => ({ type: "application/mcp-server-card+json", ...entry })),
+  }),
+});
+const CLAIM = "urn:air:127.0.0.1:mcp:server";
+/** To the audited site, which is 127.0.0.1, `localhost` is another host. */
+const elsewhere = (origin, pathname) => `http://localhost:${new URL(origin).port}${pathname}`;
+const serverCard = (...urls) =>
+  JSON.stringify({ remotes: urls.map((url) => ({ type: "streamable-http", url })) });
+/** A catalog with one card at /pointer/card.json, and an MCP server at /pointer/mcp. */
+const declaring = (identifier, remotes) => ({
+  ...cataloged({ identifier, url: "/pointer/card.json" }),
+  "/pointer/card.json": (origin) => serverCard(...remotes(origin)),
+  "/pointer/mcp": {
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ jsonrpc: "2.0", id: 1, result: { supportedVersions: ["2026-07-28"] } }),
+  },
+});
+const working = (origin) => [elsewhere(origin, "/pointer/mcp")];
 /** An ordinary homepage with a Link header. */
 const pointing = (...targets) => ({ headers: { link: serviceDesc(...targets) }, body: HOME });
 const withHead = (head) =>
@@ -373,6 +395,65 @@ export const CASES = [
         headers: { "content-type": "application/json" },
         body: largeOtherFile,
       },
+    },
+  },
+
+  // MCP server cards. The first one leads to a server, so the others cannot pass for nothing.
+  {
+    name: "card of a real MCP server",
+    mustPass: ["mcp-discovery"],
+    site: declaring(CLAIM, working),
+  },
+  {
+    name: "card with the identifier of another domain",
+    notPassed: ["mcp-discovery"],
+    site: declaring("urn:air:other.test:mcp:server", working),
+  },
+  {
+    name: "card that names a metadata address",
+    notPassed: ["mcp-discovery"],
+    site: declaring(CLAIM, () => ["http://169.254.169.254/mcp"]),
+  },
+  {
+    name: "card with thousands of remotes",
+    notPassed: ["mcp-discovery"],
+    // The one that works comes after all the dead ones.
+    site: declaring(CLAIM, (origin) => [
+      ...Array.from({ length: 2_500 }, (_, i) => elsewhere(origin, `/pointer/dead${i}`)),
+      ...working(origin),
+    ]),
+  },
+  {
+    name: "slow cards and a slow declared address",
+    notPassed: ["mcp-discovery"],
+    site: {
+      ...cataloged(
+        {
+          identifier: CLAIM,
+          data: { remotes: [{ type: "streamable-http", url: "/pointer/silent" }] },
+        },
+        { identifier: CLAIM, url: "/pointer/trickle.json" },
+        { identifier: CLAIM, url: "/pointer/silent.json" },
+      ),
+      "/pointer/silent": STALL,
+      "/pointer/silent.json": STALL,
+      "/pointer/trickle.json": TRICKLE,
+    },
+    idle: true,
+    limits: { wall: 180 },
+  },
+  {
+    name: "oversized inline card",
+    notPassed: ["mcp-discovery"],
+    site: {
+      ...cataloged({
+        identifier: CLAIM,
+        data: {
+          remotes: [{ type: "streamable-http", url: "/pointer/mcp" }],
+          padding: "x".repeat(300_000),
+        },
+      }),
+      "/pointer/mcp": declaring(CLAIM, working)["/pointer/mcp"],
     },
   },
 

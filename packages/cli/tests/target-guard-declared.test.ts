@@ -23,6 +23,8 @@ let server: http.Server;
 let port: number;
 let pointer: string;
 let requests: string[] = [];
+/** The address that the server card of the AI Catalog declares. */
+let remote: string | undefined;
 beforeAll(async () => {
   server = http.createServer((request, response) => {
     requests.push(`${request.headers.host}${request.url}`);
@@ -34,6 +36,16 @@ beforeAll(async () => {
       response.end("<title>T</title><p>Hello</p>");
     } else if (request.url === "/hop") {
       response.writeHead(302, { location: `http://127.0.0.1:${port}/secret.json` }).end();
+    } else if (request.url === "/.well-known/ai-catalog.json" && remote) {
+      const entry = {
+        identifier: "urn:air:site.test:mcp:server",
+        type: "application/mcp-server-card+json",
+        data: { remotes: [{ type: "streamable-http", url: remote }] },
+      };
+      response.setHeader("content-type", "application/json");
+      response.end(JSON.stringify({ entries: [entry] }));
+    } else if (request.url === "/rpc") {
+      response.writeHead(401, { "www-authenticate": `Bearer resource_metadata="/prm"` }).end();
     } else if (request.url === "/secret.json") {
       response.end(SPEC);
     } else {
@@ -51,6 +63,7 @@ afterEach(() => {
   for (const guard of guards.splice(0)) guard.stop();
   dns.lookup = original;
   requests = [];
+  remote = undefined;
   vi.restoreAllMocks();
 });
 
@@ -118,5 +131,17 @@ describe("publicSiteGuard and a declared API file", () => {
     expect(asked).toContain(`http://127.0.0.1:${port}/secret.json`);
     expect(declared).toBeUndefined();
     expect(secrets()).toEqual([]);
+  });
+});
+
+describe("publicSiteGuard and a declared MCP server", () => {
+  it.each([
+    ["a host that may be reached", "api.test", true],
+    ["a private address", "127.0.0.1", false],
+  ])("judges %s", async (_label, host, reached) => {
+    remote = `http://${host}:${port}/rpc`;
+    const { declared } = await crawlWithPointer(`http://api.test:${port}/secret.json`);
+    expect(declared?.mcp?.url).toBe(reached ? remote : undefined);
+    expect(requests.includes(`${host}:${port}/rpc`)).toBe(reached);
   });
 });

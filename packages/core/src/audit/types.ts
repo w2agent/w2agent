@@ -188,11 +188,22 @@ export interface SiteMetadata {
       operations: number | null;
       partial: boolean;
     };
+    /**
+     * The MCP server that answered at an address from a server card of the AI Catalog. `cardUrl`
+     * is null for an inline card. `claimedBy` is the identifier of the catalog entry, or the
+     * address itself when it is on the audited site.
+     */
+    mcp?: { url: string; cardUrl: string | null; claimedBy: string };
   };
   mcpInit?: McpInitResult;
   mcpEndpoint?: string;
   /** Set only when no MCP endpoint was found and a candidate could not be checked. */
   mcpUnchecked?: McpUnchecked;
+  /**
+   * Set only when no MCP endpoint was found and one behind a login cannot be ruled out: an
+   * address or card could not be checked, or answered 401 without the MCP challenge.
+   */
+  mcpLoginUnknown?: true;
   multiUaResponses?: Record<string, MultiUaResponse>;
   /**
    * Per-page edge evidence. `edgeProbe[0]` is the homepage and its `results`

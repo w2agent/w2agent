@@ -9,15 +9,15 @@ import { stripWww } from "../shared/url-policy.js";
 import { CHALLENGE_BODY_PREFIX_BYTES } from "./errors.js";
 import { BOT_TOKENS } from "./shared/bot-tokens.js";
 import { detectChallenge } from "./shared/challenge.js";
-import { findDeclaredOpenapi } from "./shared/declared.js";
+import { findDeclaredOpenapi, lazyBudget } from "./shared/declared.js";
 import { isComparableControl } from "./shared/edge-evidence.js";
 import { isJsonContentType, mediaTypeEssence } from "./shared/json.js";
-import { probeMcpEndpoint } from "./shared/mcp-probe.js";
+import { type McpMissed, probeMcpEndpoint } from "./shared/mcp-probe.js";
+import { findDeclaredMcp } from "./shared/server-card.js";
 import type {
   AuditOptions,
   EdgeProbePage,
   FetchedPage,
-  McpUnchecked,
   MultiUaResponse,
   SiteMetadata,
 } from "./types.js";
@@ -458,25 +458,44 @@ export async function probeSiteMetadata(
   };
 
   onProgress?.("Probing MCP endpoints...");
-  const mcpMissed: { unchecked?: McpUnchecked } = {};
-  const [mcp, declaredOpenapi] = await Promise.all([
-    probeMcpEndpoint(baseUrl, homepageHtml, options, mcpMissed),
+  const mcpMissed: McpMissed = {};
+  const budget = lazyBudget();
+  const servedAt = (path: string) => wellKnownResults[wellKnownPaths.indexOf(path)]?.url;
+  // Declared servers come after the guessed addresses, so a declaration cannot lose a result.
+  const findMcp = async () => {
+    const guessed = await probeMcpEndpoint(baseUrl, homepageHtml, options, mcpMissed);
+    if (guessed) return { mcp: guessed, declared: undefined };
+    return findDeclaredMcp(metadata, options, budget, mcpMissed, {
+      catalog: servedAt("ai-catalog.json"),
+      ownCard: servedAt("mcp/server-card.json"),
+    });
+  };
+  const [{ mcp, declared: declaredMcp }, declaredOpenapi] = await Promise.all([
+    findMcp(),
     findDeclaredOpenapi(
       {
         baseUrl,
         homepage: homepage ?? { url, html: homepageHtml, headers: {} },
         apiCatalog: wellKnown["api-catalog"],
-        apiCatalogUrl: wellKnownResults[wellKnownPaths.indexOf("api-catalog")]?.url,
+        apiCatalogUrl: servedAt("api-catalog"),
       },
       options,
+      budget,
     ),
   ]);
-  if (declaredOpenapi) metadata.declared = { openapi: declaredOpenapi };
+  if (declaredOpenapi || declaredMcp) {
+    metadata.declared = {
+      ...(declaredOpenapi && { openapi: declaredOpenapi }),
+      ...(declaredMcp && { mcp: declaredMcp }),
+    };
+  }
   if (mcp) {
     metadata.mcpInit = mcp;
     metadata.mcpEndpoint = mcp.mcpEndpointUrl;
-  } else if (mcpMissed.unchecked) {
-    metadata.mcpUnchecked = mcpMissed.unchecked;
+  } else {
+    if (mcpMissed.unchecked) metadata.mcpUnchecked = mcpMissed.unchecked;
+    const { unchecked, declaredUnchecked, noChallenge } = mcpMissed;
+    if (unchecked || declaredUnchecked || noChallenge) metadata.mcpLoginUnknown = true;
   }
 
   onProgress?.("Simulating agent user-agents...");

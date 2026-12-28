@@ -132,3 +132,55 @@ Reviewed at `addbc21` by a fresh reviewer and by gpt-6.2-sol. Fixes in `6b36b0e`
 - No release run in the log. Answer: added above.
 
 implement-loop: slice 1 shipped 6b36b0e; remaining: [2, 3, 4, 5]
+
+## Slice 2, task 1: find the MCP server that a server card declares
+
+**Decisions**
+- New `audit/shared/server-card.ts`: catalog entries, one card loader (WeakMap by `metadata` object, then URL), remotes, claim rule. `mcp-probe.ts` only gained `probeDeclaredAddress`.
+- Declared servers are read after the guesses fail. One lazy 15 s budget (`lazyBudget`) is shared with the OpenAPI pointers.
+- A request that ran out of time is not kept by the loader, so the check can try it again. All other answers are kept.
+- The 3 entry cap counts per consumer: the check counts linked cards only (as before), the probe counts linked and inline ones.
+- An entry with a usable `url` is linked; else an object in `data` is inline.
+- `mcpLoginUnknown` is new and unread. `mcpUnchecked` still comes from the guesses only.
+- The `mcp-server-card` check now passes the default guard when the caller gives none.
+
+**Rejected**
+- `error` for a declared card that could not be checked: it removes a 0 from the denominator.
+- A hostname rule for card redirects: the design limits only declared addresses; the guard judges each card hop.
+- Claim by parent or subdomain: needs a public suffix list to be safe.
+- A second field on `declared` for every declared address: one confirmed server is what a reader needs.
+
+**Assumptions**
+- OpenAPI pointers can start the budget while the guesses run, so declared cards can get less than 15 s. The result is then `fail` with `mcpLoginUnknown`.
+- The claim is the website's own statement. A website can name a third party's server and get its score (spec §6.5).
+- `localhost` reaches a listener on 127.0.0.1 (hostile control). Seen on this machine only.
+- An identifier with a Unicode domain does not match the punycode hostname.
+
+**Deferred**
+- `mcp-server-card` does not read inline cards. Nested catalogs are not followed.
+- `AGENTS.md` of `generate` says "MCP server available" when `mcpInit.success`, so also for a declared server. It names no address. `declared` is read by no generator.
+- `oauth-discovery` and `mcp-auth` now can read a declared endpoint on another host, with the caller's guard only (none: native fetch, as before).
+- `pnpm release:hostile` not run. The new cases passed with the built CLI.
+
+**Touches**
+- Types: `SiteMetadata.declared.mcp`, `SiteMetadata.mcpLoginUnknown`.
+- `audit/crawler.ts`, `audit/shared/{declared,mcp-probe,server-card}.ts`, `audit/checks/{discovery,protocols}.ts`.
+- `scripts/release/hostile-cases.mjs`; rubric changelog, spec §6.0 and §6.5, checks, architecture, one check guide.
+
+### Task 1 fixes
+
+**Decisions**
+- OAuth discovery for a declared endpoint: own inputs first, the declared one only on outcome `none`, in the rest of the 15 s. A guessed endpoint keeps its precedence.
+- The default guard covers only what a declared server leads to (the second discovery run and `mcp-auth`), so the run on the website's own inputs is as before. Supersedes the note on native fetch above.
+- A declared server adds no `AGENTS.md` line: generator output does not change. Supersedes the `generate` note above.
+- Relative `remotes` of an inline card and of the website's own card resolve against the address after redirects. Catalog entry `url`s resolve as before, so the probe and the check ask the same address.
+
+**Assumptions**
+- The release case with the metadata address checks the result only, not the connection. The refusal rests on the unit tests.
+
+**Deferred**
+- Redirect targets of declared addresses are not deduplicated. Bounded by 3 addresses and the budget.
+- The website's own card that the crawler did not credit is requested a second time. One request.
+
+**Touches**
+- Also `audit/checks/agent-auth.ts`, `generate/agents-md.ts`.

@@ -1,7 +1,7 @@
 import { guardedFetch, type IsAllowedTarget, TargetNotAllowedError } from "../../shared/fetcher.js";
 import { removeElements, replaceTags } from "../../shared/html-scan.js";
 import { stripWww } from "../../shared/url-policy.js";
-import { describeDeclaredOpenapi } from "../shared/declared.js";
+import { defaultGuard, describeDeclaredOpenapi } from "../shared/declared.js";
 import { parseJsonObject } from "../shared/json.js";
 import {
   discoverOAuth,
@@ -224,49 +224,72 @@ function cachedPrmBodies(pages: object): PrmBodyCache {
   return prmBodyCache.get(pages)!;
 }
 
+/** A declared MCP server can be on any host, so requests that it leads to always have a guard. */
+function declaredGuard(
+  metadata: SiteMetadata,
+  isAllowedTarget?: IsAllowedTarget,
+): IsAllowedTarget | undefined {
+  if (isAllowedTarget || !metadata.declared?.mcp) return isAllowedTarget;
+  return defaultGuard(metadata.baseUrl);
+}
+
+/**
+ * A declared MCP server is asked only when the website's own resources lead to nothing, so that it
+ * cannot replace the website's own chain.
+ */
+async function discover(
+  pages: object,
+  metadata: SiteMetadata,
+  isAllowedTarget?: IsAllowedTarget,
+): Promise<OAuthDiscovery> {
+  const probes = await cachedApiProbes(pages, metadata, isAllowedTarget);
+  const own: ResourceProbe[] = probes.flatMap(({ url, probe }) =>
+    probe
+      ? [{ url, status: probe.status, wwwAuthenticate: probe.wwwAuthenticate || undefined }]
+      : [],
+  );
+  const init = metadata.mcpInit;
+  const mcp: ResourceProbe[] =
+    init?.status !== undefined
+      ? [
+          {
+            url: init.mcpEndpointUrl,
+            status: init.status,
+            wwwAuthenticate: init.rawHeaders?.["www-authenticate"],
+          },
+        ]
+      : [];
+  const declared = metadata.declared?.mcp !== undefined;
+  const end = Date.now() + OAUTH_DISCOVERY_BUDGET_MS;
+  const first = await discoverOAuth(
+    {
+      baseUrl: metadata.baseUrl,
+      resourceProbes: declared ? own : [...own, ...mcp],
+      wellKnownPrm: metadata.wellKnown["oauth-protected-resource"],
+      wellKnownAs: metadata.wellKnown["oauth-authorization-server"],
+    },
+    isAllowedTarget,
+    OAUTH_DISCOVERY_BUDGET_MS,
+    cachedPrmBodies(pages),
+  );
+  const left = end - Date.now();
+  if (!declared || first.outcome !== "none" || left <= 0) return first;
+  const second = await discoverOAuth(
+    { baseUrl: metadata.baseUrl, resourceProbes: mcp },
+    declaredGuard(metadata, isAllowedTarget),
+    left,
+    cachedPrmBodies(pages),
+  );
+  return { ...second, problems: [...new Set([...first.problems, ...second.problems])] };
+}
+
 function cachedDiscovery(
   pages: object,
   metadata: SiteMetadata,
   isAllowedTarget?: IsAllowedTarget,
 ): Promise<OAuthDiscovery> {
   if (!discoveryCache.has(pages)) {
-    discoveryCache.set(
-      pages,
-      cachedApiProbes(pages, metadata, isAllowedTarget).then((probes) =>
-        discoverOAuth(
-          {
-            baseUrl: metadata.baseUrl,
-            resourceProbes: [
-              ...probes.flatMap(({ url, probe }): ResourceProbe[] =>
-                probe
-                  ? [
-                      {
-                        url,
-                        status: probe.status,
-                        wwwAuthenticate: probe.wwwAuthenticate || undefined,
-                      },
-                    ]
-                  : [],
-              ),
-              ...(metadata.mcpInit?.status !== undefined
-                ? [
-                    {
-                      url: metadata.mcpInit.mcpEndpointUrl,
-                      status: metadata.mcpInit.status,
-                      wwwAuthenticate: metadata.mcpInit.rawHeaders?.["www-authenticate"],
-                    },
-                  ]
-                : []),
-            ],
-            wellKnownPrm: metadata.wellKnown["oauth-protected-resource"],
-            wellKnownAs: metadata.wellKnown["oauth-authorization-server"],
-          },
-          isAllowedTarget,
-          OAUTH_DISCOVERY_BUDGET_MS,
-          cachedPrmBodies(pages),
-        ),
-      ),
-    );
+    discoveryCache.set(pages, discover(pages, metadata, isAllowedTarget));
   }
   return discoveryCache.get(pages)!;
 }
@@ -544,7 +567,7 @@ const c1: Check = {
     const resolved = await resolveProtectedResource(
       endpoint,
       header,
-      ctx?.isAllowedTarget,
+      declaredGuard(metadata, ctx?.isAllowedTarget),
       OAUTH_DISCOVERY_BUDGET_MS,
       cachedPrmBodies(pages),
     );
