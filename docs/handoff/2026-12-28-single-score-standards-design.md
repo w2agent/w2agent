@@ -401,3 +401,44 @@ implement-loop: slice 2 shipped b43069f; remaining: [3, 4, 5]
 
 **Touches**
 - `checks/protocols.ts`, `checks/discovery.ts` (snippet `specVersion` 0.9), `shared/declared.ts`, two test files, `CHECKS.md`, spec, rubric changelog, three guides, `guides.generated.ts`.
+
+## Slice 3: gate result
+
+Reviewed at `8ebf318` by a fresh reviewer and by gpt-6.2-sol. Fixes in `b911777`, rechecked by gpt-6.2-sol. No task had its own review: none was in a risk category.
+
+**Evidence on `b911777`**
+- `turbo test` 16 of 16 tasks (core 4052 tests, CLI 522), lint, agent surfaces, release tests: all pass.
+- `pnpm release:hostile --jobs 4`: 126 cases, `PASS`. Three cases are new.
+- A test runs the real audit with all checks. The catalog check, the server card check and the WebMCP check can pass, fail or skip: overall score, category scores, top issues and warnings stay the same.
+- CLI audits (`--json --depth 10`) of 12 public websites, compared with saved scans of a second public scanner. Presence means "pass"; WebMCP is present when one of the two checks passes.
+
+| Website | AI Catalog | Server card | WebMCP | Agrees |
+|---|---|---|---|---|
+| allbirds.com | no | no | yes | 3 of 3 |
+| cloudflare.com | yes, 5 entries | yes, older shape | yes | 3 of 3 |
+| github.com | yes, 1 entry | yes | no | 3 of 3 |
+| supabase.com | yes, 7 entries | yes | no | 3 of 3 |
+| vercel.com | yes, 6 entries | no | yes | 3 of 3 |
+| w2agent.dev | yes, 2 entries, version 0.9 | yes | yes, a form | 3 of 3 |
+| anthropic.com, linear.app, mintlify.com, shopify.com, stripe.com, wikipedia.org | no | no | no | 18 of 18 |
+
+- No disagreement on presence. One difference in wording: where nothing is found, the other scanner reports `fail` and this audit `skip`, because these standards are optional.
+- The two tools can disagree on other websites: this audit reads script text and the other scanner runs the page.
+- Scored checks against the audits of slices 1 and 2 (9 websites): only response times, the `llms.txt` link check and, for anthropic.com, one page or probe that the website did not answer. A single audit of anthropic.com gave the earlier values again.
+
+**Rejected findings**
+- An inline card is reported before a valid card at the older well-known address: intended. The catalog is the discovery route of the standard, and the result is `pass` in both cases.
+- A catalog served as `text/plain` counts as absent: the crawler has this rule for every well-known JSON file.
+
+**Deferred findings**
+- A catalog over 1 MB is cut by the crawler without a mark. If the part before the cut is complete JSON, it passes. This needs padding of exactly that kind.
+- WebMCP: a call through parentheses or after a comment (`(window.toolManager).registerTool`), an alias with a non-ASCII name or over 64 characters, is not found. An alias of an expression that only reads the global (`window.toolManager && {}`) passes.
+- A dead `<link>` to an API-looking address gives points on `public-api`. Older rule; the texts now say it.
+- The limit of 3 kept problem strings of the catalog check has no test. The output is the same without it.
+
+**Trail flags of gpt-6.2-sol**
+- Task 2: no evidence for the origin-trial feature name of the new interface. Answer: true, listed there as an assumption. A registration in the code is found without it.
+- Task 2: the hostile run had no recorded result. Answer: added above.
+- Task 3: the states of the standards were not verified by that task. Answer: they were read at the sources on 2026-12-28 before the task: the MCP pull request and SEP file, the IANA registries for well-known addresses and link relations, the IETF datatracker, and the AI Catalog, Agent Skills and WebMCP documents. The Chrome trial state was not checked again.
+
+implement-loop: slice 3 shipped b911777; remaining: [4, 5]
