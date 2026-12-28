@@ -24,6 +24,15 @@ export const mcpDiscovery: Check = {
     };
 
     const endpoint = metadata.mcpEndpoint;
+    if (endpoint === undefined && metadata.mcpUnchecked) {
+      const { url, reason } = metadata.mcpUnchecked;
+      return {
+        ...base,
+        status: "error",
+        score: 0,
+        message: `Unmeasured — no MCP endpoint found, but ${url} ${reason}`,
+      };
+    }
     if (endpoint === undefined) {
       return {
         ...base,

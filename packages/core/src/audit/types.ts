@@ -112,6 +112,13 @@ export interface McpInitResult {
   transport?: "streamable-http" | "http+sse";
 }
 
+/** A possible MCP endpoint that gave no answer to judge, so "no MCP endpoint" is not known. */
+export interface McpUnchecked {
+  url: string;
+  /** Reads after the URL, e.g. "answered HTTP 429". */
+  reason: string;
+}
+
 export interface MultiUaResponse {
   /**
    * The BOT_TOKENS token this result was fetched under, e.g. "ChatGPT-User".
@@ -169,6 +176,8 @@ export interface SiteMetadata {
   openapi?: ParsedOpenAPISpec;
   mcpInit?: McpInitResult;
   mcpEndpoint?: string;
+  /** Set only when no MCP endpoint was found and a candidate could not be checked. */
+  mcpUnchecked?: McpUnchecked;
   multiUaResponses?: Record<string, MultiUaResponse>;
   /**
    * Per-page edge evidence. `edgeProbe[0]` is the homepage and its `results`

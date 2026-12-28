@@ -1,6 +1,6 @@
 import { guardedFetch } from "../../shared/fetcher.js";
 import { trimTrailingSlashes } from "../../shared/strings.js";
-import type { AuditOptions, McpInitResult } from "../types.js";
+import type { AuditOptions, McpInitResult, McpUnchecked } from "../types.js";
 import { bearerResourceMetadata } from "./oauth-parser.js";
 
 export const MCP_CANDIDATE_CAP = 5;
@@ -231,7 +231,25 @@ type ProbeContext = {
   apex: string;
   deadline: Deadline;
   options: Pick<AuditOptions, "isAllowedTarget">;
+  /** The first candidate that could not be checked. */
+  unchecked?: McpUnchecked;
 };
+
+const OUT_OF_TIME = "was not checked before the time budget ran out";
+
+function noteUnchecked(ctx: ProbeContext, url: string, reason: string): void {
+  ctx.unchecked ??= { url, reason };
+}
+
+/** A failed connection is an answer: most sites have no host `mcp.<domain>`. */
+function noteTimeout(ctx: ProbeContext, url: string, err: unknown): void {
+  if (err instanceof Error && err.name === "TimeoutError") noteUnchecked(ctx, url, "timed out");
+}
+
+/** 501 is left out: it is how a server without POST says so. */
+function isTemporaryStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status !== 501);
+}
 
 const MAX_MCP_REDIRECTS = 3;
 
@@ -243,7 +261,10 @@ async function send(
   let current = url;
   for (let hops = 0; ; hops++) {
     const remaining = ctx.deadline.end - Date.now();
-    if (remaining <= 0) return null;
+    if (remaining <= 0) {
+      noteUnchecked(ctx, current, OUT_OF_TIME);
+      return null;
+    }
     let response: Response;
     try {
       response = await guardedFetch(
@@ -255,8 +276,12 @@ async function send(
         },
         ctx.options.isAllowedTarget,
       );
-    } catch {
+    } catch (err) {
+      noteTimeout(ctx, current, err);
       return null;
+    }
+    if (isTemporaryStatus(response.status)) {
+      noteUnchecked(ctx, current, `answered HTTP ${response.status}`);
     }
     if (response.status < 300 || response.status >= 400) return { response, url: current };
 
@@ -350,15 +375,18 @@ async function probeCandidate(url: string, ctx: ProbeContext): Promise<McpInitRe
     return event?.event === "endpoint" && event.data.trim() !== ""
       ? resultFrom(sseSent.url, sse, "http+sse")
       : null;
-  } catch {
+  } catch (err) {
+    noteTimeout(ctx, url, err);
     return null;
   }
 }
 
+/** When no endpoint is found, `missed.unchecked` tells whether a candidate could not be checked. */
 export async function probeMcpEndpoint(
   baseUrl: string,
   homepageHtml: string,
   options: Pick<AuditOptions, "timeout" | "isAllowedTarget">,
+  missed: { unchecked?: McpUnchecked } = {},
 ): Promise<McpInitResult | undefined> {
   const timeout = options.timeout ?? 5000;
   const ctx: ProbeContext = {
@@ -370,9 +398,13 @@ export async function probeMcpEndpoint(
     options,
   };
   for (const url of buildMcpCandidates(baseUrl, homepageHtml)) {
-    if (Date.now() >= ctx.deadline.end) break;
+    if (Date.now() >= ctx.deadline.end) {
+      noteUnchecked(ctx, url, OUT_OF_TIME);
+      break;
+    }
     const result = await probeCandidate(url, ctx);
     if (result) return result;
   }
+  missed.unchecked = ctx.unchecked;
   return undefined;
 }

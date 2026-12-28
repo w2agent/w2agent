@@ -59,6 +59,8 @@ The §7.3 exception for adapter checks (carried from 2.0 without a §7 review) i
 
 **2026-12-28 — the sitemap fallback reads a sitemap index.** When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only.
 
+**2026-12-28 — `mcp-discovery` separates "could not check" from "none found".** The probe treated a candidate that timed out or answered 429 or 5xx like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found". Now, when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint. Can move: only a site where a candidate answers that way. Expected direction: up, as a 0 leaves the Agent Protocols denominator.
+
 ### Expected median delta
 
 This is reasoning, not a measurement.

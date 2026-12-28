@@ -15,6 +15,7 @@ import type {
   AuditOptions,
   EdgeProbePage,
   FetchedPage,
+  McpUnchecked,
   MultiUaResponse,
   SiteMetadata,
 } from "./types.js";
@@ -459,10 +460,13 @@ export async function probeSiteMetadata(
   };
 
   onProgress?.("Probing MCP endpoints...");
-  const mcp = await probeMcpEndpoint(baseUrl, homepageHtml, options);
+  const mcpMissed: { unchecked?: McpUnchecked } = {};
+  const mcp = await probeMcpEndpoint(baseUrl, homepageHtml, options, mcpMissed);
   if (mcp) {
     metadata.mcpInit = mcp;
     metadata.mcpEndpoint = mcp.mcpEndpointUrl;
+  } else if (mcpMissed.unchecked) {
+    metadata.mcpUnchecked = mcpMissed.unchecked;
   }
 
   onProgress?.("Simulating agent user-agents...");

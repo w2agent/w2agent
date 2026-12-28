@@ -616,6 +616,85 @@ describe("probeMcpEndpoint wall-clock budget", () => {
   });
 });
 
+describe("an MCP endpoint that could not be checked", () => {
+  const SITE = "https://example.com";
+  const LINKED = `${SITE}/x/mcp`;
+  const HOME = '<html><body><a href="/x/mcp">MCP</a></body></html>';
+  const timedOut = () => new DOMException("The operation timed out", "TimeoutError");
+
+  /** Every other candidate is a clear 404. */
+  async function audit(linked: Route) {
+    mockSite((url, call, init) => {
+      if (url.href === LINKED) return linked(url, call, init);
+      return url.pathname === "/" && url.hostname === "example.com" && call.method === "GET"
+        ? html(HOME)
+        : html("", 404);
+    });
+    const report = await runAudit(SITE, OPTIONS, undefined, allChecks);
+    return { report, check: checksById(report).get("mcp-discovery") };
+  }
+
+  it.each<[string, Route, string]>([
+    ["429", () => json({}, 429), "answered HTTP 429"],
+    ["500", () => json({}, 500), "answered HTTP 500"],
+    ["503", () => html("", 503), "answered HTTP 503"],
+    ["no answer", () => Promise.reject(timedOut()), "timed out"],
+    [
+      "a body that never ends",
+      () =>
+        new Response(new ReadableStream({ pull: () => Promise.reject(timedOut()) }), {
+          headers: { "content-type": "application/json" },
+        }),
+      "timed out",
+    ],
+    [
+      "429 only after server/discover",
+      (_url, call) => (rpcMethod(call) === "initialize" ? json({}, 429) : json({}, 400)),
+      "answered HTTP 429",
+    ],
+  ])("%s → unmeasured, not a zero score", async (_label, linked, reason) => {
+    const { report, check } = await audit(linked);
+    expect(check).toMatchObject({ status: "error", score: 0 });
+    expect(check?.message).toContain(`${LINKED} ${reason}`);
+    expect(report.warnings.find((w) => w.id === "unmeasured-checks")?.details).toContain(
+      "mcp-discovery",
+    );
+    expect(report.topIssues.map((i) => i.checkId)).not.toContain("mcp-discovery");
+  });
+
+  it.each<[string, Route]>([
+    ["404", () => html("", 404)],
+    ["403", () => html("", 403)],
+    ["501, a server without POST", () => html("", 501)],
+    ["no such host or no connection", () => Promise.reject(new TypeError("fetch failed"))],
+  ])("%s is an answer: no endpoint, score 0", async (_label, linked) => {
+    expect((await audit(linked)).check).toMatchObject({ status: "fail", score: 0 });
+  });
+
+  it("an endpoint found at a later candidate wins over one that could not be checked", async () => {
+    mockSite((url, call) => {
+      if (url.href === LINKED) return json({}, 429);
+      if (url.href === `${SITE}/mcp` && call.method === "POST") return json(DISCOVER_RESULT);
+      return url.pathname === "/" ? html(HOME) : html("", 404);
+    });
+    const metadata = await probeSiteMetadata(SITE, metaOptions);
+    expect(metadata.mcpUnchecked).toBeUndefined();
+    expect(mcpDiscovery.run([], metadata)).toMatchObject({ status: "pass", score: 100 });
+  });
+
+  it("candidates that the time budget leaves out are not reported as absent", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    // Each answer is a clear 404 that takes 2 of the 3 seconds.
+    mockSite((_url, call) => {
+      if (call.method === "POST") vi.setSystemTime(Date.now() + 2000);
+      return html("", 404);
+    });
+    const metadata = await probeSiteMetadata(SITE, metaOptions);
+    expect(metadata.mcpUnchecked?.reason).toMatch(/time budget/);
+    expect(mcpDiscovery.run([], metadata)).toMatchObject({ status: "error" });
+  });
+});
+
 describe("buildMcpCandidates", () => {
   it("orders same-site homepage hrefs first, then /mcp, mcp.<apex>/mcp, mcp.<apex>/ — deduped", () => {
     const homepage = `

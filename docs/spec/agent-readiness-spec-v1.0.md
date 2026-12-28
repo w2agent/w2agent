@@ -831,7 +831,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 #### `mcp-discovery` (weight 1.5, info)
 
-**What it measures.** Probes candidate MCP endpoints — same-site MCP links on the homepage, `/mcp`, `mcp.<domain>/mcp`, `mcp.<domain>/` — with `server/discover` (MCP 2026-07-28), falling back to `initialize` (2025-11-25) and then the legacy HTTP+SSE transport. Pass 100 = a handshake (or a modern protocol error) from a Streamable HTTP endpoint. Pass 75 = a 401 with a `WWW-Authenticate: Bearer` challenge carrying `resource_metadata` (auth-gated). Partial 50 = the deprecated HTTP+SSE transport only (auth-gated included). Fail 0 = no endpoint. The discovered endpoint becomes `metadata.mcpEndpoint`, the N/A sentinel for MCP-tier auth checks (§5).
+**What it measures.** Probes candidate MCP endpoints — same-site MCP links on the homepage, `/mcp`, `mcp.<domain>/mcp`, `mcp.<domain>/` — with `server/discover` (MCP 2026-07-28), falling back to `initialize` (2025-11-25) and then the legacy HTTP+SSE transport. Pass 100 = a handshake (or a modern protocol error) from a Streamable HTTP endpoint. Pass 75 = a 401 with a `WWW-Authenticate: Bearer` challenge carrying `resource_metadata` (auth-gated). Partial 50 = the deprecated HTTP+SSE transport only (auth-gated included). Fail 0 = no endpoint. `error` (unmeasured) = no endpoint was found and a candidate timed out, answered 429 or 5xx (except 501), or was not reached in the time budget. The discovered endpoint becomes `metadata.mcpEndpoint`, the N/A sentinel for MCP-tier auth checks (§5).
 
 **Maturity.** M1 (standardized, §7.1).
 
