@@ -117,7 +117,7 @@ interface DiscoveredPage {
 
 ## Known Limitations
 
-- **No `<sitemapindex>` support** — only flat `<urlset>` sitemaps parsed. Sites with sitemap index files (pointing to sub-sitemaps) get only link discovery.
+- **No `<sitemapindex>` support** — only flat `<urlset>` sitemaps parsed. Sites with sitemap index files (pointing to sub-sitemaps) get only link discovery. Exception: when a crawl has fewer than 3 pages, `fillFromSitemap` in `audit/crawler.ts` reads up to 5 child sitemaps, one level deep.
 - **Homepage-only link analysis** — internal link counts are from the homepage only. A page heavily linked from other pages but not the homepage gets `internalLinkCount: 0`.
 - **URL normalization mismatch** — sitemap URLs are not normalized (may have trailing slashes), link-discovered URLs have trailing slashes stripped. URLs found in both may not merge, causing split link counts.
 - **No robots.txt allow/disallow filtering** — pages blocked by robots.txt are discovered and selected but may fail to fetch. The fetch layer handles the 403/robots block.
