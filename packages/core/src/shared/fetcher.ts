@@ -233,7 +233,7 @@ async function readPrefixLenient(response: Response, maxBytes: number): Promise<
   return new TextDecoder().decode(buf);
 }
 
-function causeOf(err: unknown): string | undefined {
+export function causeOf(err: unknown): string | undefined {
   // DOMException carries a numeric legacy `code`, so read its name directly.
   if (err instanceof DOMException) return err.name;
   if (typeof err !== "object" || err === null) return undefined;

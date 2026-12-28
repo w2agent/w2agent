@@ -1,5 +1,6 @@
-import { guardedFetch } from "../../shared/fetcher.js";
+import { causeOf, guardedFetch } from "../../shared/fetcher.js";
 import { trimTrailingSlashes } from "../../shared/strings.js";
+import { fetchFailureKind } from "../errors.js";
 import type { AuditOptions, McpInitResult, McpUnchecked } from "../types.js";
 import { bearerResourceMetadata } from "./oauth-parser.js";
 
@@ -243,7 +244,9 @@ function noteUnchecked(ctx: ProbeContext, url: string, reason: string): void {
 
 /** A failed connection is an answer: most sites have no host `mcp.<domain>`. */
 function noteTimeout(ctx: ProbeContext, url: string, err: unknown): void {
-  if (err instanceof Error && err.name === "TimeoutError") noteUnchecked(ctx, url, "timed out");
+  if (fetchFailureKind({ cause: causeOf(err) }) === "timeout") {
+    noteUnchecked(ctx, url, "timed out");
+  }
 }
 
 /** 501 is left out: it is how a server without POST says so. */

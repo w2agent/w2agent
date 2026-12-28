@@ -640,6 +640,16 @@ describe("an MCP endpoint that could not be checked", () => {
     ["503", () => html("", 503), "answered HTTP 503"],
     ["no answer", () => Promise.reject(timedOut()), "timed out"],
     [
+      "a connection that times out",
+      () =>
+        Promise.reject(
+          new TypeError("fetch failed", {
+            cause: Object.assign(new Error("connect"), { code: "ETIMEDOUT" }),
+          }),
+        ),
+      "timed out",
+    ],
+    [
       "a body that never ends",
       () =>
         new Response(new ReadableStream({ pull: () => Promise.reject(timedOut()) }), {
@@ -666,7 +676,13 @@ describe("an MCP endpoint that could not be checked", () => {
     ["404", () => html("", 404)],
     ["403", () => html("", 403)],
     ["501, a server without POST", () => html("", 501)],
-    ["no such host or no connection", () => Promise.reject(new TypeError("fetch failed"))],
+    ...["ENOTFOUND", "ECONNREFUSED"].map((code): [string, Route] => [
+      code,
+      () =>
+        Promise.reject(
+          new TypeError("fetch failed", { cause: Object.assign(new Error(code), { code }) }),
+        ),
+    ]),
   ])("%s is an answer: no endpoint, score 0", async (_label, linked) => {
     expect((await audit(linked)).check).toMatchObject({ status: "fail", score: 0 });
   });
