@@ -53,6 +53,12 @@ The §7.3 exception for adapter checks (carried from 2.0 without a §7 review) i
 - `astro-sitemap-integration` and `nuxt-llms-module` still read well-known keys the probe never records (spec §6.11 limitations).
 - Forced `--platform` runs do not use detection.
 
+### Fixes after 3.2
+
+`RUBRIC_VERSION` is unchanged. Each entry names the sites whose score can move.
+
+**2026-12-28 — the sitemap fallback reads a sitemap index.** When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only.
+
 ### Expected median delta
 
 This is reasoning, not a measurement.

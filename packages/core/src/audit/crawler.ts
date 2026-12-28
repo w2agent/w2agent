@@ -637,6 +637,36 @@ function parseSitemapUrls(xml: string): string[] {
   ).filter(Boolean);
 }
 
+/** Child sitemaps that the fallback reads from one sitemap index. */
+const MAX_CHILD_SITEMAPS = 5;
+
+const isSitemapIndex = (xml: string) => /<sitemapindex[\s>]/i.test(xml);
+
+/** At least `wanted` page URLs from the child sitemaps of an index, when they list that many. */
+async function readChildSitemaps(
+  children: string[],
+  isPageUrl: (url: string) => boolean,
+  wanted: number,
+  options: AuditOptions,
+  outOfTime: () => boolean,
+): Promise<string[]> {
+  const urls = new Set<string>();
+  for (const child of children.slice(0, MAX_CHILD_SITEMAPS)) {
+    if (urls.size >= wanted || outOfTime()) break;
+    const file = await fetchText(child, options);
+    if (file?.status !== 200 || isSitemapIndex(file.text)) continue;
+    for (const u of parseSitemapUrls(file.text)) if (isPageUrl(u)) urls.add(u);
+  }
+  return [...urls];
+}
+
+/** A sitemap can list feeds, PDFs and other files. The checks would score them as pages without markup. */
+function isHtmlPage({ headers, html }: FetchedPage): boolean {
+  const type = mediaTypeEssence(headers["content-type"] ?? "");
+  if (type) return type === "text/html" || type === "application/xhtml+xml";
+  return /<(!doctype html|html|head|body)\b/i.test(html.slice(0, 4096));
+}
+
 async function fillFromSitemap(
   pages: FetchedPage[],
   sitemapXml: string,
@@ -651,28 +681,32 @@ async function fillFromSitemap(
   const remaining = Math.min(options.maxPages - pages.length, 5);
   if (remaining <= 0) return;
 
-  const urls = parseSitemapUrls(sitemapXml);
+  const fallbackBudget = Math.min((options.timeout ?? 5000) * 3, 15000);
+  const start = Date.now();
+  const outOfTime = () => Date.now() - start > fallbackBudget;
+
   const seen = new Set(pages.map((p) => p.url));
   const baseHost = new URL(baseUrl).hostname.replace(/^www\./, "");
 
-  const candidates = urls
-    .filter((u) => {
-      try {
-        const h = new URL(u).hostname;
-        return (h === baseHost || h.endsWith(`.${baseHost}`)) && !seen.has(u);
-      } catch {
-        return false;
-      }
-    })
-    .filter((u) => new URL(u).pathname.length > 1)
-    .slice(0, remaining);
+  const isCandidate = (u: string) => {
+    try {
+      const { hostname, pathname } = new URL(u);
+      const isSameSite = hostname === baseHost || hostname.endsWith(`.${baseHost}`);
+      return isSameSite && !seen.has(u) && pathname.length > 1;
+    } catch {
+      return false;
+    }
+  };
 
-  const fallbackBudget = Math.min((options.timeout ?? 5000) * 3, 15000);
-  const start = Date.now();
-  for (const u of candidates) {
-    if (Date.now() - start > fallbackBudget) break;
+  const listed = parseSitemapUrls(sitemapXml).filter(isCandidate);
+  const urls = isSitemapIndex(sitemapXml)
+    ? await readChildSitemaps(listed, isCandidate, remaining, options, outOfTime)
+    : listed;
+
+  for (const u of urls.slice(0, remaining)) {
+    if (outOfTime()) break;
     const page = cached?.(u) ?? (await fetchPage(u, options));
-    if (page.status >= 200 && page.status < 300) {
+    if (page.status >= 200 && page.status < 300 && isHtmlPage(page)) {
       pages.push(page);
     }
   }
