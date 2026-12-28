@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { discoverPages } from "../crawl/discovery.js";
 import { selectPages } from "../crawl/strategy.js";
 import { fetchPage, fetchText, guardedFetch } from "../shared/fetcher.js";
-import { elementRanges } from "../shared/html-scan.js";
+import { elementRanges, rootElementName } from "../shared/html-scan.js";
 import { probeOpenAPIPaths } from "../shared/openapi.js";
 import { parseRobots } from "../shared/robots.js";
 import { CHALLENGE_BODY_PREFIX_BYTES } from "./errors.js";
@@ -644,7 +644,10 @@ function parseSitemapUrls(xml: string): string[] {
 /** Child sitemaps that the fallback reads from one sitemap index. */
 const MAX_CHILD_SITEMAPS = 5;
 
-const isSitemapIndex = (xml: string) => /<sitemapindex[\s>]/i.test(xml);
+const isSitemapIndex = (xml: string) => rootElementName(xml)?.toLowerCase() === "sitemapindex";
+
+/** Child sitemaps of a shop often have a query string, such as `?from=1&amp;to=9`. */
+const decodeAmpersands = (url: string) => url.replace(/&(amp|#38);/g, "&");
 
 /** At least `wanted` page URLs from the child sitemaps of an index, when they list that many. */
 async function readChildSitemaps(
@@ -655,17 +658,24 @@ async function readChildSitemaps(
   outOfTime: () => boolean,
 ): Promise<string[]> {
   const urls = new Set<string>();
-  for (const child of children.slice(0, MAX_CHILD_SITEMAPS)) {
+  for (const child of children.slice(0, MAX_CHILD_SITEMAPS).map(decodeAmpersands)) {
     if (urls.size >= wanted || outOfTime()) break;
     const file = await fetchText(child, options);
     if (file?.status !== 200 || isSitemapIndex(file.text)) continue;
-    for (const u of parseSitemapUrls(file.text)) if (isPageUrl(u)) urls.add(u);
+    for (const u of parseSitemapUrls(file.text).map(decodeAmpersands)) {
+      if (isPageUrl(u)) urls.add(u);
+    }
   }
   return [...urls];
 }
 
+const XML_ROOTS = new Set(["rss", "feed", "rdf:rdf", "urlset", "sitemapindex"]);
+
 /** A sitemap can list feeds, PDFs and other files. The checks would score them as pages without markup. */
 function isHtmlPage({ headers, html }: FetchedPage): boolean {
+  // Some servers send XML as text/html.
+  const root = rootElementName(html)?.toLowerCase();
+  if (root && root !== "html" && (XML_ROOTS.has(root) || /^\s*<\?xml/i.test(html))) return false;
   const type = mediaTypeEssence(headers["content-type"] ?? "");
   if (type) return type === "text/html" || type === "application/xhtml+xml";
   return /<(!doctype html|html|head|body)\b/i.test(html.slice(0, 4096));

@@ -131,6 +131,28 @@ describe("sitemap fallback with a sitemap index", () => {
   });
 });
 
+describe("sitemap fallback and the sitemap text", () => {
+  it("a sitemap that names <sitemapindex> in a comment is still a list of pages", async () => {
+    const url = "https://www.shop.test/item";
+    const { found } = await crawl({
+      "/sitemap.xml": xml(
+        `<urlset><!-- not a <sitemapindex> --><url><loc>${url}</loc></url></urlset>`,
+      ),
+      [url]: page,
+    });
+    expect(found).toEqual([url]);
+  });
+
+  it("decodes & in the URLs of an index and its child sitemaps", async () => {
+    const { found } = await crawl({
+      "/sitemap.xml": index(`${SITE}/sm.xml?from=1&amp;to=9`),
+      "/sm.xml?from=1&to=9": urlset(`${SITE}/a?b=1&#38;c=2`),
+      "/a?b=1&c=2": page,
+    });
+    expect(found).toEqual(["/a?b=1&c=2"]);
+  });
+});
+
 describe("sitemap fallback and responses that are not pages", () => {
   it.each<[string, Route, boolean]>([
     ["text/html", page, true],
@@ -140,6 +162,14 @@ describe("sitemap fallback and responses that are not pages", () => {
     ["application/pdf", typed("%PDF-1.7", "application/pdf"), false],
     ["text/plain", typed("notes", "text/plain"), false],
     ["no type and an XML body", untyped("<urlset></urlset>"), false],
+    ["no type and a feed", untyped("<feed><body>News</body></feed>"), false],
+    ["XML sent as text/html", typed('<?xml version="1.0"?><note/>', "text/html"), false],
+    ["a feed sent as text/html", typed("<rss></rss>", "text/html"), false],
+    [
+      "XHTML with an XML declaration",
+      typed(`<?xml version="1.0"?>${HTML.replace("<!doctype html>", "")}`, "text/html"),
+      true,
+    ],
   ])("%s", async (_label, route, counted) => {
     // On another host of the site, so that only the fallback requests it.
     const url = "https://www.shop.test/item";
