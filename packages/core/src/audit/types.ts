@@ -59,7 +59,7 @@ export interface AuditWarning {
   details?: string;
 }
 
-export const RUBRIC_VERSION = "3.2";
+export const RUBRIC_VERSION = "3.3";
 
 export interface AuditReport {
   url: string;

@@ -46,7 +46,7 @@ URL
 
 ### Step-by-step
 
-1. **Crawl** (`packages/core/src/audit/crawler.ts`): Fetches homepage, robots.txt, sitemap.xml, llms.txt, .well-known files, and OpenAPI probes in parallel. Then discovers and selects additional pages using smart scoring (`discoverPages()` + `selectPages()`). Respects `Crawl-delay` from robots.txt (capped at 10s).
+1. **Crawl** (`packages/core/src/audit/crawler.ts`): Fetches homepage, robots.txt, sitemap.xml, llms.txt, .well-known files, and OpenAPI probes in parallel. It then reads the OpenAPI file that the website declares (`service-desc` links and API catalogs, `audit/shared/declared.ts`). Then discovers and selects additional pages using smart scoring (`discoverPages()` + `selectPages()`). Respects `Crawl-delay` from robots.txt (capped at 10s).
 
    Checks read a page through `parsePage(page)` (`packages/core/src/shared/html-parser.ts`), which parses it once per audit. All HTML goes through `loadHtml()` in `packages/core/src/shared/dom.ts`: it enforces the limits on depth, elements and attributes. Read `robots.txt` rules through `parseRobots()` in `packages/core/src/shared/robots.ts`, not robots-parser directly. Do not import an HTML parser elsewhere, and do not scan page source with a regular expression that can restart at every `<`; use `packages/core/src/shared/html-scan.ts`.
 

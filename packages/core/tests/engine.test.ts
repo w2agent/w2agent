@@ -237,8 +237,8 @@ describe("NA semantics", () => {
     expect(computeOverallScore(categories)).toBe(100);
   });
 
-  it("RUBRIC_VERSION is 3.2 and the package index re-exports that same constant", () => {
-    expect(RUBRIC_VERSION).toBe("3.2");
+  it("RUBRIC_VERSION is 3.3 and the package index re-exports that same constant", () => {
+    expect(RUBRIC_VERSION).toBe("3.3");
     expect(indexRubricVersion).toBe(RUBRIC_VERSION);
   });
 

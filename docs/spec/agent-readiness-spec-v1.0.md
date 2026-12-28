@@ -1,14 +1,14 @@
 # Agent-Readiness Score — Methodology Specification
 
-> Version 1.2. Mechanical catalog of every check, every weight, the scoring algorithm, the NA cascade, audit-level failure handling, the emerging-standards policy, **and per-check rationale** (how each check detects its signal, its evidence boundary, the maturity of the standard it measures, why it earns its weight, where it came from, and what it doesn't catch).
+> Version 1.3. Mechanical catalog of every check, every weight, the scoring algorithm, the NA cascade, audit-level failure handling, the emerging-standards policy, **and per-check rationale** (how each check detects its signal, its evidence boundary, the maturity of the standard it measures, why it earns its weight, where it came from, and what it doesn't catch).
 
 | Field | Value |
 |---|---|
-| Spec version | 1.2 |
-| Engine version | `RUBRIC_VERSION = "3.2"` in `packages/core/src/audit/types.ts`, exported from the `@w2agent/core` package index |
-| Status | Published 2026-09-17 (v1.0) · revised 2026-10-16 (v1.1, rubric 3.1) · revised 2026-11-17 (v1.2, rubric 3.2) |
-| Created | 2026-05-07 (v0.1) · rationale layer 2026-05-08 (v0.2) · rubric 3.0 update 2026-09-14 (v1.0-draft) · published 2026-09-17 (v1.0) · rubric 3.1 revision 2026-10-16 (v1.1) · rubric 3.2 revision 2026-11-17 (v1.2) |
-| Implements | `@w2agent/core` 0.2.0 audit engine, rubric 3.2 |
+| Spec version | 1.3 |
+| Engine version | `RUBRIC_VERSION = "3.3"` in `packages/core/src/audit/types.ts`, exported from the `@w2agent/core` package index |
+| Status | Published 2026-09-17 (v1.0) · revised 2026-10-16 (v1.1, rubric 3.1) · revised 2026-11-17 (v1.2, rubric 3.2) · revised 2026-12-28 (v1.3, rubric 3.3) |
+| Created | 2026-05-07 (v0.1) · rationale layer 2026-05-08 (v0.2) · rubric 3.0 update 2026-09-14 (v1.0-draft) · published 2026-09-17 (v1.0) · rubric 3.1 revision 2026-10-16 (v1.1) · rubric 3.2 revision 2026-11-17 (v1.2) · rubric 3.3 revision 2026-12-28 (v1.3) |
+| Implements | `@w2agent/core` 0.2.0 audit engine, rubric 3.3 |
 | Canonical copy | `docs/spec/agent-readiness-spec-v1.0.md` in the w2agent OSS repo ([github.com/w2agent/w2agent](https://github.com/w2agent/w2agent/blob/main/docs/spec/agent-readiness-spec-v1.0.md)); the w2agent platform renders a copy at `/methodology`, kept byte-identical by the platform's `scripts/sync-spec.ts` (`--check` exits non-zero when the copies differ) |
 | License | Spec text: Creative Commons Attribution 4.0 International (CC BY 4.0), see [`docs/spec/LICENSE`](https://github.com/w2agent/w2agent/blob/main/docs/spec/LICENSE). Engine code keeps the repo's own license |
 | Rubric changelog | `docs/RUBRIC-CHANGELOG.md` in the OSS repo: every check, weight and detection change per rubric version |
@@ -32,7 +32,7 @@
 
 ## 2. Versioning
 
-The implemented rubric is identified by a single string constant `RUBRIC_VERSION`, defined in `packages/core/src/audit/types.ts` and exported from the `@w2agent/core` package index. Current value: **`"3.2"`**. The w2agent platform (a separate, private repo) imports it (`lib/rubric.ts`) and keeps no copy of its own.
+The implemented rubric is identified by a single string constant `RUBRIC_VERSION`, defined in `packages/core/src/audit/types.ts` and exported from the `@w2agent/core` package index. Current value: **`"3.3"`**. The w2agent platform (a separate, private repo) imports it (`lib/rubric.ts`) and keeps no copy of its own.
 
 Every score persisted by the platform in its `audit_history` table is tagged with the rubric version that produced it. Successful-audit rows written since platform migration `0029` also store each check's `{ status, score }` in `check_results`. This is the basis for "are we improving?" — comparisons are valid only when the rubric version is held constant. A comparison across versions runs both engines on the same sites (platform `scripts/rescore-all.ts --rubric-compare`).
 
@@ -44,7 +44,7 @@ Every score persisted by the platform in its `audit_history` table is tagged wit
 | minor | A detection fix that changes pass rates without changing what the check is meant to measure |
 | patch | Messages or `fixSnippet` text only |
 
-Every bump MUST get an entry in the OSS repo's `docs/RUBRIC-CHANGELOG.md` that lists each changed check (old and new weight, action, rationale) and states the expected median score delta; before a cutover the entry also records the measured delta. The 3.0 entry is the reference for everything in §3, §5 and §6 that differs from 2.0; the 3.1 and 3.2 entries list the detection fixes since.
+Every bump MUST get an entry in the OSS repo's `docs/RUBRIC-CHANGELOG.md` that lists each changed check (old and new weight, action, rationale) and states the expected median score delta; before a cutover the entry also records the measured delta. The 3.0 entry is the reference for everything in §3, §5 and §6 that differs from 2.0; the 3.1, 3.2 and 3.3 entries list the detection changes since.
 
 Adding a check at weight 0 with `tracked: true` does not bump the version: it is excluded from category renormalization, so it moves no score. It is logged under the current version's "tracked additions" heading in `RUBRIC-CHANGELOG.md` and becomes a version event when it is promoted (§7.2). The same holds for a detection change confined to a tracked check.
 
@@ -221,7 +221,7 @@ Weight `0 (tracked)` marks a tracked check (§3.1). Each category table lists ev
 
 A check is a pure function of the crawled pages, the site metadata probed before the checks run, and (for a few checks) requests of its own. Reproducing a check means reproducing these inputs.
 
-- **Declared crawler.** Page fetches, the robots.txt / sitemap / llms.txt / well-known / OpenAPI probes and the multi-UA control are sent with the user-agent `w2agent/0.1 (+https://w2agent.dev)`. The MCP endpoint probe and requests a check makes on its own (portal, API, OAuth, server-card, script and markdown probes) send no explicit user-agent, so the HTTP client's default applies, unless the check states otherwise. Every request and redirect hop can be refused by the caller's fetch allow-hook (the platform refuses private and metadata addresses); a refused request counts as no response.
+- **Declared crawler.** Page fetches, the robots.txt / sitemap / llms.txt / well-known / OpenAPI probes, the requests for declared API files and the multi-UA control are sent with the user-agent `w2agent/0.1 (+https://w2agent.dev)`. The MCP endpoint probe and requests a check makes on its own (portal, API, OAuth, server-card, script and markdown probes) send no explicit user-agent, so the HTTP client's default applies, unless the check states otherwise. Every request and redirect hop can be refused by the caller's fetch allow-hook (the platform refuses private and metadata addresses); a refused request counts as no response.
 - **Crawl profile.** The platform audits with `maxPages = 10` and a 10 s per-request timeout (`AUDIT_CRAWL_PROFILE`); the CLI default is 20 pages. The homepage is page 0. Further pages are selected from `/sitemap.xml` and homepage links, fetched with 3 in parallel and at least 200 ms between request starts (raised to robots.txt `Crawl-delay`, capped at 10 s). Pages with no response are dropped. When fewer than 3 pages result and a sitemap exists, up to 5 same-site sitemap URLs are added within a `min(timeout × 3, 15 s)` budget. If `/sitemap.xml` is a sitemap index, these URLs come from its child sitemaps (at most 5 are read, one level deep, in the same budget). A response that is not HTML is not added. "Pages" in §6 means this set.
 - **Visible text.** Where a check reads page text (`answer-first`, `token-efficiency`, `content-length`, `faq-content`, `citation-readiness`, `no-js-dependency`), the text is the `<body>` text with every `script`, `style`, `noscript` and `template` subtree removed, whitespace collapsed. Words are whitespace-separated runs of it. Content checks read what a rendering browser shows, so `noscript` content, which is mostly "enable JavaScript" banners and tracking pixels, is excluded. `no-js-dependency` is the exception: it measures the no-JS view, so it adds the words of `noscript` content to the visible word count (§6.6). Each `noscript` body is re-parsed as an HTML fragment and read like visible text: character references are decoded and `template`, `script` and `style` content is skipped. Markup-based checks (JSON-LD, `blockquote`, `time[datetime]`, WebMCP forms) read the full DOM and are not affected. Developer-portal text (§6.7) is a separate extraction and is not visible text.
 - **Inline code versus data.** A `<script>` is treated as code only when its `type` is absent or a JavaScript type (`text/javascript`, `application/javascript`, `module`, the `x-` and `ecmascript` variants, `text/rocketscript`, `text/partytown`), after media-type parameters and a leading hex prefix (Rocket Loader) are removed, and its content does not start with `self.__next_f.push(` (Next.js flight data, which serializes page prose). `application/json`, `application/ld+json`, `importmap`, `speculationrules` and other `text/x-*` types are data. Checks that look for tokens in inline scripts (`webmcp-imperative`, ecommerce platform detection) read code scripts only.
@@ -231,6 +231,12 @@ A check is a pure function of the crawled pages, the site metadata probed before
   - `/sitemap.xml` is kept on any HTTP 200. robots.txt `Sitemap:` directives are not followed.
   - Well-known files: `agent-card.json`, `ucp`, `oauth-authorization-server`, `oauth-protected-resource`, `http-message-signatures-directory`, `api-catalog`, `ai-catalog.json`, `mcp/server-card.json`, `tdmrep.json`, under the catch-all rule below.
   - OpenAPI discovery (common spec paths plus homepage links), the MCP endpoint probe (§6.5 `mcp-discovery`) and the multi-UA pass (§6.1, probe set).
+  - Declared API files (below).
+- **Declared API files** (`findDeclaredOpenapi` in `packages/core/src/audit/shared/declared.ts`). The result is evidence for `public-api`, `openapi-spec` and `api-endpoints` only. `generate` runs the same metadata probes, so it also requests the declared addresses (up to 15 s more), but its generators do not read the result. A pointer alone earns nothing.
+  - *Pointers, in this order:* (1) `service-desc` links of the homepage, from the `Link` header (RFC 8288; a link with an `anchor` is ignored) and then from `<link>` elements in the HTML head; (2) `service-desc` entries of `/.well-known/api-catalog` (RFC 9727, linkset of RFC 9264), when that file is credited by the rule below; (3) the same entries of the catalogs that the homepage names with `api-catalog` links, header first. A linked catalog needs a 200 answer and a linkset; its content type is not checked. Relative addresses resolve against the address of the homepage after redirects (`<base href>` for HTML links), or of the catalog.
+  - *Accepted target:* it answers 200 with a JSON object that has a non-empty `openapi` or `swagger` string and at least one path starting with `/` that has an operation. The content type and the server address in the file are not checked. The first accepted target ends the search.
+  - *Limits:* 5 distinct target addresses; 2 linked catalogs; 100 pointers read per source and relation; addresses over 8,192 characters, addresses with credentials and addresses that are not `http(s)` are ignored; 15 s for all pointer requests together and the request timeout for each; no retries. Of a file over 1 MB only the first 1 MB is read, closed at the last complete value; it counts when that part has the version and an operation.
+  - *Hosts:* a target can be on another host, because the website claims that service as its own. The caller's fetch allow-hook judges every request and redirect. Without one, a public website cannot point at a private host, and a private website cannot point at a metadata address; this judges the host name, not the address it resolves to.
 
 `ai-agent-access`, `edge-agent-access`, the `reach-*` checks and the site-type robots checks read these inputs only; other checks that make requests of their own state them.
 
@@ -297,7 +303,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Evidence boundary.** `/sitemap.xml` only: a sitemap declared solely through a robots.txt `Sitemap:` directive, or served at another path, is not fetched and fails. Substring match, not XML parsing: an empty `<urlset>` passes (no minimum URL count), and so does any 200 body that contains the root tag.
 
-**Known limitations.** Doesn't follow robots.txt `Sitemap:` directives, which the sitemaps protocol explicitly allows — a real miss for sites that publish only there. Doesn't validate sitemap freshness, URL count, or whether listed URLs are reachable. Doesn't follow a sitemap index to its sub-sitemaps.
+**Known limitations.** Doesn't follow robots.txt `Sitemap:` directives, which the sitemaps protocol explicitly allows — a real miss for sites that publish only there. Doesn't validate sitemap freshness, URL count, or whether listed URLs are reachable. This check doesn't follow a sitemap index to its sub-sitemaps (the crawl does, for extra pages, §6.0).
 
 #### `response-time` (weight 1.0, warning)
 
@@ -819,7 +825,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 | ID | Weight | Severity | Maturity | What it measures |
 |---|---:|---|---|---|
 | `mcp-discovery` | 1.5 | info | M1 | MCP endpoint found via homepage links, `/mcp` or `mcp.<domain>`, confirmed by a handshake or an OAuth 401 challenge |
-| `api-endpoints` | 1.0 | info | H | Links on crawled pages to OpenAPI, Swagger, GraphQL or API docs, or `<link rel="api">` |
+| `api-endpoints` | 1.0 | info | H | Links on crawled pages to OpenAPI, Swagger, GraphQL or API docs, `<link rel="api">`, or a declared OpenAPI file |
 | `forms-structured` | 1.0 | info | M1 | Share of forms whose fields all have a name and a label |
 | `well-known-ucp` | 0.5 | info | M2 | `/.well-known/ucp` profile with `ucp.version`, `services` and `payment_handlers` (N/A unless ecommerce) |
 | `action-schemas` | 1.0 | info | M2 | Number of pages with JSON-LD `potentialAction`, `SearchAction` or `OrderAction` |
@@ -847,7 +853,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 #### `api-endpoints` (weight 1.0, info)
 
-**What it measures.** Scans every `<a href>` on every crawled page. An indicator is a link whose `href` contains `openapi`, `swagger`, `api-docs` or `graphql`, or whose text matches `\b(rest|graphql)\s+api\b` or `\bapi\s+(reference|docs?|documentation|explorer)\b` (case-insensitive); a page with a `<link rel="api">` element also counts. Any indicator → pass 100; none → fail 0.
+**What it measures.** Scans every `<a href>` on every crawled page. An indicator is a link whose `href` contains `openapi`, `swagger`, `api-docs` or `graphql`, or whose text matches `\b(rest|graphql)\s+api\b` or `\bapi\s+(reference|docs?|documentation|explorer)\b` (case-insensitive); a page with a `<link rel="api">` element also counts. Any indicator → pass 100. With no indicator, a declared OpenAPI file (§6.0) → pass 100, and the message names its host; otherwise fail 0.
 
 **Maturity.** H (heuristic with no external standard, §7.1).
 
@@ -857,7 +863,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Provenance.** No spec — observed convention. The "API reference" link-text pattern was added 2026-05-07 after Stripe scoring miss (Stripe's homepage links to "API reference" but not to a `openapi.json` URL).
 
-**Evidence boundary.** Single indicator suffices for pass — we don't require multiple. Binary. Link targets are not fetched, so a dead "API docs" link still passes.
+**Evidence boundary.** Single indicator suffices for pass — we don't require multiple. Binary. Link targets are not fetched, so a dead "API docs" link still passes. A declared file is different: it is fetched and must be an OpenAPI document with an operation (§6.0).
 
 **Known limitations.** Only the crawled pages are scanned — a site that surfaces its API only deeper than the crawl reaches registers fail. Substring matching on `href` is loose (any URL containing `graphql`, such as a blog post slug, counts). SPA-rendered pages whose links are hydrated client-side are penalized (F3).
 
@@ -1130,15 +1136,15 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 | ID | Weight | Severity | Maturity | What it measures |
 |---|---:|---|---|---|
-| `public-api` | 2.0 | info | H | An API probe answers 2xx/4xx with a JSON or YAML content type, or the homepage links to `/api` paths or the `api.` host |
-| `openapi-spec` | 2.0 | info | M1 | An OpenAPI/Swagger JSON document was discovered, with at least one operation |
+| `public-api` | 2.0 | info | H | An API probe answers 2xx/4xx with a JSON or YAML content type, the homepage links to `/api` paths or the `api.` host, or an OpenAPI file is declared |
+| `openapi-spec` | 2.0 | info | M1 | An OpenAPI/Swagger JSON document was discovered or declared, with at least one operation |
 | `developer-portal` | 2.0 | info | H | The portal probe found a page, with ≥ 1000 characters of text for a pass |
 | `agent-auth-docs` | 2.0 | info | H | Portal, key-docs and homepage text pair API-key/OAuth/rate-limit terms with agent/bot/scope/permission/token terms |
 | `scoped-permissions` | 1.5 | info | H | Portal and key-docs text show scope syntax, scope wording or graduated-access vocabulary |
 
 ##### `public-api` (weight 2.0, info)
 
-**What it measures.** Reads the two API probes (above). Pass 100 = either answers 2xx or 4xx with a `Content-Type` containing `json` or `yaml` (a real API correctly returns 4xx with a structured error when called without auth). Otherwise counts, in the homepage HTML (lower-cased), `href` values containing `/api/` or ending in `/api`, plus `href` values containing `api.<host>`: 3 or more → pass 100; 1–2 → partial 50; 0 → fail 0.
+**What it measures.** Reads the two API probes (above). Pass 100 = either answers 2xx or 4xx with a `Content-Type` containing `json` or `yaml` (a real API correctly returns 4xx with a structured error when called without auth). Otherwise counts, in the homepage HTML (lower-cased), `href` values containing `/api/` or ending in `/api`, plus `href` values containing `api.<host>`: 3 or more → pass 100. Otherwise a declared OpenAPI file (§6.0) → pass 100, and the message names its host. Otherwise 1–2 links → partial 50; 0 → fail 0.
 
 **Maturity.** H (heuristic with no external standard, §7.1).
 
@@ -1148,13 +1154,13 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 **Provenance.** Convention rather than spec — `/api/` and `api.<host>` are observed defaults across major SaaS platforms (Stripe, Twilio, GitHub, OpenAI all match). Not standards-track.
 
-**Evidence boundary.** Content type and status only; the body is not parsed. The `api.` host is formed from the last two labels of the audited host, so on a `.co.uk`-style domain it points at the wrong host. The link count reads the homepage only.
+**Evidence boundary.** For the API probes, content type and status only; the body is not parsed. A declared file is parsed (§6.0). The `api.` host is formed from the last two labels of the audited host, so on a `.co.uk`-style domain it points at the wrong host. The link count reads the homepage only.
 
-**Known limitations.** Sites that serve their API only from another subdomain (e.g., `developers.<host>`, `cloud.<host>/api`) may register as fail. A JSON 404 at `/api/` from a generic web framework passes. Doesn't validate the API responds usefully — only that *something* structured is at the conventional path.
+**Known limitations.** Sites that serve their API only from another subdomain (e.g., `developers.<host>`, `cloud.<host>/api`) and declare no OpenAPI file for it may register as fail. A JSON 404 at `/api/` from a generic web framework passes. Doesn't validate the API responds usefully — only that *something* structured is at the conventional path.
 
 ##### `openapi-spec` (weight 2.0, info)
 
-**What it measures.** Whether the audited site exposes an OpenAPI/Swagger specification with at least one endpoint defined. Spec discovery happens upstream during crawling; this check reads `metadata.openapi`. Pass = ≥1 endpoint. Partial = spec found but no endpoints. Fail = no spec.
+**What it measures.** Whether the audited site exposes an OpenAPI/Swagger specification with at least one endpoint defined. Discovery happens upstream during crawling; this check reads `metadata.openapi` (discovery, below) and `metadata.declared.openapi` (§6.0). Pass = a discovered spec with ≥1 endpoint, or else a declared file, and then the message names its host. Partial = a discovered spec with no endpoints and no declared file. Fail = neither.
 
 **Maturity.** M1 (standardized, §7.1).
 
@@ -1164,9 +1170,9 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 **Provenance.** OpenAPI Initiative (Linux Foundation), spec at openapis.org. Originated 2010 as Swagger; OpenAPI 3.x is the modern form. Widely adopted; one of the most CIO-recognized standards in this category.
 
-**Evidence boundary.** Discovery (`probeOpenAPIPaths` in `packages/core/src/shared/openapi.ts`) runs during metadata probing in three phases, first hit wins: (1) 15 conventional paths on the audited origin — `/openapi.json`, `/swagger.json`, `/.well-known/openapi`, `/api-docs`, `/api/docs`, `/v3/api-docs`, `/v2/api-docs`, `/swagger/v1/swagger.json`, `/swagger/doc.json`, `/api/v3/openapi.json`, `/api/openapi.json`, `/api/swagger.json`, `/spec.json`, `/api-docs.json`, `/docs/openapi.json`; (2) the spec URL embedded in a Swagger UI page returned by one of those paths; (3) homepage `href` values containing `openapi`, `swagger`, `api-docs`, `api/docs` or `spec.json`. A candidate counts only when it answers 200 with a JSON body that has an `openapi` or `swagger` field; YAML specs are not parsed. Phases 2 and 3 follow only same-origin URLs unless the caller allows other hosts. Up to 200 operations are read.
+**Evidence boundary.** Discovery (`probeOpenAPIPaths` in `packages/core/src/shared/openapi.ts`) runs during metadata probing in three phases, first hit wins: (1) 15 conventional paths on the audited origin — `/openapi.json`, `/swagger.json`, `/.well-known/openapi`, `/api-docs`, `/api/docs`, `/v3/api-docs`, `/v2/api-docs`, `/swagger/v1/swagger.json`, `/swagger/doc.json`, `/api/v3/openapi.json`, `/api/openapi.json`, `/api/swagger.json`, `/spec.json`, `/api-docs.json`, `/docs/openapi.json`; (2) the spec URL embedded in a Swagger UI page returned by one of those paths; (3) homepage `href` values containing `openapi`, `swagger`, `api-docs`, `api/docs` or `spec.json`. A candidate counts only when it answers 200 with a JSON body that has an `openapi` or `swagger` field; YAML specs are not parsed. Phases 2 and 3 follow only URLs of the audited origin, or of its `www.` or bare-domain twin with the same scheme and port (public hosts only), unless the caller allows other hosts. A file whose server address is on a host outside this rule is refused. Up to 200 operations are read. Declared files follow their own rules (§6.0).
 
-**Known limitations.** Doesn't validate the spec is current, complete, or syntactically conformant — just that it parses and has endpoints. A spec listing 100 deprecated endpoints passes equivalently to one listing 100 live endpoints. YAML-only specs and specs hosted on another origin (commonly an `api.` or `docs.` host) are missed. A graded OpenAPI check (operationId coverage, descriptions, security schemes) is planned but not in 3.0.
+**Known limitations.** Doesn't validate the spec is current, complete, or syntactically conformant — just that it parses and has endpoints. A spec listing 100 deprecated endpoints passes equivalently to one listing 100 live endpoints. YAML-only specs are missed. A spec on another host (commonly an `api.` or `docs.` host) is missed unless the website declares it (§6.0) or the caller allows that host. A graded OpenAPI check (operationId coverage, descriptions, security schemes) is planned but not in 3.0.
 
 ##### `developer-portal` (weight 2.0, info)
 
@@ -1604,3 +1610,4 @@ These are the philosophy and design questions this version does not fully answer
 - **v1.0 (2026-09-17)** — published. Engine unchanged: rubric 3.0, no `RUBRIC_VERSION` bump. Canonical copy moved to the OSS repo (`docs/spec/agent-readiness-spec-v1.0.md`, CC BY 4.0); the platform renders a byte-identical copy at `/methodology`. Draft label dropped; calibration disclosed as pending (header, §2, §3.4). Audited line by line against the 3.0 registry: 56 core checks (50 scored, 6 tracked), adding the tracked `usage-preference-declared` and `edge-agent-access` entries (§6.1, §6.8) and correcting detection rules and evidence boundaries where the prose had drifted from the code. New: audit-level failures, retry behaviour, challenge fingerprints and edge evidence (§3.5); inputs every check reads, including the crawl profile and the multi-UA probe set (§6.0, §6.1); a maturity tier on every check, defined in §7.1; rationale prose for category weights (§4) and cascade structure (§5); site-type checks (§6.10) and platform adapter checks (§6.11), with two adapter bugs disclosed; carried exceptions in §7.3; open questions 3–5 updated (§8).
 - **v1.1 (2026-10-16)** — rubric 3.1 (`RUBRIC_VERSION = "3.1"`). Detection fixes only (local-business markers are markup-bound too, §6.10); no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Visible text defined once (§6.0) and used by `answer-first`, `token-efficiency`, `content-length`, `faq-content`, `citation-readiness` and `no-js-dependency`; inline data payloads are not code (§6.0, `webmcp-imperative`); ecommerce detection rewritten to markup-bound markers and commerce controls (§6.10); `nextjs-static-generation` classifies each page and passes on a static majority (§6.11); `developer-portal` credits only HTML or untyped 2xx responses (§6.7). `/.well-known/mcp.json` stays unprobed (§6.9, §7.1). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
 - **v1.2 (2026-11-17)** — rubric 3.2 (`RUBRIC_VERSION = "3.2"`). Detection and applicability fixes only; no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Platform detection reads markup-bound markers on the homepage first and breaks ties in a fixed order (§6.11). `nextjs-well-known-served` skips when no agent card is published (§6.11). `shopify-product-schema` uses the Shopify generator's Product schema predicate: ProductGroup, array `@type`, `@graph` and microdata count; strings outside JSON-LD do not (§6.11). `ai-agent-access` fix snippet text no longer moves a named agent's block, and suggests no Allow groups when robots.txt ends in a `User-agent` line with no rules (patch-level, score unchanged). The §7.3 exception for adapter checks is not discharged. Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
+- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection changes only; no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked (§6.5); the sitemap fallback reads a sitemap index (§6.0). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.

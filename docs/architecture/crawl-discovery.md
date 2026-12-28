@@ -33,6 +33,9 @@ crawlSite(url, options)
   └── OpenAPI probes
         │
         ▼
+  Declared API files (service-desc links, API catalogs)
+        │
+        ▼
   discoverPages({sitemapXml, homepage, baseUrl})
   ├── parseSitemapWithMetadata(xml) → sitemap pages
   ├── discoverInternalLinks(html)  → link counts

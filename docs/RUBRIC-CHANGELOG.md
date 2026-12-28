@@ -15,6 +15,66 @@
 - **Adding a tracked check does not bump the version.** A check that enters at weight 0 and `tracked: true` is excluded from category renormalization, so it moves no score and no weight — the major-bump row above covers promotion and demotion (tracked ↔ scored), not arrival. Such a check is logged under the current version's "tracked additions" heading, with the same rationale a scored entry owes; it becomes a version event when it is promoted.
 - Every entry states the expected median score delta. Before cutover, it also records the measured delta.
 
+## 3.3 — 2026-12-28
+
+Minor. An OpenAPI file that a website declares now counts as evidence of its API. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
+
+More 3.3 changes can be added to this entry until the version is released.
+
+The methodology spec is revised to v1.3 to match (same filename, `docs/spec/agent-readiness-spec-v1.0.md`).
+
+### Changed checks
+
+All weights are unchanged.
+
+| Check | Category | Weight | Action | Rationale (old → new) | Expected direction |
+|-------|----------|--------|--------|-----------------------|--------------------|
+| `openapi-spec` | agent-auth | 2 | fix (detection) | Only a file at a conventional path, in a Swagger UI page or behind a homepage link with a telling address, on the audited origin → also a file that the website declares (see below), on any host that the guard allows. A file that `www.` or the bare domain of the website serves or names as its server is no longer refused | Up: fail or partial becomes pass for a declared file or a `www.` server |
+| `public-api` | agent-auth | 2 | fix (detection) | An API probe answer or 3 or more API links → also a declared OpenAPI file | Up: fail or partial (1–2 links) becomes pass |
+| `api-endpoints` | agent-protocols | 1 | fix (detection) | Links on crawled pages → also a declared OpenAPI file | Up: fail becomes pass |
+| `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | A candidate that timed out or answered 429 or 5xx was treated like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found" → when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint | Up, only where a candidate answers that way, as a 0 leaves the Agent Protocols denominator |
+| `developer-portal`, `api-catalog-rfc9727`, `oauth-discovery` | agent-auth | 2, 1, 3 | cascade | N/A while `public-api` failed (`oauth-discovery` only without an MCP endpoint) → applicable when a declared file makes `public-api` pass | Down where they fail: they join the denominator with 0 |
+
+`agent-auth-docs`, `scoped-permissions` and `pkce-s256` do not change through this cascade: a parent that fails leaves them N/A, as a skipped parent did.
+
+### Engine-level changes
+
+| Change | Effect |
+|--------|--------|
+| Declared API files | The metadata probes read what a website says about its API, in this order: `service-desc` links of the homepage (`Link` header, then `<link>` in the HTML head; RFC 8288), `service-desc` entries of `/.well-known/api-catalog` (RFC 9727), then the catalogs that the homepage names with `api-catalog` links. The first target that is accepted ends the search. A target must answer 200 with JSON that has an `openapi` or `swagger` version string and at least one operation. A pointer alone earns nothing |
+| Limits of declared API files | 5 distinct target addresses, 2 linked catalogs, 100 pointers read per source and relation, addresses over 8,192 characters ignored, 15 s for all pointer requests together and the request timeout for each. Of a file over 1 MB only the first 1 MB is read: it counts when that part shows the version and an operation, and the message gives no operation count |
+| Guard for declared addresses | The caller's fetch guard judges every pointer request and redirect; without one, a public website cannot point at a private host, and a private website cannot point at a metadata address |
+| Declared files on another host | A declared file on another host counts, because the website claims that service as its own. A result that rests on a declared file names the host of the file |
+| `www.` host | OpenAPI discovery treats `example.com` and `www.example.com` with the same scheme and port as one website, for Swagger UI and homepage links and for the server address in the file. `generate` uses the same discovery, so it now accepts such a file |
+| Sitemap fallback reads a sitemap index | When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only |
+
+### Why minor
+
+The questions the checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file is more evidence for the same facts, read through standard link relations. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer.
+
+### Not changed
+
+- YAML API files are not read.
+- A file is not graded by quality: one operation is enough.
+- A file on another host that the website does not declare is still not found, unless the caller allows that host.
+- `generate` does not use the declared pointers. It shares the metadata probes, so it requests them too (up to 15 s more), but they add no file to it. Discovery keeps its host rule apart from `www.`.
+- No check id, weight, category or tracked status changes. The counts stay 57 / 50 / 7.
+
+### Expected median delta
+
+This is reasoning, not a measurement.
+
+- Sites that declare an OpenAPI file which was not found before: `openapi-spec`, `public-api` and `api-endpoints` **up** where they did not pass.
+- Where `public-api` failed before, `developer-portal`, `api-catalog-rfc9727` and, without an MCP endpoint, `oauth-discovery` become applicable. Auth & Access is expected **up** for most such sites, but can go **down** for one whose other auth checks already scored high.
+- Sites with an OpenAPI file behind the `www.` rule: `openapi-spec` **up**.
+- Sites with an MCP candidate that does not answer: Agent Protocols **up**.
+- Sites with a small crawl and a sitemap index: **up**.
+- Overall median: expected near zero, because each change reaches only sites with that particular setup.
+
+### Measured delta
+
+Pending. No comparison between 3.2 and 3.3 has been made.
+
 ## 3.2 — 2026-11-17
 
 Minor. Detection and applicability fixes found by auditing the platform integrations. No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.1.
@@ -52,14 +112,6 @@ The §7.3 exception for adapter checks (carried from 2.0 without a §7 review) i
 - Adapter checks were not reviewed against §7.1.
 - `astro-sitemap-integration` and `nuxt-llms-module` still read well-known keys the probe never records (spec §6.11 limitations).
 - Forced `--platform` runs do not use detection.
-
-### Fixes after 3.2
-
-`RUBRIC_VERSION` is unchanged. Each entry names the sites whose score can move.
-
-**2026-12-28 — the sitemap fallback reads a sitemap index.** When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only.
-
-**2026-12-28 — `mcp-discovery` separates "could not check" from "none found".** The probe treated a candidate that timed out or answered 429 or 5xx like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found". Now, when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint. Can move: only a site where a candidate answers that way. Expected direction: up, as a 0 leaves the Agent Protocols denominator.
 
 ### Expected median delta
 

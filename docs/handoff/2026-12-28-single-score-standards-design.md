@@ -57,3 +57,25 @@ Branch `implement-loop/2026-12-28-single-score-standards-design`, from `314e37a`
 - `audit/checks/agent-auth.ts`, `audit/checks/protocols.ts`, `audit/shared/declared.ts`.
 - `scripts/release/`: `respond` accepts `{ status, headers, body }`; `audit` results carry `passed`.
 - New tests: `packages/core/tests/declared-generate.test.ts`, `packages/cli/tests/target-guard-declared.test.ts`.
+
+## Task 3: rubric 3.3, changelog and check documentation
+
+**Decisions**
+- The two fixes made after 3.2 moved into the 3.3 entry: a behaviour change belongs to one version. The sitemap fix is an engine-level row, `mcp-discovery` a changed check.
+- The changelog names only `developer-portal`, `api-catalog-rfc9727` and `oauth-discovery` as newly applicable. `applyNaCascade` treats a failed parent like a skipped one, so `agent-auth-docs`, `scoped-permissions` and `pkce-s256` do not change.
+- The `www.` rule is listed as its own detection change: it also affects discovered files, not only declared ones.
+- The limits and the guard are in spec §6.0, once. Other places point there.
+
+**Rejected**
+- Listing all six auth checks as newly applicable: not true for the cascade code.
+- A change to `README_CN.md`: it states no rubric version.
+
+**Assumptions**
+- The expected score deltas are reasoning. No sites were scored under 3.2 and 3.3.
+
+**Deferred**
+- Measured delta: pending in the changelog.
+- The `rubricVersion` value in `scripts/release/release.test.mjs` is synthetic input of a comparison test and stays.
+
+**Touches**
+- `RUBRIC_VERSION` 3.3 (`audit/types.ts`), `guides.generated.ts`, `docs/` (changelog, spec v1.3, checks, architecture), two check guides, `README.md`.
