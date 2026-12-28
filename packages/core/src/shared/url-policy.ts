@@ -76,6 +76,17 @@ export function isPrivateHost(hostname: string): boolean {
   return host === "::1" || host === "::" || /^(f[cd][0-9a-f]{0,2}|fe[c-f][0-9a-f]):/.test(host);
 }
 
+export function stripWww(hostname: string): string {
+  return hostname.startsWith("www.") ? hostname.slice(4) : hostname;
+}
+
+/** `example.com` and `www.example.com` are one website. Scheme and port must match. */
+export function isSameWebsite(a: URL, b: URL): boolean {
+  return (
+    a.protocol === b.protocol && a.port === b.port && stripWww(a.hostname) === stripWww(b.hostname)
+  );
+}
+
 export function isOriginAllowed(
   url: string,
   baseOrigin: string,

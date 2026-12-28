@@ -5,9 +5,11 @@ import { fetchPage, fetchText, guardedFetch } from "../shared/fetcher.js";
 import { elementRanges, rootElementName } from "../shared/html-scan.js";
 import { probeOpenAPIPaths } from "../shared/openapi.js";
 import { parseRobots } from "../shared/robots.js";
+import { stripWww } from "../shared/url-policy.js";
 import { CHALLENGE_BODY_PREFIX_BYTES } from "./errors.js";
 import { BOT_TOKENS } from "./shared/bot-tokens.js";
 import { detectChallenge } from "./shared/challenge.js";
+import { findDeclaredOpenapi } from "./shared/declared.js";
 import { isComparableControl } from "./shared/edge-evidence.js";
 import { isJsonContentType, mediaTypeEssence } from "./shared/json.js";
 import { probeMcpEndpoint } from "./shared/mcp-probe.js";
@@ -310,10 +312,6 @@ export async function fetchUnderUas(
   return { responses, edgeProbe };
 }
 
-function stripWww(hostname: string): string {
-  return hostname.startsWith("www.") ? hostname.slice(4) : hostname;
-}
-
 const LLMS_SUBDOMAINS = ["docs", "developers", "developer"];
 
 const WELL_KNOWN_MEDIA_TYPES: Record<string, string> = {
@@ -461,7 +459,19 @@ export async function probeSiteMetadata(
 
   onProgress?.("Probing MCP endpoints...");
   const mcpMissed: { unchecked?: McpUnchecked } = {};
-  const mcp = await probeMcpEndpoint(baseUrl, homepageHtml, options, mcpMissed);
+  const [mcp, declaredOpenapi] = await Promise.all([
+    probeMcpEndpoint(baseUrl, homepageHtml, options, mcpMissed),
+    findDeclaredOpenapi(
+      {
+        baseUrl,
+        homepage: homepage ?? { url, html: homepageHtml, headers: {} },
+        apiCatalog: wellKnown["api-catalog"],
+        apiCatalogUrl: wellKnownResults[wellKnownPaths.indexOf("api-catalog")]?.url,
+      },
+      options,
+    ),
+  ]);
+  if (declaredOpenapi) metadata.declared = { openapi: declaredOpenapi };
   if (mcp) {
     metadata.mcpInit = mcp;
     metadata.mcpEndpoint = mcp.mcpEndpointUrl;

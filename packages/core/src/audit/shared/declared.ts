@@ -1,0 +1,192 @@
+/**
+ * What a website declares about its API: `service-desc` and `api-catalog` links (RFC 8288) and an
+ * API catalog (RFC 9727). A pointer alone is worth nothing: its target must be an OpenAPI file.
+ */
+
+import { guardedFetch, MAX_TEXT_BYTES, readBodyCappedDetailed } from "../../shared/fetcher.js";
+import { parseOnce } from "../../shared/html-parser.js";
+import { parseLinkHeader } from "../../shared/link-header.js";
+import { readDeclaredOpenapi } from "../../shared/openapi.js";
+import { isMetadataHost, isPrivateHost } from "../../shared/url-policy.js";
+import type { AuditOptions, FetchedPage, SiteMetadata } from "../types.js";
+import { parseJsonObject } from "./json.js";
+
+const MAX_OPENAPI_TARGETS = 5;
+const MAX_LINKED_CATALOGS = 2;
+/** Read per source and relation, so repeated or refused pointers cost little. */
+const MAX_POINTERS_READ = 100;
+/** Longer addresses are ignored: each relative pointer is resolved against a whole base. */
+const MAX_ADDRESS_LENGTH = 8_192;
+/** For all pointer requests of one audit. */
+const DECLARED_BUDGET_MS = 15_000;
+
+const OPENAPI_ACCEPT = "application/openapi+json, application/json;q=0.9, */*;q=0.1";
+const CATALOG_ACCEPT = "application/linkset+json, application/json;q=0.9";
+
+type DeclaredOpenapi = NonNullable<NonNullable<SiteMetadata["declared"]>["openapi"]>;
+type Homepage = Pick<FetchedPage, "url" | "html" | "headers" | "finalUrl">;
+type Relation = "service-desc" | "api-catalog";
+
+/** An absolute http(s) address without a hash. Undefined for any other value. */
+function resolveTarget(href: unknown, base: string): string | undefined {
+  if (typeof href !== "string" || !href || href.length > MAX_ADDRESS_LENGTH) return undefined;
+  try {
+    const url = new URL(href, base);
+    if (url.protocol !== "http:" && url.protocol !== "https:") return undefined;
+    if (url.username || url.password) return undefined;
+    url.hash = "";
+    return url.href;
+  } catch {
+    return undefined;
+  }
+}
+
+/** The first addresses of one source, by relation. They are not resolved yet. */
+function byRelation(links: Iterable<{ href: string; rel: string[] }>): Record<Relation, string[]> {
+  const found: Record<Relation, string[]> = { "service-desc": [], "api-catalog": [] };
+  for (const { href, rel } of links) {
+    for (const name of ["service-desc", "api-catalog"] as const) {
+      if (found[name].length < MAX_POINTERS_READ && rel.includes(name)) found[name].push(href);
+    }
+  }
+  return found;
+}
+
+/** The homepage links with one relation: first those of the header, then those of the HTML head. */
+function homepageLinks(homepage: Homepage): (rel: Relation) => Generator<string> {
+  const pageUrl = homepage.finalUrl ?? homepage.url;
+  const header = byRelation(parseLinkHeader(homepage.headers.link ?? ""));
+  let html: { base: string; links: Record<Relation, string[]> } | undefined;
+
+  const readHtml = () => {
+    // Most pages have neither word, so most pages are not parsed here.
+    if (!/service-desc|api-catalog/i.test(homepage.html)) {
+      return { base: pageUrl, links: byRelation([]) };
+    }
+    const { $ } = parseOnce(homepage);
+    return {
+      base: resolveTarget($("base[href]").first().attr("href"), pageUrl) ?? pageUrl,
+      links: byRelation(
+        $("head")
+          .find("link[href]")
+          .toArray()
+          .map((el) => ({
+            href: $(el).attr("href") ?? "",
+            rel: ($(el).attr("rel") ?? "").toLowerCase().split(/\s+/),
+          })),
+      ),
+    };
+  };
+
+  return function* (rel) {
+    for (const href of header[rel]) {
+      const target = resolveTarget(href, pageUrl);
+      if (target) yield target;
+    }
+    html ??= readHtml();
+    for (const href of html.links[rel]) {
+      const target = resolveTarget(href, html.base);
+      if (target) yield target;
+    }
+  };
+}
+
+/** The `service-desc` targets of a linkset (RFC 9264). Any value can have a wrong type. */
+function* catalogTargets(text: string, catalogUrl: string): Generator<string> {
+  const linkset = parseJsonObject(text)?.linkset;
+  if (!Array.isArray(linkset)) return;
+  let read = 0;
+  for (const entry of linkset) {
+    const links: unknown = entry?.["service-desc"];
+    if (!Array.isArray(links)) continue;
+    for (const link of links) {
+      if (++read > MAX_POINTERS_READ) return;
+      const target = resolveTarget(link?.href, catalogUrl);
+      if (target) yield target;
+    }
+  }
+}
+
+export async function findDeclaredOpenapi(
+  {
+    baseUrl,
+    homepage,
+    apiCatalog,
+    apiCatalogUrl,
+  }: {
+    baseUrl: string;
+    homepage: Homepage;
+    /** The text of the well-known API catalog, and its address after redirects. */
+    apiCatalog?: string;
+    apiCatalogUrl?: string;
+  },
+  options: Pick<AuditOptions, "timeout" | "userAgent" | "isAllowedTarget">,
+): Promise<DeclaredOpenapi | undefined> {
+  // The addresses come from the website. A user who audits a private site works on that network.
+  const isRefused = isPrivateHost(new URL(baseUrl).hostname) ? isMetadataHost : isPrivateHost;
+  const isAllowed = options.isAllowedTarget ?? ((url: string) => !isRefused(new URL(url).hostname));
+
+  let budget: AbortSignal | undefined;
+  const get = async (url: string, accept: string) => {
+    try {
+      budget ??= AbortSignal.timeout(DECLARED_BUDGET_MS);
+      const signal = AbortSignal.any([budget, AbortSignal.timeout(options.timeout)]);
+      const response = await guardedFetch(
+        url,
+        { headers: { "User-Agent": options.userAgent, Accept: accept }, signal },
+        isAllowed,
+      );
+      if (response.status !== 200) {
+        await response.body?.cancel().catch(() => {});
+        return null;
+      }
+      const body = await readBodyCappedDetailed(response, MAX_TEXT_BYTES, signal);
+      return { url: response.url || url, ...body };
+    } catch {
+      return null;
+    }
+  };
+
+  const tried = new Set<string>();
+  const firstAccepted = async (
+    targets: Iterable<string>,
+    via: DeclaredOpenapi["via"],
+  ): Promise<DeclaredOpenapi | undefined> => {
+    for (const target of targets) {
+      if (tried.size >= MAX_OPENAPI_TARGETS) return undefined;
+      if (tried.has(target)) continue;
+      tried.add(target);
+      const file = await get(target, OPENAPI_ACCEPT);
+      const verdict = file && readDeclaredOpenapi(file.text, file.truncated);
+      if (file && verdict) return { url: file.url, via, ...verdict };
+    }
+    return undefined;
+  };
+
+  try {
+    const links = homepageLinks(homepage);
+    const wellKnownUrl = `${baseUrl}/.well-known/api-catalog`;
+    const found =
+      (await firstAccepted(links("service-desc"), "link")) ??
+      (await firstAccepted(
+        catalogTargets(apiCatalog ?? "", apiCatalogUrl ?? wellKnownUrl),
+        "api-catalog",
+      ));
+    if (found) return found;
+
+    const catalogs = new Set<string>();
+    for (const url of links("api-catalog")) {
+      if (catalogs.size >= MAX_LINKED_CATALOGS || tried.size >= MAX_OPENAPI_TARGETS) break;
+      if (url === wellKnownUrl && apiCatalog !== undefined) continue;
+      if (catalogs.has(url)) continue;
+      catalogs.add(url);
+      const file = await get(url, CATALOG_ACCEPT);
+      if (!file) continue;
+      const fromCatalog = await firstAccepted(catalogTargets(file.text, file.url), "api-catalog");
+      if (fromCatalog) return fromCatalog;
+    }
+  } catch {
+    // Pointers are extra evidence. They must not fail the audit.
+  }
+  return undefined;
+}

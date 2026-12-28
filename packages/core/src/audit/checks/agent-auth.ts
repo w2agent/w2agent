@@ -1,5 +1,6 @@
 import { guardedFetch, type IsAllowedTarget, TargetNotAllowedError } from "../../shared/fetcher.js";
 import { removeElements, replaceTags } from "../../shared/html-scan.js";
+import { stripWww } from "../../shared/url-policy.js";
 import { parseJsonObject } from "../shared/json.js";
 import {
   discoverOAuth,
@@ -11,10 +12,6 @@ import {
 } from "../shared/oauth-discovery.js";
 import { bearerChallenge } from "../shared/oauth-parser.js";
 import type { Check, CheckResult, SiteMetadata } from "../types.js";
-
-function stripWww(hostname: string): string {
-  return hostname.startsWith("www.") ? hostname.slice(4) : hostname;
-}
 
 function stripHtml(html: string): string {
   const markup = removeElements(removeElements(html, ["script"]), ["style"]);

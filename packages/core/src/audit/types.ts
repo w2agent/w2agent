@@ -100,6 +100,8 @@ export interface FetchedPage {
   fetchFailure?: FetchFailure;
   /** The page is larger than the crawler reads, so `html` stops before its end. */
   htmlTruncated?: boolean;
+  /** Set only when a redirect changed the address. Relative pointers of the page resolve against it. */
+  finalUrl?: string;
 }
 
 export interface McpInitResult {
@@ -174,6 +176,19 @@ export interface SiteMetadata {
   llmsTxt?: string;
   wellKnown: Record<string, string | undefined>;
   openapi?: ParsedOpenAPISpec;
+  /**
+   * Evidence for the audit only. Generators must not read it, because the file can be on another
+   * host. `url` is the address after redirects. `operations` is null when only the first part of
+   * the file was read.
+   */
+  declared?: {
+    openapi?: {
+      url: string;
+      via: "api-catalog" | "link";
+      operations: number | null;
+      partial: boolean;
+    };
+  };
   mcpInit?: McpInitResult;
   mcpEndpoint?: string;
   /** Set only when no MCP endpoint was found and a candidate could not be checked. */

@@ -2,7 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ParsedOpenAPISpec } from "../src/audit/types.js";
 import { generateDataFiles } from "../src/generate/mcp-server.js";
 import type { GenerateContext } from "../src/generate/types.js";
-import { OPENAPI_PROBE_PATHS, parseOpenAPISpec, probeOpenAPIPaths } from "../src/shared/openapi.js";
+import {
+  completeJsonPrefix,
+  OPENAPI_PROBE_PATHS,
+  parseOpenAPISpec,
+  probeOpenAPIPaths,
+  readDeclaredOpenapi,
+  resolveOpenapiServerUrl,
+} from "../src/shared/openapi.js";
 
 // --- parseOpenAPISpec ---
 
@@ -840,5 +847,111 @@ describe("a hostile spec", () => {
     );
     expect(spec?.endpoints.length).toBe(39);
     expect(spec?.endpoints.at(-1)?.requestBody?.properties.a.description).toHaveLength(100_000);
+  });
+});
+
+describe("www is the same website", () => {
+  beforeEach(() => mockFetchText.mockReset());
+
+  const opts = { timeout: 5000, userAgent: "test" };
+  const spec = (server?: string) =>
+    JSON.stringify({
+      openapi: "3.0.0",
+      ...(server ? { servers: [{ url: server }] } : {}),
+      paths: { "/a": { get: {} } },
+    });
+  const files = (bodies: Record<string, string>) =>
+    mockFetchText.mockImplementation(async (url) =>
+      url in bodies ? { text: bodies[url], status: 200, contentType: "" } : null,
+    );
+
+  it.each([
+    ["https://example.com", "https://www.example.com/v1"],
+    ["https://www.example.com", "https://example.com/v1"],
+  ])("takes the file of %s with the server %s", async (base, server) => {
+    expect(resolveOpenapiServerUrl(server, base)).toBe(server);
+    files({ [`${base}/openapi.json`]: spec(server) });
+    expect((await probeOpenAPIPaths(base, opts))?.serverUrl).toBe(server);
+  });
+
+  it.each([
+    ["https://example.com", "https://api.example.com"],
+    ["https://example.com", "http://www.example.com"],
+    ["https://example.com", "https://www.example.com:8443"],
+    ["https://example.com", "https://www.example.org"],
+    ["http://localhost", "http://www.localhost"],
+  ])("refuses for %s the server %s", (base, server) => {
+    expect(resolveOpenapiServerUrl(server, base)).toBeNull();
+  });
+
+  it("follows a Swagger UI address and a homepage link to www", async () => {
+    const url = "https://www.example.com/openapi-v2.json";
+    files({
+      "https://example.com/api-docs": `<div class="swagger-ui"></div><script>x({url: "${url}"})</script>`,
+      [url]: spec(),
+    });
+    expect((await probeOpenAPIPaths("https://example.com", opts))?.specUrl).toBe(url);
+    files({ [url]: spec() });
+    const found = await probeOpenAPIPaths("https://example.com", opts, {
+      homepageHtml: `<a href="${url}">API</a>`,
+    });
+    expect(found?.specUrl).toBe(url);
+  });
+});
+
+describe("readDeclaredOpenapi", () => {
+  it("counts every operation, also over the limit of the parser", () => {
+    const paths = Object.fromEntries(
+      Array.from({ length: 300 }, (_, i) => [`/p${i}`, { get: {}, delete: {}, parameters: [] }]),
+    );
+    const text = JSON.stringify({ swagger: "2.0", host: "other.test", paths });
+    expect(readDeclaredOpenapi(text, false)).toEqual({ operations: 600, partial: false });
+  });
+
+  it.each([
+    "[]",
+    '{"paths":{"/a":{"get":{}}}}',
+    '{"openapi":3,"paths":{"/a":{"get":{}}}}',
+    '{"openapi":"","paths":{"/a":{"get":{}}}}',
+    '{"openapi":"3","paths":[]}',
+    '{"openapi":"3","paths":{"a":{"get":{}}}}',
+    '{"openapi":"3","paths":{"/a":{"get":null,"put":[],"post":"x","trace":{}}}}',
+    '{"openapi":"3","paths":{"/a":null}}',
+  ])("does not count %s", (text) => {
+    expect(readDeclaredOpenapi(text, false)).toBeNull();
+  });
+
+  const start = '{"openapi":"3","paths":{"/a":{"get":{}}}';
+  it.each([
+    ["in a string", `${start},"x":"abc`],
+    ["after a backslash", `${start},"x":"ab\\`],
+    ["in a string with brackets and quotes", `${start},"x":"}]\\"{[`],
+    ["in a key", `${start},"inf`],
+    ["after a key", `${start},"info":`],
+    ["in a number", `${start},"x":[1,23`],
+    ["in a literal", `${start},"x":tr`],
+    ["after a comma", `${start},`],
+  ])("reads a file that is cut %s", (_, text) => {
+    expect(readDeclaredOpenapi(text, true)).toEqual({ operations: null, partial: true });
+  });
+
+  it("closes the open brackets in the right order", () => {
+    expect(completeJsonPrefix('{"a":[{"b":1},{"c":[2,3')).toBe('{"a":[{"b":1},{"c":[2]}]}');
+    expect(completeJsonPrefix(' {"a":{')).toBe(' {"a":{}}');
+    expect(completeJsonPrefix('<html>{"a":{')).toBeNull();
+    expect(completeJsonPrefix('{"a":]')).toBeNull();
+  });
+
+  it("allows only space after the end of the document", () => {
+    const file = '{"openapi":"3","paths":{"/a":{"get":{}}}}';
+    expect(readDeclaredOpenapi(`${file} \n`, true)).toEqual({ operations: null, partial: true });
+    for (const rest of [" not json at all", "{", ",", "}"]) {
+      expect(readDeclaredOpenapi(file + rest, true)).toBeNull();
+    }
+  });
+
+  it("does not count a file that is cut before its first path", () => {
+    expect(readDeclaredOpenapi('{"openapi":"3","paths":{"/a', true)).toBeNull();
+    expect(readDeclaredOpenapi('{"info":{},"openapi":"3', true)).toBeNull();
   });
 });

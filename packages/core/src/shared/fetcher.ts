@@ -420,6 +420,9 @@ export async function fetchPage(
   }
 
   const responseTime = Date.now() - start;
+  // `response.url` never has a fragment.
+  const requested = new URL(url);
+  requested.hash = "";
 
   const headers: Record<string, string> = {};
   response.headers.forEach((value, key) => {
@@ -433,6 +436,7 @@ export async function fetchPage(
     headers,
     responseTime,
     ...(body.truncated ? { htmlTruncated: true } : {}),
+    ...(response.url && response.url !== requested.href ? { finalUrl: response.url } : {}),
   };
 }
 
@@ -440,7 +444,7 @@ export async function fetchText(
   url: string,
   options: Pick<AuditOptions, "timeout" | "userAgent" | "isAllowedTarget">,
   request: { accept?: string; retriesExhausted?: FetchFailureReport } = {},
-): Promise<{ text: string; status: number; contentType: string } | null> {
+): Promise<{ text: string; status: number; contentType: string; url: string } | null> {
   const response = await retryableFetch(
     url,
     {
@@ -463,5 +467,6 @@ export async function fetchText(
     text: body.text,
     status: response.status,
     contentType: response.headers.get("content-type") ?? "",
+    url: response.url || url,
   };
 }

@@ -74,6 +74,25 @@ describe("fetchPage", () => {
     vi.unstubAllGlobals();
   });
 
+  it.each([
+    ["https://www.example.com/", "https://www.example.com/"],
+    ["https://example.com/", undefined],
+    ["", undefined],
+  ])("gives the final address %j only after a redirect", async (responseUrl, finalUrl) => {
+    const response = mockResponse(200, "<html>ok</html>");
+    Object.defineProperty(response, "url", { value: responseUrl });
+    vi.mocked(fetch).mockResolvedValue(response);
+    expect((await fetchPage("https://example.com", opts)).finalUrl).toBe(finalUrl);
+  });
+
+  it("does not take a fragment in the address for a redirect", async () => {
+    const response = mockResponse(200, "<html>ok</html>");
+    Object.defineProperty(response, "url", { value: "https://example.com/" });
+    vi.mocked(fetch).mockResolvedValue(response);
+    const page = await fetchPage("https://example.com/#top", opts);
+    expect(page).not.toHaveProperty("finalUrl");
+  });
+
   it("returns page on 200 with no retry", async () => {
     vi.mocked(fetch).mockResolvedValue(mockResponse(200, "<html>ok</html>"));
     const result = await fetchPage("https://example.com", opts);
