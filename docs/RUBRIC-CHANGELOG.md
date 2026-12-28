@@ -80,6 +80,22 @@ Both checks have weight 0 and stay tracked, so these changes move no score on an
 | `mcp-server-card` | agent-discovery | Also reads the inline (`data`) cards of the AI Catalog, up to 3 besides the 3 linked ones, in catalog order. An inline card over 256 KB or too deeply nested is `fail`, so `skip` can become `fail` or `pass`. A passing card whose `$schema` or `name` form is not that of the v1 schema is still `pass`, and the message says so. Long `name` and `version` strings are cut |
 | `webmcp-imperative` | agent-protocols | Also finds a registration on `window.toolManager`, the name of the current WebMCP draft. Every earlier match still counts. The `fixSnippet` has the current shape |
 
+### 3.3 fix texts (no score change)
+
+Text only (patch level): no status or score differs. A text names only what the website already runs.
+
+| Check | Change |
+|-------|--------|
+| `public-api`, `openapi-spec`, `api-endpoints` | New `fixSnippet`: a `Link` header with `service-desc` and `api-catalog` |
+| `api-catalog-rfc9727` | New `fixSnippet`: a linkset entry with `anchor` and `service-desc` |
+| `mcp-discovery` | New `fixSnippet` on `fail`: an AI Catalog entry for a server card |
+| `mcp-server-card` | New `fixSnippet`, with the final card shape, for an invalid card and for a pass with an older shape |
+| `markdown-alternate` | The `fixSnippet` also names the `Link` header |
+| Checks that the audit sets to N/A | They carry no `fixSnippet` |
+| Guides `agent-protocols`, `agent-auth`, `markdown-alternate` | The pointers that the audit reads, and what counts as a real target |
+
+What each tracked standard still needs before it could be scored: spec §7.4.
+
 ### Why minor
 
 The questions the scored checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer. The login rule changes only when three existing checks apply: it removes questions that have no subject on the website.
@@ -202,7 +218,7 @@ All weights are unchanged.
 
 ### Not changed
 
-- `/.well-known/mcp.json` was considered as a discovery path and not added. 3.0 retired it. It was the early path in MCP SEP-1649, which is a draft; its continuation (unmerged PR #2127) uses `/.well-known/mcp/server-card.json`. Spec §7.1 forbids probing retired paths, and criteria are frozen within a cycle (§7.2). Re-adding it is a major-bump decision. A GitHub code search on 2026-10-16 for "well-known/mcp.json" returned at least 100 hits (the search cap), scattered across READMEs and docs with no shared schema, and three server card shapes are live.
+- `/.well-known/mcp.json` was considered as a discovery path and not added. 3.0 retired it. It was the early path in MCP SEP-1649, which is a draft; its continuation (PR #2127, merged 2026-10-06) is the source of the path that w2agent reads as legacy, `/.well-known/mcp/server-card.json`. Spec §7.1 forbids probing retired paths, and criteria are frozen within a cycle (§7.2). Re-adding it is a major-bump decision. A GitHub code search on 2026-10-16 for "well-known/mcp.json" returned at least 100 hits (the search cap), scattered across READMEs and docs with no shared schema, and three server card shapes are live.
 - The `pkce-s256` and `oauth-discovery` applicability issue (a site with no OAuth surface is still measured) is out of scope for 3.1 and unchanged.
 - `edge-agent-access` is not promoted. The 3.0 tracked-additions table names promotion as a 3.1 decision; this release does not take it, and the check stays tracked at weight 0.
 - Thresholds in `technical.ts` and `content-quality.ts` are not retuned. Only their text input changes.
@@ -330,7 +346,7 @@ Added after the 3.0 cutover, at weight 0 and `tracked: true`. No version bump: a
 |-------|----------|--------|-------|-----------|
 | `usage-preference-declared` | bot-accessibility | 0 T | 2026-09-15 (P2-3) | Reports the AI-usage preferences a site declares — `Content-Signal:` and `Content-Usage:` in robots.txt, `Content-Usage` on the homepage response, `License:` (RSL 1.0) and `/.well-known/tdmrep.json` — and whether the robots body is a CDN-managed default. Reported in the same category as `ai-agent-access`, so a deliberate opt-out is visible next to the access result instead of being mistaken for a misconfiguration. Tracked because none of the four vocabularies has been stable for two rubric cycles (the bar above), and because `ai-agent-access`'s D-2 already holds that a training opt-out does not make a site agent-unready — so there is nothing to score here, only something to show |
 | `edge-agent-access` | bot-accessibility | 0 T | 2026-09-15 (P2-2) | Compares how a site's edge (CDN/WAF) answers the documented agent user-agents against how it answers our own declared crawler on the same pages. Outcomes: `agent-blocked` (a challenge, 403 or 429 where the control got 2xx), `agent-rejected` (any other non-2xx except 402), `paywalled` (402 — informational), `consistent` (only when some comparable page was answered 2xx by every probed agent UA), `unmeasured` (no comparable control page — non-2xx, failed, or itself challenged — every agent fetch skipped/failed, or no page answered by all probed UAs). Tracked, not scored, because our request carrying `ChatGPT-User` comes from our own network and is therefore not a *verified* ChatGPT request (Cloudflare verifies by IP list, reverse DNS or Web Bot Auth), so the observation is "requests identifying as X from a third-party network" and what the real agent gets may differ in either direction. Promotion to a scored weight is a 3.1 decision, taken on the prevalence this tracked run measures |
-| `agent-skills-index` | agent-discovery | 0 T | 2026-10-14 | Validates `/.well-known/agent-skills/index.json` from the Agent Skills Discovery RFC v0.2.0. The RFC is a Cloudflare-led draft, not governed by the IETF or a foundation, and v0.1 to v0.2 already renamed the path and replaced the schema, so it has not been stable for 2 cycles (§7 criteria (a) and (b)). Tracked at weight 0, no version bump. Absent index = skip; the check reads the crawler's well-known fetch and never fetches a skill URL |
+| `agent-skills-index` | agent-discovery | 0 T | 2026-10-14 | Validates `/.well-known/agent-skills/index.json` from the Agent Skills Discovery RFC v0.2.0. The RFC is a Cloudflare-led draft, not governed by the IETF or a foundation, so §7 criterion (a) is not met. v0.1 to v0.2 renamed the path and replaced the schema. Tracked at weight 0, no version bump. Absent index = skip; the check reads the crawler's well-known fetch and never fetches a skill URL |
 
 **2026-09-17 — `edge-agent-access` inputs widened, no version bump.** The probed set is now derived from the registry (`crawler.ts`) instead of a hardcoded three, so the homepage is fetched under all six documented user agents that publish a UA string: the three that back a scored `reach-*` check first, pinned in their historical positions and keys (ChatGPT-User, Perplexity-User, Google-Agent), then every other `purpose: "user"` token with a `uaString` in registry order (Amzn-User, MistralAI-User, Meta-ExternalFetcher). Extra key pages stay at the first three (`EDGE_EXTRA_PAGE_TOKENS`), because the pass runs on a `min(timeout*3, 15s)` wall-clock budget and six UAs on every page would buy `unmeasured` results rather than coverage. That forced the completeness rule to become per page — each comparable page judged against the tokens probed *on it* — plus an explicit gate that no probed token went unanswered everywhere, which the old union rule gave for free. `notProbed` is now Claude-User alone; a token probed on the homepage but not on an extra page is reported per page in `details` as `<url>.notProbed: … (extra-pages-only)`.
 

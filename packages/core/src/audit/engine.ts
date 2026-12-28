@@ -303,6 +303,8 @@ export function applyNaCascade(
     if (!sentinel && (r.status === "pass" || r.status === "partial")) continue;
     if (naWhen(byId)) {
       r.status = "skip";
+      // Nothing applies, so there is nothing to publish.
+      r.fixSnippet = undefined;
       if (sentinel) r.score = 0;
       r.message = message ?? `Not applicable — dependency unmet (${id} cascade)`;
     }

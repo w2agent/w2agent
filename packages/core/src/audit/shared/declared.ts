@@ -64,6 +64,13 @@ export function defaultGuard(baseUrl: string): (url: string) => boolean {
   return (url) => !isRefused(new URL(url).hostname);
 }
 
+/** For the checks that a declared API file can satisfy. */
+export const DECLARE_API_FIX_SNIPPET = `# Only if this site already has a public API with a JSON OpenAPI file: point to it from the home page.
+# Send this response header, or use <link rel="service-desc" href="..."> in <head>. Use your real addresses.
+# Leave out the api-catalog part if you publish no catalog.
+Link: <https://api.example.com/openapi.json>; rel="service-desc", </.well-known/api-catalog>; rel="api-catalog"
+# The audit reads the file: a pointer to a dead or invented address earns nothing.`;
+
 /** An absolute http(s) address without a hash. Undefined for any other value. */
 export function resolveTarget(href: unknown, base: string): string | undefined {
   if (typeof href !== "string" || !href || href.length > MAX_ADDRESS_LENGTH) return undefined;

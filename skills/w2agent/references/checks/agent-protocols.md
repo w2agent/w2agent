@@ -47,7 +47,12 @@ Do not edit anything for these checks. For the final report, per check:
 
 `action-schemas` and `api-endpoints` can pass by describing something that exists on the site. Do not add a `SearchAction` for a site with no search page, an `OrderAction` for a site that takes no orders, or a link labelled "API" for a site without one.
 
-If the site has an API with an OpenAPI file, the owner can declare it: a `Link: <https://api.example.com/openapi.json>; rel="service-desc"` header or `<link rel="service-desc" href="...">` in the `<head>` of the home page, or an entry with `service-desc` in `/.well-known/api-catalog` (served as `application/linkset+json`). Use the real address. Never declare an API that does not exist.
+The owner can point to what the site really runs:
+
+- An API with an OpenAPI file (`api-endpoints`): on the home page, a response header such as `Link: <https://api.example.com/openapi.json>; rel="service-desc", </.well-known/api-catalog>; rel="api-catalog"` (leave out the second part without a catalog). The `agent-auth` guide has the other forms.
+- An MCP server that is not at one of the addresses the audit tries (see `mcp-discovery` above): an entry in `/.well-known/ai-catalog.json` with `type` `application/mcp-server-card+json` and the server card as `url` or `data`. The card's `remotes` (type `streamable-http` or `sse`) name the server. A server outside the audited domain and its subdomains counts only when the entry `identifier` is `urn:air:<the audited domain>:<name>`. The server must answer the MCP handshake, or ask for a login (401 with an OAuth Bearer challenge).
+
+The audit follows both pointers and only a real target earns points: a pointer alone, or one to a dead or invented address, earns nothing. Never declare a service that does not exist.
 
 ## Next.js (App Router)
 

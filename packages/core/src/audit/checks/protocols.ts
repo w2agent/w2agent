@@ -3,10 +3,17 @@ import type { HtmlNode, HtmlQuery, HtmlSelection } from "../../shared/dom.js";
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
 import { isCodeScript, parsePage, scriptText } from "../../shared/html-parser.js";
 import { pageFact } from "../../shared/page-facts.js";
-import { describeDeclaredOpenapi } from "../shared/declared.js";
+import { DECLARE_API_FIX_SNIPPET, describeDeclaredOpenapi } from "../shared/declared.js";
 import { DetailRows } from "../shared/detail-rows.js";
 import { parseJsonObject } from "../shared/json.js";
 import type { Check } from "../types.js";
+import { AI_CATALOG_FIX_SNIPPET } from "./discovery.js";
+
+const MCP_DISCOVERY_FIX_SNIPPET = `# Only if this site already runs an MCP server that the audit did not find: declare it.
+# The server must answer the MCP handshake, or ask for a login (401 with an OAuth Bearer challenge).
+# The entry "url" is the server card; the card's remotes[].url is the server.
+# A server outside your domain counts only when "identifier" is urn:air:<your domain>:<name>.
+${AI_CATALOG_FIX_SNIPPET}`;
 
 export const mcpDiscovery: Check = {
   id: "mcp-discovery",
@@ -41,6 +48,7 @@ export const mcpDiscovery: Check = {
         score: 0,
         message:
           "No MCP endpoint found (tried homepage links, /mcp, mcp.<domain> and the AI Catalog)",
+        fixSnippet: MCP_DISCOVERY_FIX_SNIPPET,
       };
     }
     const init = metadata.mcpInit;
@@ -118,6 +126,7 @@ export const apiEndpoints: Check = {
       score,
       maxScore: 100,
       weight: 1,
+      fixSnippet: score > 0 ? undefined : DECLARE_API_FIX_SNIPPET,
       message:
         indicators > 0
           ? `Found ${indicators} API endpoint reference(s)`

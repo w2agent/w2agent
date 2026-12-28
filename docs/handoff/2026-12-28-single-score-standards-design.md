@@ -353,3 +353,31 @@ implement-loop: slice 2 shipped b43069f; remaining: [3, 4, 5]
 - `checks/protocols.ts`, `checks/discovery.ts` (`shown` moved up), `shared/server-card.ts` (`isSmallEnough` exported), three test files.
 - `scripts/release/hostile-cases.mjs` (three cases; only these were run).
 - `docs/CHECKS.md`, spec, rubric changelog, `TRADEOFFS.md`, `generate-pipeline.md`, one check guide, `guides.generated.ts`.
+
+## Slice 3, task 3: fix texts, guides and what tracked standards still need
+
+**Decisions**
+- "Only a real target earns points" is said only for the declared API file and the declared MCP server. `api-catalog-rfc9727` checks the catalog shape, and `markdown-alternate` does not fetch the twin.
+- One shared snippet for `public-api`, `openapi-spec` and `api-endpoints`. `mcp-discovery` reuses the AI Catalog snippet.
+- `applyNaCascade` now removes `fixSnippet` from a check it sets to N/A. A check that does not apply must not ask for a file.
+- No snippet for an unmeasured `mcp-discovery` or a skipped server card.
+- The conditions are spec §7.4, informative. They add no rule to §7.1.
+- Agent Skills index: only criterion (a) is missing now. Corrected in spec, CHECKS and the 3.0 changelog row.
+- Corrected one 3.1 changelog line that called PR #2127 unmerged.
+
+**Rejected**
+- A link type in the linkset example: not needed to pass.
+- A Next.js recipe for the `Link` header: not verified.
+- Conditions for `agent-operator-signing` and `edge-agent-access`: §6.8 gives other reasons.
+
+**Assumptions**
+- The states of the standards are those of the task text. Only that the source links answer was checked.
+- The conditions for AI Catalog and WebMCP are one reading of §7.1.
+
+**Deferred**
+- The `edge-agent-access` text still says promotion is a 3.1 decision. That decision is not part of this task.
+- `checks/protocols.ts` imports `parsePage` without use. It did so before this task.
+
+**Touches**
+- `engine.ts` (cascade), `checks/agent-auth.ts`, `checks/discovery.ts` (`AI_CATALOG_FIX_SNIPPET` exported), `checks/protocols.ts`, `shared/declared.ts`.
+- Three guides and `guides.generated.ts`. Spec, CHECKS, rubric changelog. New `tests/checks/fix-snippets.test.ts`.

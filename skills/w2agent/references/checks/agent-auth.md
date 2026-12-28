@@ -54,7 +54,11 @@ Do not edit anything. For the final report:
 
 1. If `public-api` is `fail` and the checks below it are cascade `skip`, write one line: "No public API or MCP server detected; the agent-auth checks do not apply." When the audit did find an MCP server that answers without a login, write instead: "No public API detected and nothing asks for a login; the agent-auth checks do not apply." Stop there.
 2. If the owner says the site does have an API: name what the audit did not find (an OpenAPI file at a probed path or declared, a developer portal at a probed path, protected-resource metadata, a catalog), and ask the owner to publish or point to it.
-3. If an OpenAPI file exists but the audit did not find it, for example on an API host, the owner can declare it: a `Link: <https://api.example.com/openapi.json>; rel="service-desc"` header or `<link rel="service-desc" href="...">` in the `<head>` of the home page, or an entry with `service-desc` in `/.well-known/api-catalog` (served as `application/linkset+json`). Use the real address. Never declare an API that does not exist.
+3. If an OpenAPI file exists but the audit did not find it, for example on an API host, the owner can declare it, with real addresses:
+   - On the home page, a response header such as `Link: <https://api.example.com/openapi.json>; rel="service-desc", </.well-known/api-catalog>; rel="api-catalog"`, or the same `rel` values on `<link>` elements in `<head>`. Leave out `api-catalog` without a catalog.
+   - In `/.well-known/api-catalog` (RFC 9727, served as `application/linkset+json`), a `linkset` entry with an `anchor` and `service-desc` links.
+
+   For `public-api`, `openapi-spec` and `api-endpoints` only a real target counts: a JSON OpenAPI file with at least one operation (YAML is not read). A pointer alone, or one to a dead or invented address, earns nothing there. `api-catalog-rfc9727` reads only the shape of the catalog, so check each address yourself. Never declare an API that does not exist. For an MCP server, see the `agent-protocols` guide.
 4. For `partial` or `fail` on OAuth checks, report the audit's message: it names which step of the discovery chain broke.
 
 ## Pitfalls

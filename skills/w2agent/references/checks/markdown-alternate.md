@@ -23,7 +23,7 @@ On Next.js, `integrate` writes `app/index.md/route.ts`, which serves `/index.md`
 ## Fix (any framework)
 
 1. Run `integrate`. Confirm the markdown file or route exists and serves `text/markdown`. If it does not exist, stop here and report it to the owner.
-2. On each page that has a real markdown twin, add `<link rel="alternate" type="text/markdown" href="<twin url>">` to `<head>` through the framework's metadata mechanism.
+2. On each page that has a real markdown twin, add `<link rel="alternate" type="text/markdown" href="<twin url>">` to `<head>` through the framework's metadata mechanism. The response header `Link: </page.md>; rel="alternate"; type="text/markdown"` on that page counts too. The audit does not fetch the twin, so check it yourself.
 3. A page without a twin gets no link. Do not point other pages at the home twin.
 
 ## Next.js (App Router)
@@ -54,4 +54,4 @@ export const metadata: Metadata = {
 
 ## Verify
 
-Build and serve the site, then run `audit <local url> --json`. Watch `markdown-alternate`: expected `pass`. The score is 25 when only the home page has a twin. That is the final state; do not chase 100. Fetch the home page HTML and confirm `<link rel="alternate" type="text/markdown" href=".../index.md">` is there. Fetch the `/index.md` URL and confirm it returns `text/markdown`. Re-check it after you edit canonical or other metadata. If `integrate` has not run yet, the check stays `fail` until it has.
+Build and serve the site, then run `audit <local url> --json`. Watch `markdown-alternate`: expected `pass`. The score is 25 when only the home page has a twin. That is the final state; do not chase 100. Fetch the home page and confirm that the HTML has `<link rel="alternate" type="text/markdown" href=".../index.md">`, or that the response has the `Link` header. Fetch the `/index.md` URL and confirm it returns `text/markdown`. Re-check it after you edit canonical or other metadata. If `integrate` has not run yet, the check stays `fail` until it has.

@@ -184,7 +184,7 @@ Implementation: `applyNaCascade` in `packages/core/src/audit/engine.ts`.
 
 The cascade runs after every check has returned, in the order below. A dependency counts as unmet when that check's result is `fail` or `skip`, or when there is no result for it. There are two kinds of rule:
 
-- **Non-sentinel** (default): when the condition holds, a result that is not `pass` or `partial` becomes `skip`. `pass` and `partial` results are kept.
+- **Non-sentinel** (default): when the condition holds, a result that is not `pass` or `partial` becomes `skip`. `pass` and `partial` results are kept. A result that either kind sets to `skip` also loses its `fixSnippet`.
 - **Sentinel**: when the condition holds, the result becomes `skip` whatever its status, and its score is set to 0.
 
 | Check | Becomes skip when | Kind |
@@ -803,7 +803,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Why this check.** The index lets an agent find a site's skills (SKILL.md files or archives) without crawling. Vercel, Cloudflare Developers and isitagentready.com serve one.
 
-**Why weight 0 (tracked).** The RFC is a Cloudflare-led draft, not an IETF document or foundation standard, and v0.1 to v0.2 already renamed the path and replaced the schema, so the check fails §7 criteria (a) and (b).
+**Why weight 0 (tracked).** The RFC is a Cloudflare-led draft, not an IETF document or foundation standard, so the check fails §7 criterion (a). The change from v0.1 to v0.2 renamed the path and replaced the schema; the draft was last updated on 2026-03-12.
 
 **Provenance.** Agent Skills Discovery via Well-Known URIs, draft v0.2.0: https://github.com/cloudflare/agent-skills-discovery-rfc
 
@@ -960,7 +960,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Why this check.** WebMCP-declarative marks up existing HTML forms with agent-tool metadata — `toolname`, `tooldescription`, `toolparamdescription` attributes that turn a form into a callable tool without JavaScript. The lowest-friction agent affordance: site author adds three attributes to existing markup, agents can call the form like a function.
 
-**Why weight 0 (tracked).** WebMCP is in a Chrome origin trial with an API still in motion, so it fails §7 criterion (b). No shipping agent is known to consume the declarative attributes (ChatGPT's browser supports imperative WebMCP only), and Lighthouse also weights WebMCP 0.
+**Why weight 0 (tracked).** WebMCP is a Community Group draft in a Chrome origin trial with an API still in motion, so it fails §7 criteria (a) and (b). No shipping agent is known to consume the declarative attributes (ChatGPT's browser supports imperative WebMCP only), and Lighthouse also weights WebMCP 0.
 
 **Provenance.** WebMCP — W3C Web Machine Learning Community Group draft (webmachinelearning.github.io/webmcp, 2026-09-10); Chrome origin trial. Not standards-track.
 
@@ -978,7 +978,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Why this check.** WebMCP-imperative is the JavaScript-API counterpart to webmcp-declarative — sites register tools at runtime via `window.toolManager.registerTool({...})`. Same agent-affordance value, harder to ship than the declarative form.
 
-**Why weight 0 (tracked).** Same origin-trial status as `webmcp-declarative` (§7 criterion (b)); the API moved from `navigator` to `document`, and then to `window.toolManager`.
+**Why weight 0 (tracked).** Same status as `webmcp-declarative` (§7 criteria (a) and (b)); the API moved from `navigator` to `document`, and then to `window.toolManager`.
 
 **Provenance.** The WebMCP Community Group draft (webmachinelearning.github.io/webmcp), read 2026-12-28; the `modelContext` names are from earlier versions of it.
 
@@ -1377,14 +1377,14 @@ Tier identity is implicit in weight values — candidate work item: formalize as
 
 ### 6.8 Tracked (not scored)
 
-Tracked checks run on every audit and appear in the report under "Tracked (not scored)" with weight 0 (§3.1). They never affect a category score, `topIssues` or warnings. The platform hides a tracked check that skipped (nothing detected). Changing a check's state follows §7.
+Tracked checks run on every audit and appear in the report under "Tracked (not scored)" with weight 0 (§3.1). They never affect a category score, `topIssues` or warnings. The platform hides a tracked check that skipped (nothing detected). Changing a check's state follows §7; §7.4 lists what each tracked standard still needs.
 
 | ID | Category | Why tracked (§7) |
 |---|---|---|
 | `mcp-server-card` | `agent-discovery` | The server card extension is experimental and its shape recent: criterion (b) |
-| `agent-skills-index` | `agent-discovery` | Cloudflare-led draft RFC outside a standards body, and v0.2 already renamed the path and replaced the schema: criteria (a) and (b) |
+| `agent-skills-index` | `agent-discovery` | Cloudflare-led draft RFC outside a standards body: criterion (a) |
 | `ai-catalog-manifest` | `agent-discovery` | 0.9 release candidate whose well-known address is not registered with IANA yet: criteria (a) and (b) |
-| `webmcp-declarative` | `agent-protocols` | Chrome origin trial, API still changing: criterion (b) |
+| `webmcp-declarative` | `agent-protocols` | Community Group draft in a Chrome origin trial, API still changing: criteria (a) and (b) |
 | `webmcp-imperative` | `agent-protocols` | Same as `webmcp-declarative` |
 | `agent-operator-signing` | `agent-auth` | The directory describes the bot operator, not the audited site |
 | `usage-preference-declared` | `bot-accessibility` | No vocabulary stable for two cycles: criterion (b); a training opt-out is not a readiness defect (D-2) |
@@ -1617,6 +1617,20 @@ A scored check that does not meet §7.1 MUST be listed here with the criterion i
 | `sitemap-exists`, `schema-org-present`, `schema-org-type`, `schema-org-completeness`, `schema-org-valid`, `og-meta-tags`, `mobile-viewport`, `content-negotiation`, `markdown-alternate`, `action-schemas` | (a): the sitemaps protocol, Schema.org, Open Graph, the viewport meta tag and Markdown alternates are multi- or single-vendor conventions (M2/M3), not standards-body documents | Carried from 2.0 without a §7 review; these conventions are universal or near-universal on the web, so criterion (b) holds in practice | The first rubric bump that reviews them against §7.1 |
 | Site-type checks (§6.10) and platform adapter checks (§6.11) | Not reviewed against §7.1; the M2 site-type checks and several adapter hints miss (a) | Carried from 2.0 without a §7 review; the detection gate keeps them off sites they do not address (criterion (c)) | The first rubric bump that reviews them against §7.1 |
 
+### 7.4 What each tracked standard still needs (informative)
+
+This subsection adds no rule. It applies §7.1 to the tracked standards as read on 2026-12-28. A standard that meets its condition becomes eligible for scoring, not promised: promotion is a separate decision under §7.2, takes a major version, and enters at weight 0.5 or less for the first cycle.
+
+| Standard (check id) | State on 2026-12-28 | Missing | Could be scored when |
+|---|---|---|---|
+| MCP server card (`mcp-server-card`) | [SEP-2127](https://github.com/modelcontextprotocol/modelcontextprotocol/pull/2127) is Final, merged 2026-10-06; MCP is governed by a foundation; the [extension repository](https://github.com/modelcontextprotocol/ext-server-card) still says Experimental | (b) | (b): about 6 months without a breaking change after the merge, so not before 2027-04-06, and a breaking change starts the period again; the extension is no longer experimental, as a sign that the shape is settled. (c): only websites with an MCP server |
+| AI Catalog (`ai-catalog-manifest`) | [Specification](https://github.com/Agent-Card/ai-catalog) 0.9, a release candidate; neither the well-known address nor the link relation is in the IANA registries ([well-known URIs](https://www.iana.org/assignments/well-known-uris/well-known-uris.xhtml), [link relations](https://www.iana.org/assignments/link-relations/link-relations.xhtml)) | (a), (b) | (a): the address is registered, or the specification is under a foundation or the IETF. (b): a final 1.0, then about 6 months unchanged. (c): only websites that offer an MCP server, agent or API to list |
+| WebMCP (`webmcp-declarative`, `webmcp-imperative`) | [W3C Community Group draft](https://webmachinelearning.github.io/webmcp/), not on the Recommendation track; Chrome origin trial; the registration object was renamed again, to `window.toolManager` | (a), (b) | (a): a W3C or WHATWG Recommendation, or other standing that (a) names. (b): shipped without a trial, the interface unchanged for about 6 months. (c): only pages with a task that a tool can do |
+| AI usage preferences (`usage-preference-declared`) | [Content Signals](https://contentsignals.org/); IETF AIPREF working-group drafts [vocabulary-09](https://datatracker.ietf.org/doc/draft-ietf-aipref-vocab/09/) (2026-12-14) and [attachment-05](https://datatracker.ietf.org/doc/draft-ietf-aipref-attach/05/) (2026-08-19) | (b) | No condition makes it scored. A stated preference is not an ability, so there is nothing to score, even when the vocabulary is stable (D-2, §6.1) |
+| Agent Skills index (`agent-skills-index`) | [Draft 0.2.0](https://github.com/cloudflare/agent-skills-discovery-rfc) led by one vendor, last updated 2026-03-12 | (a) | (a): governed by a foundation or the IETF. (b) is met by time while the path and schema stay as they are. (c): only websites that publish skills |
+
+`agent-operator-signing` and `edge-agent-access` are tracked for the reasons in §6.8, so no condition is listed for them.
+
 ## 8. Open Questions
 
 These are the philosophy and design questions this version does not fully answer. Status notes are current as of v1.0.
@@ -1646,4 +1660,4 @@ These are the philosophy and design questions this version does not fully answer
 - **v1.0 (2026-09-17)** — published. Engine unchanged: rubric 3.0, no `RUBRIC_VERSION` bump. Canonical copy moved to the OSS repo (`docs/spec/agent-readiness-spec-v1.0.md`, CC BY 4.0); the platform renders a byte-identical copy at `/methodology`. Draft label dropped; calibration disclosed as pending (header, §2, §3.4). Audited line by line against the 3.0 registry: 56 core checks (50 scored, 6 tracked), adding the tracked `usage-preference-declared` and `edge-agent-access` entries (§6.1, §6.8) and correcting detection rules and evidence boundaries where the prose had drifted from the code. New: audit-level failures, retry behaviour, challenge fingerprints and edge evidence (§3.5); inputs every check reads, including the crawl profile and the multi-UA probe set (§6.0, §6.1); a maturity tier on every check, defined in §7.1; rationale prose for category weights (§4) and cascade structure (§5); site-type checks (§6.10) and platform adapter checks (§6.11), with two adapter bugs disclosed; carried exceptions in §7.3; open questions 3–5 updated (§8).
 - **v1.1 (2026-10-16)** — rubric 3.1 (`RUBRIC_VERSION = "3.1"`). Detection fixes only (local-business markers are markup-bound too, §6.10); no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Visible text defined once (§6.0) and used by `answer-first`, `token-efficiency`, `content-length`, `faq-content`, `citation-readiness` and `no-js-dependency`; inline data payloads are not code (§6.0, `webmcp-imperative`); ecommerce detection rewritten to markup-bound markers and commerce controls (§6.10); `nextjs-static-generation` classifies each page and passes on a static majority (§6.11); `developer-portal` credits only HTML or untyped 2xx responses (§6.7). `/.well-known/mcp.json` stays unprobed (§6.9, §7.1). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
 - **v1.2 (2026-11-17)** — rubric 3.2 (`RUBRIC_VERSION = "3.2"`). Detection and applicability fixes only; no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Platform detection reads markup-bound markers on the homepage first and breaks ties in a fixed order (§6.11). `nextjs-well-known-served` skips when no agent card is published (§6.11). `shopify-product-schema` uses the Shopify generator's Product schema predicate: ProductGroup, array `@type`, `@graph` and microdata count; strings outside JSON-LD do not (§6.11). `ai-agent-access` fix snippet text no longer moves a named agent's block, and suggests no Allow groups when robots.txt ends in a `User-agent` line with no rules (patch-level, score unchanged). The §7.3 exception for adapter checks is not discharged. Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
-- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection and applicability changes, and one tracked addition, `ai-catalog-manifest` (§6.4, §6.8); the tracked `mcp-server-card` also reads inline cards and names an older card shape, and the tracked `webmcp-imperative` also finds `window.toolManager` (§6.4, §6.5); no scored check, weight, category or tracked status changed (58 core checks, 50 scored, 8 tracked). `oauth-discovery`, `pkce-s256` and `scoped-permissions` are N/A when nothing found asks for a login (login rule, §5). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked, and finds a server that a server card of the AI Catalog declares (§6.0, §6.5); the sitemap fallback reads a sitemap index (§6.0); `markdown-alternate` also counts a Markdown alternate named in the `Link` header (§6.4). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.
+- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection and applicability changes, and one tracked addition, `ai-catalog-manifest` (§6.4, §6.8); the tracked `mcp-server-card` also reads inline cards and names an older card shape, and the tracked `webmcp-imperative` also finds `window.toolManager` (§6.4, §6.5); no scored check, weight, category or tracked status changed (58 core checks, 50 scored, 8 tracked). `oauth-discovery`, `pkce-s256` and `scoped-permissions` are N/A when nothing found asks for a login (login rule, §5). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked, and finds a server that a server card of the AI Catalog declares (§6.0, §6.5); the sitemap fallback reads a sitemap index (§6.0); `markdown-alternate` also counts a Markdown alternate named in the `Link` header (§6.4). Fix texts changed, and §7.4 lists what each tracked standard still needs. Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.

@@ -244,10 +244,21 @@ function olderShapeNote(card: Record<string, unknown>): string {
   return ` (older card shape: ${differs.join(" and ")} ${differs.length > 1 ? "differ" : "differs"} from the final one)`;
 }
 
+const SERVER_CARD_FIX_SNIPPET = `# Only if this site runs an MCP server: serve its card at <MCP endpoint>/server-card with a JSON content type,
+# or list it in /.well-known/ai-catalog.json. Replace the example values with your own.
+{
+  "$schema": "${SERVER_CARD_SCHEMA_V1}",
+  "name": "com.example/server",
+  "version": "1.0.0",
+  "description": "What this server does",
+  "remotes": [{ "type": "streamable-http", "url": "https://example.com/mcp" }]
+}`;
+
 function serverCardResult(
   status: CheckResult["status"],
   score: number,
   message: string,
+  fixSnippet?: string,
 ): CheckResult {
   return {
     id: "mcp-server-card",
@@ -259,6 +270,7 @@ function serverCardResult(
     weight: 0,
     message,
     severity: "info",
+    fixSnippet,
   };
 }
 
@@ -323,16 +335,23 @@ export async function findMcpServerCard(
       (f) => typeof card[f] !== "string" || (card[f] as string).trim() === "",
     );
     if (missing.length === 0) {
+      const older = olderShapeNote(card);
       return serverCardResult(
         "pass",
         100,
-        `MCP server card at ${where}: ${shown(card.name as string, 200)} v${shown(card.version as string, 128)}${olderShapeNote(card)}`,
+        `MCP server card at ${where}: ${shown(card.name as string, 200)} v${shown(card.version as string, 128)}${older}`,
+        older ? SERVER_CARD_FIX_SNIPPET : undefined,
       );
     }
     invalid.push(`${where} is missing ${missing.join(", ")}`);
   }
   if (invalid.length > 0) {
-    return serverCardResult("fail", 0, `MCP server card found but invalid: ${invalid.join("; ")}`);
+    return serverCardResult(
+      "fail",
+      0,
+      `MCP server card found but invalid: ${invalid.join("; ")}`,
+      SERVER_CARD_FIX_SNIPPET,
+    );
   }
   return serverCardResult(
     "skip",
@@ -531,7 +550,7 @@ const MAX_CATALOG_DETAILS = 10;
 // Consumers accept any minor version and reject a higher major one.
 const CATALOG_VERSION_RE = /^(\d+)\.\d+$/;
 const CATALOG_MAJORS = ["0", "1"];
-const AI_CATALOG_FIX_SNIPPET = `# Serve ${AI_CATALOG_PATH} as application/json (see https://github.com/Agent-Card/ai-catalog).
+export const AI_CATALOG_FIX_SNIPPET = `# Serve ${AI_CATALOG_PATH} as application/json (see https://github.com/Agent-Card/ai-catalog).
 # Replace example.com with your domain. Only a real target is useful: list what you actually run.
 {
   "specVersion": "1.0",
@@ -699,7 +718,7 @@ export const markdownAlternate: Check = {
       severity: "info",
       fixSnippet:
         pagesWithAlt === 0
-          ? `<!-- Add to <head> -->\n<link rel="alternate" type="text/markdown" href="/page.md" />`
+          ? `<!-- Only for a page that has a real Markdown version. Add to <head> -->\n<link rel="alternate" type="text/markdown" href="/page.md" />\n<!-- Or send this response header: Link: </page.md>; rel="alternate"; type="text/markdown" -->`
           : undefined,
     };
   },
