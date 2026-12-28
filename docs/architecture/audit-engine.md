@@ -172,6 +172,6 @@ The `checksOverride` parameter (used by the platform for testing) bypasses both 
 ## Known Limitations
 
 - **No JavaScript rendering** — the legacy HTML crawler can't execute JS. SPA sites get minimal page content. Spider.cloud (platform-only) mitigates this but isn't available in OSS.
-- **Sitemap index files not supported** — only flat `<urlset>` sitemaps parsed. Large sites using `<sitemapindex>` get only homepage links + URL pattern scoring.
+- **Sitemap index files not supported** — only flat `<urlset>` sitemaps parsed. Large sites using `<sitemapindex>` get only homepage links + URL pattern scoring. Exception: when a crawl has fewer than 3 pages, `fillFromSitemap` in `audit/crawler.ts` reads up to 5 child sitemaps, one level deep.
 - **Homepage-only link counting** — internal link counts are from homepage only (the only page fetched before scoring). Sites with thin homepages get less link signal.
 - **Check parallelism** — all checks run in a single `Promise.all()`. A slow check blocks the entire audit. No individual check timeout.
