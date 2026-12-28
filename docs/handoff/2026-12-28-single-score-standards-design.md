@@ -319,3 +319,37 @@ implement-loop: slice 2 shipped b43069f; remaining: [3, 4, 5]
 **Touches**
 - `checks/discovery.ts` (new check, `summarizeProblems` signature), `shared/server-card.ts` (two exports), `guides.ts`, guide `agent-protocols.md` and `guides.generated.ts`.
 - Public surface: check id `ai-catalog-manifest`; core check count 58, tracked 8. README, CHECKS, spec, rubric changelog.
+
+## Slice 3, task 2: two tracked checks detect more
+
+**Decisions**
+- `toolManager`: two regexes on one script, the global access and a `registerTool` member use. A third matches the bare name.
+- The bare name is refused after `.`, `#`, `$` or a word character, and after a dot with up to 64 spaces.
+- An inline card over 256 KB or too deeply nested is "found but invalid" (`fail`). "No MCP server card" would be false.
+- Linked and inline cards each have a limit of 3. Order is the catalog order.
+- `name` is cut at 200 characters and `version` at 128. Runs of whitespace and control characters become one space.
+- This supersedes "`mcp-server-card` does not read inline cards" of slice 2.
+
+**Rejected**
+- One regex for access and registration: it misses aliases, or it must span the script.
+- Refusing a spaced dot with an unbounded lookbehind: not linear.
+- Ignoring an oversized inline card: the message would deny a card that is there.
+- One shared cap of 3: bad inline cards would push out a linked card that passes today.
+- A `toolmanager` origin-trial feature name: no evidence that a token uses it.
+
+**Assumptions**
+- The origin-trial feature name of the new API still contains "webmcp" or "modelcontext". Not verified. Check: a real token.
+- The final card shape is that of the task. The schema file was not fetched by this task. Check: the extension repository.
+- A bare `toolManager.registerTool` is WebMCP. A library variable with that name also passes.
+- `self.toolManager` is the global. Code with `var self = this` can pass by mistake.
+
+**Deferred**
+- The generator still emits `document.modelContext`. It needs its own change and tests.
+- The old `serverInfo` card shape still fails.
+- An oversized linked card is still ignored, not reported: only its first 256 KB are read.
+- `registerTool` through brackets or destructuring is not found on the new global.
+
+**Touches**
+- `checks/protocols.ts`, `checks/discovery.ts` (`shown` moved up), `shared/server-card.ts` (`isSmallEnough` exported), three test files.
+- `scripts/release/hostile-cases.mjs` (three cases; only these were run).
+- `docs/CHECKS.md`, spec, rubric changelog, `TRADEOFFS.md`, `generate-pipeline.md`, one check guide, `guides.generated.ts`.

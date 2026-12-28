@@ -415,6 +415,24 @@ export const webmcpDeclarative: Check = {
 
 const WEBMCP_SCRIPT_PATTERN =
   /\b(?:document|navigator)\s*\??\.\s*modelContext\b|\[\s*["'`]modelContext["'`]\s*\]|\bmodelContext\s*\??\.\s*registerTool\b/;
+// The current draft registers on `window.toolManager`. Minified code often keeps that object in an
+// alias, so the access and the `registerTool` call are searched apart in one script. Each `\s*` has
+// a token on both sides: two in a row would be quadratic on a long run of spaces.
+const TOOL_MANAGER_GLOBAL_PATTERN =
+  /(?<![\w$.])(?:window|self|globalThis)\s*(?:\??\.\s*toolManager\b|(?:\?\.\s*)?\[\s*["'`]toolManager["'`]\s*\])/;
+const REGISTER_TOOL_PATTERN = /\.\s*registerTool\b/;
+// A bare name only: `this.toolManager` or `app.toolManager` is the object of another library.
+const BARE_TOOL_MANAGER_PATTERN =
+  /toolManager(?<![\w$#.]toolManager|\.\s{1,64}toolManager)\s*\??\.\s*registerTool\b/;
+
+function hasWebmcpCode(code: string): boolean {
+  return (
+    WEBMCP_SCRIPT_PATTERN.test(code) ||
+    BARE_TOOL_MANAGER_PATTERN.test(code) ||
+    (TOOL_MANAGER_GLOBAL_PATTERN.test(code) && REGISTER_TOOL_PATTERN.test(code))
+  );
+}
+
 const MAX_EXTERNAL_SCRIPTS = 5;
 const MAX_SCRIPT_BYTES = 256 * 1024;
 const SCRIPT_TIMEOUT_MS = 5000;
@@ -475,7 +493,7 @@ async function scriptHasWebmcp(
       await res.body?.cancel().catch(() => {});
       return false;
     }
-    return WEBMCP_SCRIPT_PATTERN.test(await readBodyCapped(res, MAX_SCRIPT_BYTES));
+    return hasWebmcpCode(await readBodyCapped(res, MAX_SCRIPT_BYTES));
   } catch {
     return false;
   }
@@ -489,7 +507,7 @@ const webmcpScripts = pageFact((page, { $ }) => {
     .toArray()
     .some((script) => {
       const code = scriptText(script);
-      return isCodeScript($(script).attr("type"), code) && WEBMCP_SCRIPT_PATTERN.test(code);
+      return isCodeScript($(script).attr("type"), code) && hasWebmcpCode(code);
     });
   const trials = new DetailRows();
   $("meta[http-equiv][content]").each((_, meta) => {
@@ -571,17 +589,23 @@ export const webmcpImperative: Check = {
       weight: 0,
       severity: "info" as const,
       tracked: true,
-      fixSnippet: `const mc = document.modelContext ?? navigator.modelContext;
-mc?.registerTool({
+      fixSnippet: `// Browsers with the earlier trial API use document.modelContext, whose tool takes description and inputSchema at the top level.
+window.toolManager?.registerTool({
   name: "addToCart",
-  description: "Add a product to the shopping cart",
-  inputSchema: {
-    type: "object",
-    properties: {
-      productId: { type: "string", description: "Product ID" },
-      quantity: { type: "number", description: "Quantity to add" },
+  naturalLanguageProperties: {
+    description: "Add a product to the shopping cart",
+    inputSchema: {
+      type: "object",
+      properties: {
+        productId: { type: "string", description: "Product ID" },
+        quantity: { type: "number", description: "Quantity to add" },
+      },
+      required: ["productId"],
     },
-    required: ["productId"],
+    outputSchema: {
+      type: "object",
+      properties: { added: { type: "boolean", description: "Whether the product was added" } },
+    },
   },
   async execute(args) { /* implementation */ },
 });`,
@@ -592,7 +616,7 @@ mc?.registerTool({
         ...base,
         status: "skip",
         score: 0,
-        message: "No WebMCP tool registration (document.modelContext) found",
+        message: "No WebMCP tool registration (window.toolManager or document.modelContext) found",
       };
     }
 

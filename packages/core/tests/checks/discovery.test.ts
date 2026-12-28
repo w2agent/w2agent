@@ -603,6 +603,133 @@ describe("mcp-server-card (tracked, P1-9)", () => {
     const result = await mcpServerCard.run([basePage], { ...baseMeta, mcpEndpoint: MCP_ENDPOINT });
     expect(result).toMatchObject({ status: "skip", score: 0 });
   });
+
+  const CARD_TYPE = "application/mcp-server-card+json";
+  const inline = (data: unknown) => ({ type: CARD_TYPE, data });
+  const linked = (url: string) => ({ type: CARD_TYPE, url });
+  const run = (entries: unknown[], wellKnown: Record<string, string> = {}) =>
+    mcpServerCard.run([basePage], {
+      ...baseMeta,
+      wellKnown: { ...wellKnown, "ai-catalog.json": JSON.stringify({ entries }) },
+    });
+  const INLINE = "ai-catalog.json entry (inline)";
+  const FINAL = {
+    ...CARD,
+    $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+    name: "com.example/mcp",
+  };
+
+  it("reads an inline card of the catalog without a request", async () => {
+    const spy = serve({});
+    const result = await run([inline(FINAL)]);
+    expect(result).toMatchObject({ status: "pass", score: 100 });
+    expect(result.message).toBe(`MCP server card at ${INLINE}: com.example/mcp v2.0.0`);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it("reads an inline card on a catch-all site: the crawler checked the catalog", async () => {
+    const result = await mcpServerCard.run([basePage], {
+      ...baseMeta,
+      catchAll: true,
+      wellKnown: { "ai-catalog.json": JSON.stringify({ entries: [inline(FINAL)] }) },
+    });
+    expect(result.status).toBe("pass");
+  });
+
+  it("fails an inline card that lacks a field", async () => {
+    const result = await run([inline({ name: "n", version: "1" })]);
+    expect(result).toMatchObject({ status: "fail", score: 0 });
+    expect(result.message).toContain(`${INLINE} is missing description`);
+  });
+
+  it("keeps the order of the catalog between inline and linked cards", async () => {
+    serve({ "https://example.com/a.json": () => jsonResponse({ ...CARD, name: "Linked" }) });
+    const card = inline({ ...CARD, name: "Inline" });
+    expect((await run([card, linked("/a.json")])).message).toContain("Inline");
+    expect((await run([linked("/a.json"), card])).message).toContain("Linked");
+  });
+
+  it("three bad inline cards do not push out a linked card", async () => {
+    serve({ "https://example.com/a.json": () => jsonResponse(CARD) });
+    const result = await run([inline({}), inline({}), inline({}), linked("/a.json")]);
+    expect(result).toMatchObject({ status: "pass", score: 100 });
+    expect(result.message).toContain("https://example.com/a.json");
+  });
+
+  it("reads at most 3 inline cards", async () => {
+    const result = await run([inline({}), inline({}), inline({}), inline(CARD)]);
+    expect(result).toMatchObject({ status: "fail", score: 0 });
+    expect(result.message.split("is missing")).toHaveLength(4);
+  });
+
+  it("three linked cards do not push out an inline card", async () => {
+    serve({});
+    const result = await run([linked("/1"), linked("/2"), linked("/3"), inline(CARD)]);
+    expect(result.status).toBe("pass");
+  });
+
+  it.each([
+    ["over 256 KB", JSON.stringify({ ...CARD, padding: "x".repeat(300_000) })],
+    ["deeply nested", `{"name":${"[".repeat(140_000)}${"]".repeat(140_000)}}`],
+  ])("reports an inline card that is %s as found but not read", async (_label, data) => {
+    const catalog = `{"entries":[{"type":"${CARD_TYPE}","data":${data}}]}`;
+    const meta = { ...baseMeta, wellKnown: { "ai-catalog.json": catalog } };
+    const result = await mcpServerCard.run([basePage], meta);
+    expect(result).toMatchObject({ status: "fail", score: 0 });
+    expect(result.message).toBe(
+      `MCP server card found but invalid: ${INLINE} is over 256 KB or too deeply nested to read`,
+    );
+    const withLegacy = await mcpServerCard.run([basePage], {
+      ...meta,
+      wellKnown: { ...meta.wellKnown, "mcp/server-card.json": JSON.stringify(CARD) },
+    });
+    expect(withLegacy.status).toBe("pass");
+  });
+
+  it.each([
+    ["no $schema", { $schema: undefined }, "$schema differs"],
+    ["another $schema", { $schema: "https://example.com/card.json" }, "$schema differs"],
+    ["a plain name", { name: "cloudflare" }, "name differs"],
+    ["two slashes", { name: "a/b/c" }, "name differs"],
+    ["a space in the name", { name: "com.example/my server" }, "name differs"],
+    ["an underscore before the slash", { name: "com_example/a" }, "name differs"],
+    ["a name of 201 characters", { name: `a/${"b".repeat(199)}` }, "name differs"],
+    ["neither", { $schema: 1, name: "cloudflare" }, "$schema and name differ"],
+  ])("passes an older shape with %s and says so", async (_label, over, differs) => {
+    const result = await run([inline({ ...FINAL, ...over })]);
+    expect(result).toMatchObject({ status: "pass", score: 100 });
+    expect(result.message).toContain(`(older card shape: ${differs} from the final one)`);
+  });
+
+  it.each([
+    "a/b",
+    `a/${"b".repeat(198)}`,
+    "io.github.user-1/my_server.v2",
+  ])("takes the name %s as final", async (name) => {
+    const result = await run([inline({ ...FINAL, name })]);
+    expect(result.message).not.toContain("older card shape");
+  });
+
+  it("does not judge the length of the description", async () => {
+    const result = await run([inline({ ...FINAL, description: "d".repeat(5000) })]);
+    expect(result.message).not.toContain("older card shape");
+  });
+
+  it("cuts long strings of the website and keeps one line", async () => {
+    const long = await run([
+      inline({ ...CARD, name: "n".repeat(5000), version: "9".repeat(5000) }),
+    ]);
+    expect(long.message).toContain(`: ${"n".repeat(200)} v${"9".repeat(128)} (older`);
+    const lines = await run([inline({ ...CARD, name: "a\nb", version: "1\u001b2" })]);
+    expect(lines.message).toContain("a b v1 2");
+    const usual = "1".repeat(70);
+    expect((await run([inline({ ...FINAL, version: usual })])).message).toContain(`v${usual}`);
+  });
+
+  it("leaves the old serverInfo shape failing", async () => {
+    const result = await run([inline({ serverInfo: { name: "n", version: "1" } })]);
+    expect(result.status).toBe("fail");
+  });
 });
 
 describe("markdown-alternate", () => {

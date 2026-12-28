@@ -11,6 +11,7 @@ import { expectLinearCost } from "../helpers/linear-cost.js";
 
 const SITE = "https://example.com";
 const TYPE = "application/a2a-agent-card+json";
+const CARD = "application/mcp-server-card+json";
 const entry = (over: Record<string, unknown> = {}) => ({
   identifier: "urn:air:example.com:agent:one",
   type: TYPE,
@@ -194,7 +195,7 @@ describe("ai-catalog-manifest moves no score", () => {
   });
   afterEach(() => fetchMock.mockRestore());
 
-  const audit = (raw: string | undefined): Promise<AuditReport> =>
+  const audit = (raw: string | undefined, body = html): Promise<AuditReport> =>
     runAudit(
       SITE,
       {
@@ -202,7 +203,7 @@ describe("ai-catalog-manifest moves no score", () => {
           {
             url: SITE,
             status: 200,
-            html,
+            html: body,
             headers: { "content-type": "text/html" },
             responseTime: 100,
           },
@@ -241,6 +242,58 @@ describe("ai-catalog-manifest moves no score", () => {
     expect(discovery).toBeLessThan(100);
     expect(scored(valid)).toEqual(scored(absent));
     expect(scored(invalid)).toEqual(scored(absent));
+  });
+
+  const checkOf = (report: AuditReport, id: string) =>
+    report.categories.flatMap((c) => c.checks).find((c) => c.id === id);
+  const expectSameScores = (reports: AuditReport[], id: string, statuses: string[]) => {
+    expect(reports.map((report) => checkOf(report, id)?.status)).toEqual(statuses);
+    expect(checkOf(reports[0], id)).toMatchObject({ tracked: true });
+    for (const report of reports) expect(scored(report)).toEqual(scored(reports[0]));
+  };
+
+  it("scores every outcome of mcp-server-card alike", async () => {
+    // Inline cards without `remotes`: nothing for `mcp-discovery`.
+    const withCard = (data: Record<string, unknown>) =>
+      audit(catalog({ entries: [entry(), { ...entry({ url: undefined, data }), type: CARD }] }));
+    const card = { name: "n", version: "1", description: "d" };
+    const reports = [
+      // Not a card entry, so the catalogs differ only in what the check reads.
+      await audit(catalog()),
+      await withCard(card),
+      await withCard({
+        ...card,
+        name: "com.example/n",
+        $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
+      }),
+      await withCard({ name: "n" }),
+      await withCard({ padding: "x".repeat(300_000) }),
+    ];
+    expectSameScores(reports, "mcp-server-card", ["skip", "pass", "pass", "fail", "fail"]);
+  });
+
+  it("scores every outcome of webmcp-imperative alike", async () => {
+    // Same length, so that checks which measure the HTML see no difference.
+    const token = (feature: string) => {
+      const json = Buffer.from(JSON.stringify({ feature }));
+      const length = Buffer.alloc(4);
+      length.writeUInt32BE(json.length);
+      return Buffer.concat([Buffer.alloc(65), length, json]).toString("base64");
+    };
+    const withPage = (call: string, feature = "WebGPU") =>
+      audit(
+        undefined,
+        html.replace(
+          "</body>",
+          `<meta http-equiv="origin-trial" content="${token(feature)}"><script>${call}</script></body>`,
+        ),
+      );
+    const reports = [
+      await withPage("window.toolManagex.registerTool({})"),
+      await withPage("window.toolManager.registerTool({})"),
+      await withPage("window.toolManagex.registerTool({})", "WebMCP"),
+    ];
+    expectSameScores(reports, "webmcp-imperative", ["skip", "pass", "pass"]);
   });
 
   it("is not among the checks that carry weight", () => {

@@ -131,7 +131,7 @@ export function loadServerCard(
 }
 
 /** An inline card within the size limit of a card. */
-function isSmallEnough(data: Record<string, unknown>): boolean {
+export function isSmallEnough(data: Record<string, unknown>): boolean {
   try {
     return Buffer.byteLength(JSON.stringify(data)) <= MAX_SERVER_CARD_BYTES;
   } catch {

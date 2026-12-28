@@ -71,6 +71,15 @@ A tracked check is excluded from category renormalization, `topIssues`, warnings
 |-------|----------|--------|-------|-----------|
 | `ai-catalog-manifest` | agent-discovery | 0 T | 2026-12-28 | Validates the shape of `/.well-known/ai-catalog.json` ([AI Catalog](https://github.com/Agent-Card/ai-catalog)): a `specVersion` of major 0 or 1 and at least one entry with `identifier`, `type` and one of `url` or `data`. Tracked because the specification is a 0.9 release candidate and its well-known address is not registered with IANA yet, so criteria (a) and (b) of spec §7.1 are not met. Absent file = skip; the check reads the crawler's well-known fetch and follows no entry |
 
+### 3.3 tracked checks that detect more (no score change)
+
+Both checks have weight 0 and stay tracked, so these changes move no score on any site.
+
+| Check | Category | Change |
+|-------|----------|--------|
+| `mcp-server-card` | agent-discovery | Also reads the inline (`data`) cards of the AI Catalog, up to 3 besides the 3 linked ones, in catalog order. An inline card over 256 KB or too deeply nested is `fail`, so `skip` can become `fail` or `pass`. A passing card whose `$schema` or `name` form is not that of the v1 schema is still `pass`, and the message says so. Long `name` and `version` strings are cut |
+| `webmcp-imperative` | agent-protocols | Also finds a registration on `window.toolManager`, the name of the current WebMCP draft. Every earlier match still counts. The `fixSnippet` has the current shape |
+
 ### Why minor
 
 The questions the scored checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer. The login rule changes only when three existing checks apply: it removes questions that have no subject on the website.
@@ -81,7 +90,7 @@ The questions the scored checks ask are unchanged: does the website offer a publ
 - A file is not graded by quality: one operation is enough.
 - A file on another host that the website does not declare is still not found, unless the caller allows that host.
 - The generators do not read what a website declares. `generate` shares the metadata probes, so it requests the declared addresses too (up to 15 s more). Their output does not change: a declared MCP server adds no file, no address and no `AGENTS.md` line. Discovery keeps its host rule apart from `www.`.
-- `mcp-server-card` does not read inline cards.
+- The WebMCP generator still emits `document.modelContext`.
 - An API whose OpenAPI file lists no login is not treated as open: the login checks still apply.
 - No scored check, weight, category or tracked status changes. The one new check is tracked, so the counts go from 57 / 50 / 7 to 58 / 50 / 8.
 

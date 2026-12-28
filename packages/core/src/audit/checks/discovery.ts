@@ -10,6 +10,7 @@ import {
   catalogUrlOf,
   DECLARED_REQUEST_MS,
   isObject,
+  isSmallEnough,
   loadServerCard,
   MAX_CATALOG_ENTRIES,
 } from "../shared/server-card.js";
@@ -224,6 +225,24 @@ export const wellKnownAgentCard: Check = {
 
 const SERVER_CARD_BUDGET_MS = 10000;
 const SERVER_CARD_FIELDS = ["name", "version", "description"];
+const SERVER_CARD_SCHEMA_V1 =
+  "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json";
+// Reverse-DNS with exactly one slash, 3 to 200 characters.
+const SERVER_CARD_NAME_RE = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
+const INLINE_CARD_PLACE = "ai-catalog.json entry (inline)";
+
+/** A string of the website, cut short and kept on one line. */
+const shown = (value: string, max: number) => value.slice(0, max).replace(/[\p{Cc}\s]+/gu, " ");
+
+/** An older shape still passes: the message only says what differs from the final one. */
+function olderShapeNote(card: Record<string, unknown>): string {
+  const name = card.name as string;
+  const differs: string[] = [];
+  if (card.$schema !== SERVER_CARD_SCHEMA_V1) differs.push("$schema");
+  if (name.length < 3 || name.length > 200 || !SERVER_CARD_NAME_RE.test(name)) differs.push("name");
+  if (differs.length === 0) return "";
+  return ` (older card shape: ${differs.join(" and ")} ${differs.length > 1 ? "differ" : "differs"} from the final one)`;
+}
 
 function serverCardResult(
   status: CheckResult["status"],
@@ -258,9 +277,11 @@ export async function findMcpServerCard(
       : undefined;
   };
   const fetched = async (url: string) =>
-    (await loadServerCard(metadata, url, timeLimit, guard)).text;
+    parseJsonObject((await loadServerCard(metadata, url, timeLimit, guard)).text);
   const trusted = (url: string) => metadata.catchAll !== true || new URL(url).origin !== siteOrigin;
-  const candidates: Array<{ where: string; load: () => Promise<string | undefined> }> = [];
+  const invalid: string[] = [];
+  type Card = Record<string, unknown> | null;
+  const candidates: Array<{ where: string; load: () => Card | Promise<Card> }> = [];
   if (metadata.mcpEndpoint !== undefined) {
     const url = `${trimTrailingSlashes(metadata.mcpEndpoint)}/server-card`;
     if (trusted(url)) {
@@ -270,21 +291,33 @@ export async function findMcpServerCard(
       });
     }
   }
-  // Inline cards are not checked here.
-  const cardUrls = catalogCardEntries(metadata)
-    .flatMap(({ url }) => (url === undefined ? [] : [url]))
-    .slice(0, MAX_CATALOG_ENTRIES);
-  for (const url of cardUrls.filter(trusted)) {
-    candidates.push({ where: `${url} (ai-catalog.json entry)`, load: () => fetched(url) });
+  // Linked and inline cards have their own limit, so inline ones never push a linked card out.
+  let linked = 0;
+  let inline = 0;
+  for (const { url, data } of catalogCardEntries(metadata)) {
+    if (url !== undefined) {
+      if (linked++ < MAX_CATALOG_ENTRIES && trusted(url)) {
+        candidates.push({ where: `${url} (ai-catalog.json entry)`, load: () => fetched(url) });
+      }
+    } else if (data && inline++ < MAX_CATALOG_ENTRIES) {
+      candidates.push({
+        where: INLINE_CARD_PLACE,
+        load: () => {
+          if (isSmallEnough(data)) return data;
+          // The card is there, so "no card" would be wrong. It is not read.
+          invalid.push(`${INLINE_CARD_PLACE} is over 256 KB or too deeply nested to read`);
+          return null;
+        },
+      });
+    }
   }
   candidates.push({
     where: "/.well-known/mcp/server-card.json (legacy)",
-    load: async () => metadata.wellKnown["mcp/server-card.json"],
+    load: () => parseJsonObject(metadata.wellKnown["mcp/server-card.json"]),
   });
 
-  const invalid: string[] = [];
   for (const { where, load } of candidates) {
-    const card = parseJsonObject(await load());
+    const card = await load();
     if (!card) continue;
     const missing = SERVER_CARD_FIELDS.filter(
       (f) => typeof card[f] !== "string" || (card[f] as string).trim() === "",
@@ -293,7 +326,7 @@ export async function findMcpServerCard(
       return serverCardResult(
         "pass",
         100,
-        `MCP server card at ${where}: ${card.name} v${card.version}`,
+        `MCP server card at ${where}: ${shown(card.name as string, 200)} v${shown(card.version as string, 128)}${olderShapeNote(card)}`,
       );
     }
     invalid.push(`${where} is missing ${missing.join(", ")}`);
@@ -531,9 +564,6 @@ function aiCatalogResult(
     fixSnippet: status === "fail" ? AI_CATALOG_FIX_SNIPPET : undefined,
   };
 }
-
-/** A string of the website, cut short and kept on one line. */
-const shown = (value: string, max: number) => value.slice(0, max).replace(/[\p{Cc}\s]+/gu, " ");
 
 const isText = (value: unknown): value is string =>
   typeof value === "string" && value.trim() !== "";

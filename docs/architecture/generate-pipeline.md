@@ -168,5 +168,5 @@ The generated `mcp-server/` is a complete Node.js project with `package.json`, r
 
 - **`--format all` includes everything** — WebMCP is included in `all`. If a format should be excluded from `all`, add it to the exclusion list in `parseFormats()`.
 - **OpenClaw SKILL.md has no `version`** — OpenClaw does not document that key, so it is not emitted. The generated skills carry no version at all.
-- **WebMCP spec is draft** — follows the CG draft of 2026-09-10 (`document.modelContext`, `navigator.modelContext` fallback; attributes `toolname`/`tooldescription`/`toolautosubmit`/`toolparamdescription`). May need updating if the spec renames attributes or moves the API again.
+- **WebMCP spec is draft** — follows the CG draft of 2026-09-10 (`document.modelContext`, `navigator.modelContext` fallback; attributes `toolname`/`tooldescription`/`toolautosubmit`/`toolparamdescription`). The current draft (read 2026-12-28) uses `window.toolManager`, which the generator does not emit yet.
 - **No incremental generation** — full crawl + full generation every time. No diffing against previous output.

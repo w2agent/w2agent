@@ -779,19 +779,19 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Tracked (not scored).** Moved from Auth & Access to Agent Discovery in 3.0.
 
-**What it measures.** The first valid card among: `<MCP endpoint>/server-card`; up to 3 `/.well-known/ai-catalog.json` entries of type `application/mcp-server-card+json` (fetched off-origin too, through the caller's fetch allow-hook or, without one, the default guard of §6.0); the legacy `/.well-known/mcp/server-card.json`. Pass 100 = a JSON object with `name`, `version` and `description`. Fail 0 = a card was found but misses a field (the message names it and where). Skip = no card.
+**What it measures.** The first valid card among: `<MCP endpoint>/server-card`; the `/.well-known/ai-catalog.json` entries of type `application/mcp-server-card+json`, in catalog order: up to 3 linked cards (fetched off-origin too, through the caller's fetch allow-hook or, without one, the default guard of §6.0) and, counted apart, up to 3 inline `data` cards; the legacy `/.well-known/mcp/server-card.json`. Pass 100 = a JSON object with `name`, `version` and `description`. The final shape has `$schema` `https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json` and a reverse-DNS `name` with exactly one slash (3 to 200 characters); a card without these passes too, and the message says which differ. Fail 0 = a card was found but misses a field (the message names it and where), or an inline card is over 256 KB or too deeply nested to read. Skip = no card.
 
 **Maturity.** M3 (single-vendor, or path or schema still changing, §7.1).
 
 **Why this check.** The MCP server card is the static-discoverable counterpart to runtime MCP `initialize` — it lets agents learn server identity and capabilities without opening a transport connection. Cheap to publish; high signal for MCP-aware sites.
 
-**Why weight 0 (tracked).** SEP-2127, which defines the card, is unmerged and three card shapes are live, so the check fails §7 criteria (a) and (b). It was weight 1.0 in 2.0.
+**Why weight 0 (tracked).** SEP-2127 has status Final on the Extensions Track (its pull request merged on 2026-10-06), but the extension repository still calls itself experimental and older card shapes are live. The shape has not been unchanged for 2 cycles (about 6 months), so §7 criterion (b) is not met. It was weight 1.0 in 2.0.
 
-**Provenance.** MCP SEP-2127 (server card) and the ai-catalog `application/mcp-server-card+json` entry type. Not merged into the MCP spec.
+**Provenance.** MCP SEP-2127 (server card), the [server card extension](https://github.com/modelcontextprotocol/ext-server-card) and the ai-catalog `application/mcp-server-card+json` entry type.
 
 **Evidence boundary.** On a catch-all site, same-origin endpoint and catalog URLs are not fetched. All fetches share a 10 s budget. A card that `mcp-discovery` already fetched is not fetched again. Inline cards are not read. Field presence only.
 
-**Known limitations.** Doesn't verify the declared capabilities are accurate. The shape may change when SEP-2127 merges.
+**Known limitations.** Doesn't verify the declared capabilities are accurate, and does not validate the card against the schema. The earlier `serverInfo` shape fails. The extension is experimental, so the shape may change.
 
 #### `agent-skills-index` (weight 0, info)
 
@@ -865,7 +865,7 @@ A check is a pure function of the crawled pages, the site metadata probed before
 | `well-known-ucp` | 0.5 | info | M2 | `/.well-known/ucp` profile with `ucp.version`, `services` and `payment_handlers` (N/A unless ecommerce) |
 | `action-schemas` | 1.0 | info | M2 | Number of pages with JSON-LD `potentialAction`, `SearchAction` or `OrderAction` |
 | `webmcp-declarative` | 0 (tracked) | info | M3 | HTML forms declaring WebMCP tools via `toolname` |
-| `webmcp-imperative` | 0 (tracked) | info | M3 | `document.modelContext` / `navigator.modelContext` tool registration in page or same-site scripts |
+| `webmcp-imperative` | 0 (tracked) | info | M3 | `window.toolManager` (or earlier `modelContext`) tool registration in page or same-site scripts |
 | `reach-openai-user-agent` | 0.5 | info | M1 | Homepage returns 2xx with a body to OpenAI's ChatGPT-User UA |
 | `reach-perplexity-user-agent` | 0.5 | info | M1 | Homepage returns 2xx with a body to Perplexity's Perplexity-User UA |
 | `reach-google-user-agent` | 0.5 | info | M1 | Homepage returns 2xx with a body to Google's Google-Agent UA |
@@ -972,15 +972,15 @@ A check is a pure function of the crawled pages, the site metadata probed before
 
 **Tracked (not scored)** since 3.0 (was 0.5).
 
-**What it measures.** `document.modelContext` (CG draft 2026-09-10), the deprecated `navigator.modelContext` alias, or `modelContext.registerTool` in inline code scripts on crawled pages (inline data payloads and Next.js flight data are not scanned, §6.0; a page that only quotes the API in prose or JSON no longer matches). If none is found, up to 5 unique same-site `<script src>` files (resolved against `<base href>`, ≤256 KB each, fetched through the fetch allow-hook, redirects followed only within the site, max 3 hops) are scanned. An `origin-trial` meta token whose feature names WebMCP also counts. Pass 100 = detected; skip = none.
+**What it measures.** A registration on `window.toolManager` (CG draft, read 2026-12-28: `window`, `self` or `globalThis` `.toolManager` together with a `registerTool` member use in the same script, or a bare `toolManager.registerTool`), or the earlier names `document.modelContext`, `navigator.modelContext` and `modelContext.registerTool`, in inline code scripts on crawled pages (inline data payloads and Next.js flight data are not scanned, §6.0; a page that only quotes the API in prose or JSON no longer matches). If none is found, up to 5 unique same-site `<script src>` files (resolved against `<base href>`, ≤256 KB each, fetched through the fetch allow-hook, redirects followed only within the site, max 3 hops) are scanned. An `origin-trial` meta token whose feature names WebMCP also counts. Pass 100 = detected; skip = none.
 
 **Maturity.** M3 (single-vendor, or path or schema still changing, §7.1).
 
-**Why this check.** WebMCP-imperative is the JavaScript-API counterpart to webmcp-declarative — sites register tools at runtime via `document.modelContext.registerTool({...})`. Same agent-affordance value, harder to ship than the declarative form.
+**Why this check.** WebMCP-imperative is the JavaScript-API counterpart to webmcp-declarative — sites register tools at runtime via `window.toolManager.registerTool({...})`. Same agent-affordance value, harder to ship than the declarative form.
 
-**Why weight 0 (tracked).** Same origin-trial status as `webmcp-declarative` (§7 criterion (b)); the API moved from `navigator` to `document` during the trial.
+**Why weight 0 (tracked).** Same origin-trial status as `webmcp-declarative` (§7 criterion (b)); the API moved from `navigator` to `document`, and then to `window.toolManager`.
 
-**Provenance.** Same WebMCP Community Group draft as `webmcp-declarative`.
+**Provenance.** The WebMCP Community Group draft (webmachinelearning.github.io/webmcp), read 2026-12-28; the `modelContext` names are from earlier versions of it.
 
 **Evidence boundary.** Substring match in inline code scripts (§6.0) and fetched same-site scripts; nothing is executed, and detection is not validation that a registration is well-formed.
 
@@ -1381,7 +1381,7 @@ Tracked checks run on every audit and appear in the report under "Tracked (not s
 
 | ID | Category | Why tracked (§7) |
 |---|---|---|
-| `mcp-server-card` | `agent-discovery` | SEP-2127 is unmerged and three card shapes are live: criteria (a) and (b) |
+| `mcp-server-card` | `agent-discovery` | The server card extension is experimental and its shape recent: criterion (b) |
 | `agent-skills-index` | `agent-discovery` | Cloudflare-led draft RFC outside a standards body, and v0.2 already renamed the path and replaced the schema: criteria (a) and (b) |
 | `ai-catalog-manifest` | `agent-discovery` | 0.9 release candidate whose well-known address is not registered with IANA yet: criteria (a) and (b) |
 | `webmcp-declarative` | `agent-protocols` | Chrome origin trial, API still changing: criterion (b) |
@@ -1646,4 +1646,4 @@ These are the philosophy and design questions this version does not fully answer
 - **v1.0 (2026-09-17)** — published. Engine unchanged: rubric 3.0, no `RUBRIC_VERSION` bump. Canonical copy moved to the OSS repo (`docs/spec/agent-readiness-spec-v1.0.md`, CC BY 4.0); the platform renders a byte-identical copy at `/methodology`. Draft label dropped; calibration disclosed as pending (header, §2, §3.4). Audited line by line against the 3.0 registry: 56 core checks (50 scored, 6 tracked), adding the tracked `usage-preference-declared` and `edge-agent-access` entries (§6.1, §6.8) and correcting detection rules and evidence boundaries where the prose had drifted from the code. New: audit-level failures, retry behaviour, challenge fingerprints and edge evidence (§3.5); inputs every check reads, including the crawl profile and the multi-UA probe set (§6.0, §6.1); a maturity tier on every check, defined in §7.1; rationale prose for category weights (§4) and cascade structure (§5); site-type checks (§6.10) and platform adapter checks (§6.11), with two adapter bugs disclosed; carried exceptions in §7.3; open questions 3–5 updated (§8).
 - **v1.1 (2026-10-16)** — rubric 3.1 (`RUBRIC_VERSION = "3.1"`). Detection fixes only (local-business markers are markup-bound too, §6.10); no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Visible text defined once (§6.0) and used by `answer-first`, `token-efficiency`, `content-length`, `faq-content`, `citation-readiness` and `no-js-dependency`; inline data payloads are not code (§6.0, `webmcp-imperative`); ecommerce detection rewritten to markup-bound markers and commerce controls (§6.10); `nextjs-static-generation` classifies each page and passes on a static majority (§6.11); `developer-portal` credits only HTML or untyped 2xx responses (§6.7). `/.well-known/mcp.json` stays unprobed (§6.9, §7.1). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
 - **v1.2 (2026-11-17)** — rubric 3.2 (`RUBRIC_VERSION = "3.2"`). Detection and applicability fixes only; no check, weight, category or tracked status changed (57 core checks, 50 scored, 7 tracked). Platform detection reads markup-bound markers on the homepage first and breaks ties in a fixed order (§6.11). `nextjs-well-known-served` skips when no agent card is published (§6.11). `shopify-product-schema` uses the Shopify generator's Product schema predicate: ProductGroup, array `@type`, `@graph` and microdata count; strings outside JSON-LD do not (§6.11). `ai-agent-access` fix snippet text no longer moves a named agent's block, and suggests no Allow groups when robots.txt ends in a `User-agent` line with no rules (patch-level, score unchanged). The §7.3 exception for adapter checks is not discharged. Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover. The platform copy of this file must be re-synced.
-- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection and applicability changes, and one tracked addition, `ai-catalog-manifest` (§6.4, §6.8); no scored check, weight, category or tracked status changed (58 core checks, 50 scored, 8 tracked). `oauth-discovery`, `pkce-s256` and `scoped-permissions` are N/A when nothing found asks for a login (login rule, §5). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked, and finds a server that a server card of the AI Catalog declares (§6.0, §6.5); the sitemap fallback reads a sitemap index (§6.0); `markdown-alternate` also counts a Markdown alternate named in the `Link` header (§6.4). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.
+- **v1.3 (2026-12-28)** — rubric 3.3 (`RUBRIC_VERSION = "3.3"`). Detection and applicability changes, and one tracked addition, `ai-catalog-manifest` (§6.4, §6.8); the tracked `mcp-server-card` also reads inline cards and names an older card shape, and the tracked `webmcp-imperative` also finds `window.toolManager` (§6.4, §6.5); no scored check, weight, category or tracked status changed (58 core checks, 50 scored, 8 tracked). `oauth-discovery`, `pkce-s256` and `scoped-permissions` are N/A when nothing found asks for a login (login rule, §5). A declared OpenAPI file (`service-desc` link or API catalog) counts for `public-api`, `openapi-spec` and `api-endpoints` (§6.0, §6.5, §6.7); OpenAPI discovery treats the `www.` host as the same website; `mcp-discovery` reports `error` when a candidate could not be checked, and finds a server that a server card of the AI Catalog declares (§6.0, §6.5); the sitemap fallback reads a sitemap index (§6.0); `markdown-alternate` also counts a Markdown alternate named in the `Link` header (§6.4). Measured delta pending: logged in `docs/RUBRIC-CHANGELOG.md` before cutover.

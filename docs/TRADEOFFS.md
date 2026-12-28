@@ -87,4 +87,4 @@ The `mcp-server` format generates a complete Node.js project (`package.json`, `i
 
 ### WebMCP follows the CG draft (2026-09-10)
 
-The WebMCP format follows the Web Machine Learning CG draft: declarative `toolname`/`tooldescription`/`toolautosubmit`/`toolparamdescription` attributes, and imperative registration via `document.modelContext` with the deprecated `navigator.modelContext` alias as fallback. If the spec renames attributes (e.g., `toolname` → `tool-name`) or moves the API again, the generator needs updating. Accepted risk for an emerging standard.
+The WebMCP format follows the Web Machine Learning CG draft: declarative `toolname`/`tooldescription`/`toolautosubmit`/`toolparamdescription` attributes, and imperative registration via `document.modelContext` with the deprecated `navigator.modelContext` alias as fallback. The current draft (read 2026-12-28) registers tools on `window.toolManager`; the audit detects it, and the generator still emits the earlier `document.modelContext` form. If the spec renames attributes (e.g., `toolname` → `tool-name`) or moves the API, the generator needs updating. Accepted risk for an emerging standard.

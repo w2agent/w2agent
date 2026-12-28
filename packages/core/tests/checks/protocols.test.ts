@@ -13,6 +13,7 @@ import {
 } from "../../src/audit/checks/protocols.js";
 import { runAudit } from "../../src/audit/engine.js";
 import type { Check, FetchedPage, SiteMetadata } from "../../src/audit/types.js";
+import { expectLinearCost } from "../helpers/linear-cost.js";
 
 const baseMeta: SiteMetadata = {
   baseUrl: "https://example.com",
@@ -372,6 +373,10 @@ describe("webmcp-imperative", () => {
     const result = await webmcpImperative.run([page("<script>console.log(1)</script>")], baseMeta);
     expect(result).toMatchObject({ status: "skip", score: 0, weight: 0, tracked: true });
     expect(result.message).not.toContain("navigator.modelContext");
+    expect(result.message).toContain("window.toolManager");
+    expect(result.fixSnippet).toContain("window.toolManager?.registerTool({");
+    expect(result.fixSnippet).toContain("naturalLanguageProperties");
+    expect(result.fixSnippet).toContain("outputSchema");
     expect(result.fixSnippet).toContain("document.modelContext");
     expect(spy).not.toHaveBeenCalled();
   });
@@ -391,6 +396,69 @@ describe("webmcp-imperative", () => {
     expect(result).toMatchObject({ status: "pass", score: 100, tracked: true });
     expect(result.details).toContain(`inline script on ${SITE}`);
   });
+
+  it.each([
+    ["window.toolManager.registerTool", "window.toolManager.registerTool(tool)"],
+    ["optional chaining", "window?.toolManager?.registerTool({})"],
+    ["whitespace", "window . toolManager\n  . registerTool({})"],
+    ["self with brackets", 'self["toolManager"].registerTool(x)'],
+    ["brackets after ?.", "globalThis?.['toolManager']?.registerTool(x)"],
+    ["a minified alias", "const tm=window.toolManager;tm?.registerTool({})"],
+    ["bare toolManager", "toolManager.registerTool(x)"],
+    ["bare toolManager after return", "return toolManager?.registerTool(x)"],
+    ["bare toolManager at the start of a line", "a();\n  toolManager\n  .registerTool(x)"],
+  ])("registration on %s → pass, inline and in a script file", async (_label, code) => {
+    serve({ [`${SITE}/a.js`]: () => js(code) });
+    for (const body of [`<script>${code}</script>`, '<script src="/a.js"></script>']) {
+      const result = await webmcpImperative.run([page(body)], baseMeta);
+      expect(result).toMatchObject({ status: "pass", score: 100 });
+    }
+  });
+
+  it.each([
+    ["a variable without a registration", "const toolManager = {}; toolManager.run();"],
+    [
+      "the global without a registration",
+      "window.toolManager = new Manager(); window.toolManager.x()",
+    ],
+    ["a property of this", "this.toolManager.registerTool(x)"],
+    ["a property of another object", "app.toolManager?.registerTool(x)"],
+    ["a property after a spaced dot", "app.\n    toolManager.registerTool(x)"],
+    ["a private field", "this.#toolManager.registerTool(x)"],
+    ["a longer name", "mytoolManager.registerTool(x); $toolManager.registerTool(y)"],
+    ["a property named window", "app.window.toolManager; a.registerTool(x)"],
+    ["a longer global name", "mywindow.toolManager; a.registerTool(x)"],
+    ["a registerTool that is no member", "window.toolManager; registerTool(x)"],
+  ])("%s → skip", async (_label, code) => {
+    serve({});
+    const result = await webmcpImperative.run([page(`<script>${code}</script>`)], baseMeta);
+    expect(result).toMatchObject({ status: "skip", score: 0 });
+  });
+
+  it("does not join the global of one script with the call of another", async () => {
+    serve({});
+    const body = "<script>window.toolManager</script><script>a.registerTool(x)</script>";
+    const result = await webmcpImperative.run([page(body)], baseMeta);
+    expect(result).toMatchObject({ status: "skip" });
+  });
+
+  it.each([
+    ["spaces after window", (n: number) => `window${" ".repeat(n)}x`],
+    ["window and a dot", (n: number) => "window . ".repeat(n / 9)],
+    ["toolManager and spaces", (n: number) => "toolManager   ".repeat(n / 14)],
+    ["spaces before toolManager", (n: number) => `.${" ".repeat(n)}toolManager.registerTool`],
+    ["dotted toolManager", (n: number) => ". toolManager . ".repeat(n / 16)],
+  ])(
+    "takes linear time on %s",
+    async (_label, code) => {
+      await expectLinearCost(
+        (html: string) => webmcpImperative.run([page(html)], baseMeta),
+        (n) => `<script>${code(n)}</script>`,
+        250_000,
+      );
+    },
+    60_000,
+  );
 
   it("ignores data payload scripts (Next.js RSC flight data, JSON, ld+json) that quote the API", async () => {
     serve({});

@@ -457,6 +457,44 @@ export const CASES = [
     },
   },
 
+  // Reads of hostile input by the tracked checks.
+  {
+    name: "catalog full of invalid entries",
+    notPassed: ["ai-catalog-manifest"],
+    site: {
+      "/": HOME,
+      // Card entries without an `identifier`, each with a card that lacks all fields.
+      "/.well-known/ai-catalog.json": `{"specVersion":"1.0","entries":[${repeat('{"type":"application/mcp-server-card+json","data":{}},', TEXT_BYTES - 100)}0]}`,
+    },
+  },
+  {
+    name: "catalog with large and deeply nested inline cards",
+    // The last card is good, so the audit got past the two that it cannot read.
+    mustPass: ["mcp-server-card"],
+    site: {
+      "/": HOME,
+      // Written as text: JSON.stringify cannot write the nested card.
+      "/.well-known/ai-catalog.json": `{"specVersion":"1.0","entries":[${[
+        `{"padding":"${"x".repeat(300_000)}"}`,
+        `{"name":${"[".repeat(140_000)}${"]".repeat(140_000)}}`,
+        `{"name":"${"n".repeat(200_000)}","version":"1","description":"d"}`,
+      ]
+        .map((data) => `{"type":"application/mcp-server-card+json","data":${data}}`)
+        .join(",")}]}`,
+    },
+  },
+  {
+    name: "scripts full of toolManager text",
+    // The registration is at the end of the script file, so all of it was searched.
+    mustPass: ["webmcp-imperative"],
+    site: {
+      ...hostile(
+        `<script>window${" ".repeat(200_000)}x;${repeat("toolManager   ", PAGE_BYTES / 2)}${repeat("window . ", PAGE_BYTES / 4)}</script><script src=/a.js></script>`,
+      ),
+      "/a.js": `${repeat("window . ", 100_000)}${repeat("toolManager   ", 100_000)}self${" ".repeat(50_000)};window.toolManager.registerTool({})`,
+    },
+  },
+
   // Large sites.
   {
     name: "100 ordinary pages",
