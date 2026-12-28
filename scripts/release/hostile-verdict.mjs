@@ -6,6 +6,15 @@ export function forbiddenPasses(job, run) {
   return (job.notPassed ?? []).filter((id) => run.result?.passed?.includes(id));
 }
 
+/**
+ * The checks of `job.mustPass` that did not pass in an audit. Only the new version is judged by
+ * them: an older one can lack the feature.
+ */
+export function missingPasses(job, run) {
+  const passed = run.result?.passed;
+  return passed ? (job.mustPass ?? []).filter((id) => !passed.includes(id)) : [];
+}
+
 /** True when a run broke a limit, crashed, or did not end the way the case expects. */
 export function isBad(job, run) {
   if (job.expect === "error") {
@@ -29,6 +38,8 @@ export function compareRuns(job, { old, new: candidate }) {
     const reason = candidate.outcome.startsWith("exit ") ? `, ${wanted}` : "";
     return [`${candidate.outcome}${reason}`];
   }
+  const missing = missingPasses(job, candidate);
+  if (missing.length > 0) return [`did not pass ${missing.join(", ")}`];
   if (isBad(job, old)) return [];
 
   const problems = [];

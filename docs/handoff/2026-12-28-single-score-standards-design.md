@@ -79,3 +79,26 @@ Branch `implement-loop/2026-12-28-single-score-standards-design`, from `314e37a`
 
 **Touches**
 - `RUBRIC_VERSION` 3.3 (`audit/types.ts`), `guides.generated.ts`, `docs/` (changelog, spec v1.3, checks, architecture), two check guides, `README.md`.
+
+## Gate fixes, cycle 1
+
+**Decisions**
+- A relative or missing server of a file that the `www.` or bare-domain twin delivered is made absolute in discovery, then judged by the origin policy. `parseOpenAPISpec` is unchanged.
+- In all three phases the first file with an endpoint wins. Else the first readable file without one is the result. A refused file does not end the search.
+- Release cases can name `mustPass` checks. They judge the new version only, and a miss is not repeated.
+- The catalog pointers have their own hostile case, because the homepage pointers use up the 5 targets.
+- This supersedes the task 1 note on the `www.` effect on `generate`: it also covers files found on the `www.` twin, and relative servers.
+
+**Rejected**
+- A new field on the exported origin policy: only discovery knows which address delivered a file.
+- `mustPass` in `isBad`: an older version would count as bad and its resource comparison would be skipped.
+
+**Assumptions**
+- Only a server without a scheme counts as relative. The form `https:path` stays as written.
+
+**Deferred**
+- A relative Swagger UI spec address is still resolved against the requested page address, not the one after redirects.
+- After a file without endpoints, discovery now reads more candidates, within the same limits.
+
+**Touches**
+- `shared/openapi.ts`; `scripts/release/` (`hostile-cases.mjs`, `hostile-verdict.mjs`, `hostile.mjs`, `release.test.mjs`); changelog and spec §6.7.

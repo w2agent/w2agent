@@ -955,3 +955,151 @@ describe("readDeclaredOpenapi", () => {
     expect(readDeclaredOpenapi('{"info":{},"openapi":"3', true)).toBeNull();
   });
 });
+
+describe("a file that www delivers", () => {
+  beforeEach(() => mockFetchText.mockReset());
+
+  const opts = { timeout: 5000, userAgent: "test" };
+  const SITE = "https://example.com";
+  const WWW = "https://www.example.com";
+  const PATH = `${SITE}/openapi.json`;
+  const spec = (extra: Record<string, unknown> = {}) =>
+    JSON.stringify({ openapi: "3.0.0", ...extra, paths: { "/a": { get: {} } } });
+  const server = (url: string) => ({ servers: [{ url }] });
+  /** `delivered` is the address after redirects. */
+  const answer = (text: string, delivered: string, requested = PATH) =>
+    mockFetchText.mockImplementation(async (url) =>
+      url === requested ? { text, status: 200, contentType: "", url: delivered } : null,
+    );
+
+  it.each([
+    [server("/v1"), `${WWW}/v1`],
+    [server("v1"), `${WWW}/api/v1`],
+    [{}, WWW],
+    [{ swagger: "2.0", openapi: undefined, basePath: "/v2/" }, `${WWW}/v2`],
+    [server("https://example.com/v3/"), "https://example.com/v3/"],
+  ])("reads %j against the address of the file", async (extra, serverUrl) => {
+    answer(spec(extra), `${WWW}/api/openapi.json`);
+    const found = await probeOpenAPIPaths(SITE, opts);
+    expect(found?.serverUrl).toBe(serverUrl);
+    expect(found?.specUrl).toBe(PATH);
+  });
+
+  it("also reads it from a Swagger UI page and a homepage link", async () => {
+    const url = `${WWW}/openapi-v2.json`;
+    const page = `<div class="swagger-ui"></div><script>x({url: "${url}"})</script>`;
+    mockFetchText.mockImplementation(async (requested) => {
+      const text = { [`${SITE}/api-docs`]: page, [url]: spec(server("/v1")) }[requested];
+      return text ? { text, status: 200, contentType: "", url: requested } : null;
+    });
+    expect((await probeOpenAPIPaths(SITE, opts))?.serverUrl).toBe(`${WWW}/v1`);
+    answer(spec(), url, url);
+    const found = await probeOpenAPIPaths(SITE, opts, { homepageHtml: `<a href="${url}">API</a>` });
+    expect(found?.serverUrl).toBe(WWW);
+  });
+
+  it("uses the address after redirects in the Swagger UI and homepage phases", async () => {
+    const url = `${SITE}/openapi-v2.json`;
+    const delivered = `${WWW}/openapi-v2.json`;
+    const page = `<div class="swagger-ui"></div><script>x({url: "${url}"})</script>`;
+    mockFetchText.mockImplementation(async (requested) => {
+      if (requested === url) {
+        return { text: spec(server("/v1")), status: 200, contentType: "", url: delivered };
+      }
+      if (requested !== `${SITE}/api-docs`) return null;
+      return { text: page, status: 200, contentType: "", url: requested };
+    });
+    const fromPage = await probeOpenAPIPaths(SITE, opts);
+    expect(fromPage).toMatchObject({ serverUrl: `${WWW}/v1`, specUrl: url });
+    answer(spec(server("/v1")), delivered, url);
+    const fromLink = await probeOpenAPIPaths(SITE, opts, {
+      homepageHtml: `<a href="${url}">API</a>`,
+    });
+    expect(fromLink).toMatchObject({ serverUrl: `${WWW}/v1`, specUrl: url });
+  });
+
+  it.each([
+    ["the audited origin", PATH, undefined],
+    ["a host that is not the website", "https://api.other.test/openapi.json", undefined],
+    ["an allowed host", "https://api.other.test/openapi.json", ["api.other.test"]],
+    ["another port", "https://www.example.com:8443/openapi.json", undefined],
+  ])("leaves the server as written for %s", async (_, delivered, allowedOffOriginHosts) => {
+    for (const [extra, serverUrl] of [
+      [server("/v1"), "/v1"],
+      [{}, undefined],
+    ] as const) {
+      answer(spec(extra), delivered);
+      const found = await probeOpenAPIPaths(SITE, { ...opts, allowedOffOriginHosts });
+      expect(found?.endpoints).toHaveLength(1);
+      expect(found?.serverUrl).toBe(serverUrl);
+    }
+  });
+
+  it("refuses the server when the resolved address is private", async () => {
+    answer(spec(), "http://www.localhost/openapi.json", "http://localhost/openapi.json");
+    expect(await probeOpenAPIPaths("http://localhost", opts)).toBeNull();
+  });
+
+  it("does not change the exported parser", () => {
+    const parsed = parseOpenAPISpec(JSON.parse(spec(server("/v1"))), `${WWW}/openapi.json`, {
+      baseUrl: SITE,
+    });
+    expect(parsed?.serverUrl).toBe("/v1");
+  });
+});
+
+describe("a file without use does not end the search", () => {
+  beforeEach(() => mockFetchText.mockReset());
+
+  const opts = { timeout: 5000, userAgent: "test" };
+  const SITE = "https://example.com";
+  const spec = (paths: object, server?: string) =>
+    JSON.stringify({
+      openapi: "3.0.0",
+      ...(server ? { servers: [{ url: server }] } : {}),
+      paths,
+    });
+  const good = spec({ "/a": { get: {} } });
+  const empty = spec({});
+  const refused = spec({ "/a": { get: {} } }, "https://api.other.test");
+  const ui = `<div class="swagger-ui"></div><script>x({url: "/ui.json"})</script>`;
+  const linked = `${SITE}/linked/openapi.json`;
+  const search = (bodies: Record<string, string>, ...links: string[]) => {
+    mockFetchText.mockImplementation(async (url) =>
+      url in bodies ? { text: bodies[url], status: 200, contentType: "", url } : null,
+    );
+    const homepageHtml = links.map((href) => `<a href="${href}">API</a>`).join("");
+    return probeOpenAPIPaths(SITE, opts, { homepageHtml });
+  };
+
+  describe.each([
+    ["an empty", empty],
+    ["a refused", refused],
+  ])("%s file", (_, text) => {
+    it.each<[string, Record<string, string>, string[]]>([
+      ["at a conventional path", { [`${SITE}/openapi.json`]: text }, []],
+      ["behind Swagger UI", { [`${SITE}/api-docs`]: ui, [`${SITE}/ui.json`]: text }, []],
+      [
+        "behind a link to www",
+        { "https://www.example.com/openapi.json": text },
+        ["https://www.example.com/openapi.json"],
+      ],
+    ])("%s", async (_, bodies, links) => {
+      const found = await search({ ...bodies, [linked]: good }, ...links, linked);
+      expect(found?.specUrl).toBe(linked);
+    });
+  });
+
+  it("gives the first file without endpoints when no file has one", async () => {
+    const found = await search(
+      {
+        [`${SITE}/openapi.json`]: refused,
+        [`${SITE}/swagger.json`]: empty,
+        [`${SITE}/spec.json`]: empty,
+        [linked]: empty,
+      },
+      linked,
+    );
+    expect(found?.specUrl).toBe(`${SITE}/swagger.json`);
+  });
+});

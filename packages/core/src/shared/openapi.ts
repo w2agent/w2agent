@@ -156,6 +156,29 @@ function extractSwaggerUISpecUrl(html: string, pageUrl: string): string | null {
   }
 }
 
+/**
+ * `parseOpenAPISpec` for a file that discovery fetched. When the `www.` twin of the website
+ * delivered it, a relative or missing server means that host, so it is made absolute.
+ */
+function parseDeliveredSpec(
+  json: unknown,
+  specUrl: string,
+  deliveredUrl: string,
+  policy: OpenAPIOriginPolicy & { baseUrl: string },
+): ParsedOpenAPISpec | null {
+  const spec = parseOpenAPISpec(json, specUrl, policy);
+  if (!spec || (spec.serverUrl && URL.canParse(spec.serverUrl))) return spec;
+  const delivered = new URL(deliveredUrl);
+  const site = new URL(policy.baseUrl);
+  if (delivered.origin === site.origin || !isSameWebsite(delivered, site)) return spec;
+  const serverUrl = resolveOpenapiServerUrl(
+    new URL(spec.serverUrl ?? "/", delivered).href,
+    policy.baseUrl,
+    policy.allowedHosts,
+  );
+  return serverUrl ? { ...spec, serverUrl } : null;
+}
+
 export async function probeOpenAPIPaths(
   baseUrl: string,
   options: Pick<
@@ -165,9 +188,14 @@ export async function probeOpenAPIPaths(
   htmlHints?: { homepageHtml?: string },
 ): Promise<ParsedOpenAPISpec | null> {
   const swaggerUISpecUrls: string[] = [];
-  const policy: OpenAPIOriginPolicy = {
-    baseUrl,
-    allowedHosts: options.allowedOffOriginHosts,
+  const policy = { baseUrl, allowedHosts: options.allowedOffOriginHosts };
+  let withoutEndpoints: ParsedOpenAPISpec | null = null;
+  /** A file with endpoints ends the search. The first one without is the result if none has. */
+  const read = (json: unknown, specUrl: string, deliveredUrl = specUrl) => {
+    const spec = parseDeliveredSpec(json, specUrl, deliveredUrl, policy);
+    if (spec?.endpoints.length) return spec;
+    withoutEndpoints ??= spec;
+    return null;
   };
 
   const results = await Promise.all(
@@ -178,7 +206,7 @@ export async function probeOpenAPIPaths(
       try {
         const json = JSON.parse(result.text);
         if (!json.openapi && !json.swagger) return null;
-        return { json, url };
+        return { json, url, deliveredUrl: result.url };
       } catch {
         // JSON parse failed — check if it's Swagger UI HTML with embedded spec URL
         const specUrl = extractSwaggerUISpecUrl(result.text, url);
@@ -194,7 +222,7 @@ export async function probeOpenAPIPaths(
   for (const result of results) {
     if (!result) continue;
     try {
-      const spec = parseOpenAPISpec(result.json, result.url, policy);
+      const spec = read(result.json, result.url, result.deliveredUrl);
       if (spec) return spec;
     } catch {}
   }
@@ -208,7 +236,8 @@ export async function probeOpenAPIPaths(
     try {
       const json = JSON.parse(result.text);
       if (!json.openapi && !json.swagger) continue;
-      return parseOpenAPISpec(json, specUrl, policy);
+      const spec = read(json, specUrl, result.url);
+      if (spec) return spec;
     } catch {}
   }
 
@@ -225,12 +254,13 @@ export async function probeOpenAPIPaths(
       try {
         const json = JSON.parse(result.text);
         if (!json.openapi && !json.swagger) continue;
-        return parseOpenAPISpec(json, candidateUrl, policy);
+        const spec = read(json, candidateUrl, result.url);
+        if (spec) return spec;
       } catch {}
     }
   }
 
-  return null;
+  return withoutEndpoints;
 }
 
 export function resolveOpenapiServerUrl(

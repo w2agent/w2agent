@@ -11,7 +11,7 @@ import { createServer } from "node:http";
 import path from "node:path";
 import { parseArgs } from "node:util";
 import { CASES, respond } from "./hostile-cases.mjs";
-import { compareRuns, forbiddenPasses, isBad } from "./hostile-verdict.mjs";
+import { compareRuns, forbiddenPasses, isBad, missingPasses } from "./hostile-verdict.mjs";
 import { installCli, makeTempDir, mapLimit, printTable, runCli } from "./lib.mjs";
 
 const { values } = parseArgs({
@@ -112,6 +112,7 @@ async function repeatFailed(runs) {
   // Load does not cause these.
   if (/memory|^exit ([1-9]|SIG)/.test(runs.new.outcome)) return;
   if (forbiddenPasses(runs.job, runs.new).length > 0) return;
+  if (missingPasses(runs.job, runs.new).length > 0) return;
   for (const [side, cli] of [
     ["new", newCli],
     ["old", oldCli],

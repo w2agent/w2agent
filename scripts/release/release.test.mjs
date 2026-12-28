@@ -165,6 +165,28 @@ test("the hostile test fails a check that a case says must not pass", () => {
   assert.deepEqual(compareRuns(job, { old: generated, new: generated }), []);
 });
 
+test("the hostile test fails a new version without a check that a case says must pass", () => {
+  const job = { expect: "report", mustPass: ["public-api", "openapi-spec"] };
+  const run = (passed) => ({
+    outcome: "exit 0",
+    cpu: 1,
+    rss: 100,
+    wall: 1,
+    result: { score: 50, pages: 1, passed },
+  });
+  const both = run(["public-api", "openapi-spec"]);
+  assert.deepEqual(compareRuns(job, { old: run([]), new: both }), []);
+  assert.deepEqual(compareRuns(job, { old: both, new: run(["public-api"]) }), [
+    "did not pass openapi-spec",
+  ]);
+  // The old version can lack them, and its other numbers are still compared.
+  assert.equal(isBad(job, run([])), false);
+  assert.equal(compareRuns(job, { old: run([]), new: { ...both, cpu: 9 } }).length, 1);
+  // A `generate` run has no checks.
+  const generated = { ...run(), result: { files: 2, kilobytes: 1, pages: 1 } };
+  assert.deepEqual(compareRuns(job, { old: generated, new: generated }), []);
+});
+
 test("the score comparison names each check that differs, except the measured times", () => {
   const check = (id, score, message = "") => ({ id, score, status: "pass", message });
   const report = (overallScore, ...checks) => ({

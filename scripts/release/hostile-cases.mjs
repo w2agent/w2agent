@@ -69,6 +69,11 @@ const API_CHECKS = ["openapi-spec", "public-api", "api-endpoints"];
 /** Nothing listens here. It is not in the list of ports that fetch refuses by itself. */
 const CLOSED = "http://127.0.0.1:2";
 const METADATA_FILE = "http://169.254.169.254/openapi.json";
+const SMALL_API_FILE = JSON.stringify({
+  openapi: "3.1.0",
+  info: { title: "API", version: "1" },
+  paths: { "/pets": { get: { operationId: "listPets", summary: "List pets" } } },
+});
 
 const serviceDesc = (...targets) =>
   targets.map((target) => `<${target}>; rel="service-desc"`).join(", ");
@@ -292,7 +297,19 @@ export const CASES = [
     limits: { wall: WAITING },
   },
 
-  // Pointers to an API file: none of them leads to one.
+  // Pointers to an API file. The first one leads to a file, so the others cannot pass for nothing.
+  {
+    name: "pointer to a real API file",
+    mustPass: API_CHECKS,
+    site: {
+      "/": pointing("/pointer/real.json"),
+      "/pointer/real.json": {
+        headers: { "content-type": "application/json" },
+        body: SMALL_API_FILE,
+      },
+    },
+  },
+  // None of these leads to a file.
   {
     name: "pointers to dead targets",
     notPassed: API_CHECKS,
@@ -314,6 +331,14 @@ export const CASES = [
     notPassed: API_CHECKS,
     site: {
       "/": withHead(sequence((i) => `<link rel="service-desc" href="/pointer/h${i}">`, PAGE_BYTES)),
+    },
+  },
+  // Alone: the pointers of the homepage would use up the limit of targets.
+  {
+    name: "thousands of catalog pointers",
+    notPassed: API_CHECKS,
+    site: {
+      "/": HOME,
       "/.well-known/api-catalog": apiCatalog(
         ...Array.from({ length: 30_000 }, (_, i) => `/pointer/c${i}`),
       ),
