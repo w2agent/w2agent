@@ -442,3 +442,11 @@ Reviewed at `8ebf318` by a fresh reviewer and by gpt-6.2-sol. Fixes in `b911777`
 - Task 3: the states of the standards were not verified by that task. Answer: they were read at the sources on 2026-12-28 before the task: the MCP pull request and SEP file, the IANA registries for well-known addresses and link relations, the IETF datatracker, and the AI Catalog, Agent Skills and WebMCP documents. The Chrome trial state was not checked again.
 
 implement-loop: slice 3 shipped b911777; remaining: [4, 5]
+
+## Slice 4: measured effect
+
+**Result.** 3.1 against 3.3 on 272 public websites: 258 pairs, median change +1, two confirmed falls (1 and about 5 points), both from the platform detection of 3.2. The numbers are in `docs/RUBRIC-CHANGELOG.md`, 3.3, "Measured delta". No code changed in this slice.
+
+**Deferred.** With both engines, a connection attempt sometimes ends after about 250 ms (`ETIMEDOUT`), and the audit then reports `llms.txt` or the sitemap as missing. The likely cause is the default `autoSelectFamilyAttemptTimeout` of Node.js; this is not proven. It is older than this change.
+
+implement-loop: slice 4 shipped (measurement, docs only); remaining: [5], blocked-prerequisite

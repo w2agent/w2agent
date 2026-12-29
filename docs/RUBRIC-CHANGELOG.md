@@ -126,7 +126,12 @@ This is reasoning, not a measurement.
 
 ### Measured delta
 
-Pending. No comparison between 3.2 and 3.3 has been made.
+Measured on 2026-12-28 against **3.1**, so it includes the changes of 3.2. No separate comparison between 3.2 and 3.3 has been made on this sample.
+
+- Sample: 272 public websites, up to 10 pages each, both engines one after the other. 258 gave two scores; the others had a bot wall, a timeout or no answer. It is not a random sample of the web.
+- Median change **+1**; mean 61.5 → 63.3; median 64 → 65. 153 up, 91 unchanged, 14 down.
+- By cause (groups overlap): OpenAPI file newly found, 38 websites, median +4; login checks no longer applicable, 37, +2; Markdown version in the `Link` header, 12, +3.5; MCP server found through the AI Catalog, 5, +5; none of these, 173, 0.
+- Falls: the 14 websites were audited three more times with each engine. Two falls were confirmed, of 1 and about 5 points. Both come from the platform detection of 3.2, which gives a website with WordPress assets the checks of its real framework. The others did not repeat, or the website limited or blocked the repeats.
 
 ## 3.2 — 2026-11-17
 
