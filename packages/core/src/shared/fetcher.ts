@@ -125,8 +125,7 @@ async function assertAllowedTarget(
 
 /**
  * `fetch` with the checks of `isAllowedTarget`, on the engine's own connections. Give a body as a
- * string or as bytes: a global `FormData` is not recognised, and the `Response` is not an instance
- * of the global one.
+ * string or as bytes, not as `FormData`. The `Response` is not an instance of the global one.
  */
 export async function guardedFetch(
   url: string,

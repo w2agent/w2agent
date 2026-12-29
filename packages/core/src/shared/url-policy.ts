@@ -65,6 +65,10 @@ export function isMetadataHost(hostname: string): boolean {
   return /^(fe[89ab][0-9a-f]|64:ff9b:1):/.test(host);
 }
 
+/**
+ * For a host in a URL: a name or an address that is surely not public. False does not mean public. For
+ * the address of a connection use `isPublicAddress`.
+ */
 export function isPrivateHost(hostname: string): boolean {
   const host = canonicalHost(hostname).replace(/\.$/, "");
   if (host === "localhost" || host.endsWith(".localhost")) return true;

@@ -15,7 +15,7 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { probeSiteMetadata } from "../src/audit/crawler.js";
 import { defaultGuard, findDeclaredOpenapi } from "../src/audit/shared/declared.js";
 import { type AddressRule, DEFAULT_OPTIONS, type TargetGuard } from "../src/audit/types.js";
-import { isEnvProxyOn, TargetNotAllowedError } from "../src/index.js";
+import { isEnvProxyOn, runAudit, TargetNotAllowedError } from "../src/index.js";
 import { type FetchFailureReport, fetchText, guardedFetch } from "../src/shared/fetcher.js";
 import { isPublicAddress } from "../src/shared/url-policy.js";
 
@@ -157,7 +157,7 @@ describe("a name that changes its answer", () => {
     rebind();
     const error = await expectRefused(text(`http://rebind.test:${site.port}/`, ownLookupGuard));
     expect(lookups).toEqual(["rebind.test", "rebind.test"]);
-    expect(error.message).toContain(`rebind.test:${site.port}`);
+    expect(error).toMatchObject({ url: `http://rebind.test:${site.port}/` });
     expect(error.message).toContain("isAllowedAddress");
     expect(error.message).not.toContain("127.0.0.1");
     expect(site.connections).toBe(0);
@@ -175,6 +175,16 @@ describe("a name that changes its answer", () => {
     expect(answer).toBeNull();
     expect(report.cause).toBe("TargetNotAllowedError");
     expect(lookups).toHaveLength(2);
+    expect(site.connections).toBe(0);
+  });
+
+  it("tells the user of an audit what to change", async () => {
+    const site = await serve();
+    const audit = runAudit(`http://127.0.0.1:${site.port}`, {
+      maxPages: 1,
+      isAllowedTarget: strict,
+    });
+    await expect(audit).rejects.toThrow(/127\.0\.0\.1:\d+: its address.* isAllowedAddress/);
     expect(site.connections).toBe(0);
   });
 
@@ -265,10 +275,12 @@ describe("the addresses of a name", () => {
     await expectRefused(text("http://rule.test/", guard));
     await expectRefused(text("https://rule.test/", guard));
     await expectRefused(text("http://[::1]:8080/", guard));
+    await expectRefused(text("http://rule.test:0/", guard));
     expect(seen).toEqual([
       ["127.0.0.1", { hostname: "rule.test", port: 80 }],
       ["127.0.0.1", { hostname: "rule.test", port: 443 }],
       ["::1", { hostname: "::1", port: 8080 }],
+      ["127.0.0.1", { hostname: "rule.test", port: 0 }],
     ]);
     expect(escaped).toEqual([]);
   });
@@ -397,6 +409,11 @@ describe("slow connections", () => {
 });
 
 describe("without a guard", () => {
+  it("refuses FormData, which it would send as text", async () => {
+    const init = { method: "POST", body: new FormData() };
+    await expect(guardedFetch("http://127.0.0.1/", init)).rejects.toThrow("FormData");
+  });
+
   it("reaches loopback by address and by name", async () => {
     const site = await serve();
     names.localhost = [["127.0.0.1"]];
@@ -533,6 +550,7 @@ describe("isEnvProxyOn", () => {
     [{ NODE_USE_ENV_PROXY: "0", HTTP_PROXY: "http://proxy.test" }, false],
     [{ NODE_USE_ENV_PROXY: "1" }, true],
     [{ NODE_OPTIONS: "--max-old-space-size=100 --use-env-proxy" }, true],
+    [{ NODE_USE_ENV_PROXY: "1", NODE_OPTIONS: "--no-use-env-proxy" }, false],
   ])("reads %j as %s", (env, isOn) => {
     expect(isEnvProxyOn(env)).toBe(isOn);
   });

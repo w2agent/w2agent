@@ -20,14 +20,11 @@ export class TargetNotAllowedError extends Error {
 
 type Target = Parameters<AddressRule>[1];
 
-/** Names the host and not the address: the answer of a private name server must not reach a report. */
-function refusal({ hostname, port }: Target): TargetNotAllowedError {
-  const host = isIP(hostname) === 6 ? `[${hostname}]` : hostname;
-  return new TargetNotAllowedError(
-    `${host}:${port}`,
-    "its address is not allowed; a guard can allow it with isAllowedAddress",
-  );
-}
+/**
+ * From the connector to `connectionFetch`, which knows the URL. It has no address: the answer of a
+ * private name server must not reach a report.
+ */
+class AddressRefused extends Error {}
 
 function accepts(rule: AddressRule, address: string, target: Target): boolean {
   try {
@@ -52,7 +49,7 @@ function checkedLookup(rule: AddressRule | undefined, port: number): LookupFunct
       const target = { hostname, port };
       // One refused address refuses the name: Node may try any of them.
       if (rule && !addresses.every(({ address }) => accepts(rule, address, target))) {
-        return callback(refusal(target), []);
+        return callback(new AddressRefused("address refused"), []);
       }
       if (options.all) return callback(null, addresses);
       callback(null, addresses[0].address, addresses[0].family);
@@ -66,10 +63,9 @@ function checkedLookup(rule: AddressRule | undefined, port: number): LookupFunct
  * NODE_USE_ENV_PROXY, but the engine still uses the proxy then: the user asked for it.
  */
 export function isEnvProxyOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  return (
-    env.NODE_USE_ENV_PROXY === "1" ||
-    [...process.execArgv, env.NODE_OPTIONS ?? ""].some((arg) => arg.includes("--use-env-proxy"))
-  );
+  const flags = [...process.execArgv, env.NODE_OPTIONS ?? ""].join(" ");
+  if (flags.includes("--no-use-env-proxy")) return false;
+  return env.NODE_USE_ENV_PROXY === "1" || flags.includes("--use-env-proxy");
 }
 
 const ATTEMPTS = {
@@ -83,11 +79,11 @@ function checkedConnector(rule?: AddressRule): buildConnector.connector {
   // One connector for each port, kept so that TLS sessions are used again.
   const connectors = new Map<number, buildConnector.connector>();
   return (options, callback) => {
-    const port = Number(options.port) || (options.protocol === "https:" ? 443 : 80);
+    const port = Number(options.port || (options.protocol === "https:" ? 443 : 80));
     const target = { hostname: options.hostname, port };
     // Node makes no lookup for an IP literal.
     if (rule && isIP(target.hostname) && !accepts(rule, target.hostname, target)) {
-      return callback(refusal(target), null);
+      return callback(new AddressRefused("address refused"), null);
     }
     let connector = connectors.get(port);
     if (!connector) {
@@ -155,17 +151,23 @@ export async function connectionFetch(
   init: RequestInit,
   guard?: TargetGuard,
 ): Promise<Response> {
+  // It would be sent as the text "[object FormData]".
+  if (init.body instanceof FormData) throw new TypeError("a FormData body is not supported");
   try {
-    // The casts are for TypeScript, which sees two declarations of these types. At run time they
-    // differ: the Response is undici's (`instanceof Response` is false), and a global FormData body
-    // is not recognised.
+    // The casts are for TypeScript, which sees two declarations of these types. At run time the
+    // Response is undici's: `instanceof Response` is false.
     const response = await fetch(url, {
       ...(init as Parameters<typeof fetch>[1]),
       dispatcher: agentFor(guard),
     });
     return response as unknown as Response;
   } catch (error) {
-    const cause = error instanceof TypeError ? error.cause : undefined;
-    throw cause instanceof TargetNotAllowedError ? cause : error;
+    if (error instanceof TypeError && error.cause instanceof AddressRefused) {
+      throw new TargetNotAllowedError(
+        url,
+        "its address is not allowed; a guard can allow it with isAllowedAddress",
+      );
+    }
+    throw error;
   }
 }
