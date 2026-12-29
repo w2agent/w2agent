@@ -135,7 +135,7 @@ Measured on 2026-12-28 against **3.1**, so it includes the changes of 3.2. No se
 - Median change **+1**; mean 61.5 → 63.3; median 64 → 65. 153 up, 91 unchanged, 14 down.
 - By cause (groups overlap): OpenAPI file newly found, 38 websites, median +4; login checks no longer applicable, 37, +2; Markdown version in the `Link` header, 12, +3.5; MCP server found through the AI Catalog, 5, +5; none of these, 173, 0.
 - Falls: the 14 websites were audited three more times with each engine. Two falls were confirmed, of 1 and about 5 points. Both come from the platform detection of 3.2, which gives a website with WordPress assets the checks of its real framework. The others did not repeat, or the website limited or blocked the repeats.
-- The change "Slow connections" came after this measurement and is not in it.
+- The change "Slow connections" and the optional time limits came after this measurement. The same 272 websites were therefore measured again on 2026-12-28 with the complete engine, one audit per engine: 255 gave two scores, mean 61.5 → 63.4, median 63 → 64, median change **+2**, 156 up, 85 unchanged, 14 down. Five of the falls were response time only. The others were repeated twice: one was confirmed again (about 2 points, platform detection of 3.2), and the rest did not repeat, also varied with the older engine, or the website limited the repeats.
 
 ## 3.2 — 2026-11-17
 
