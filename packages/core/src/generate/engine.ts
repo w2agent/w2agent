@@ -8,6 +8,7 @@ import { fetchPage } from "../shared/fetcher.js";
 import { parseHTML } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
 import { sortUrlsByScore } from "../shared/page-scoring.js";
+import { secretParameters, withoutParameters } from "../shared/secret-parameters.js";
 import { detectSiteType } from "../site-types/index.js";
 import { generateAgentCard } from "./agent-card.js";
 import { generateAgentsMd } from "./agents-md.js";
@@ -136,6 +137,13 @@ async function generate(
         );
       }
     }
+  }
+
+  // The files are published, and the start URL can hold a login token for a preview.
+  const secrets = secretParameters(url);
+  if (secrets.size > 0) {
+    url = withoutParameters(url, secrets);
+    pages = pages.map((page) => ({ ...page, url: withoutParameters(page.url, secrets) }));
   }
 
   // No time is left to convert more than one page, which would look like a site of one page.
