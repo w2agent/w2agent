@@ -42,8 +42,8 @@ export interface GenerateOptions {
   /** Epoch ms. After it no more pages are read (see AuditOptions). */
   pageDeadline?: number;
   /**
-   * Epoch ms. A site whose files did not answer by then gives an `AuditError` of kind "timeout", and
-   * pages that were not converted by then are left out.
+   * Epoch ms. A run that still waits for the site then ends with an `AuditError` of kind "timeout".
+   * Pages that were not converted by then are left out. Set `pageDeadline` some seconds earlier.
    */
   deadline?: number;
   /** Append detected-platform integration files (nextjs/, nuxt/, ...) to the output. Default true. */

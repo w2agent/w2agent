@@ -25,6 +25,9 @@ Values that differ on purpose and did not change: 60 and 20 million characters o
 - Without `pageDeadline`, the page crawl stops at `deadline`.
 - Also limited, and only on this line: files that the website declares, child sitemaps, the login check after the other checks, and the homepage of an audit with prefetched pages.
 - A deadline more than 24.8 days ahead works. `setTimeout` alone would fire at once.
+- `crawlSite` ends without an error when only pages are left at `deadline`. `runGenerate` then rejects, because it has no time left to convert the pages.
+- An audit with a deadline works on copies of the prefetched array and metadata object. The checks keep answers for these objects, and a late refusal must not reach a later audit.
+- The sitemap fallback of this line can also be stopped. Its pages count as unread only when no selected page is unread.
 
 **Rejected**
 - An abort of the requests that are in progress at `deadline`: the abort can reach a check as an answer of the site before the run ends.

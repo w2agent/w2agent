@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { crawlSite, slowPageBudget } from "../audit/crawler.js";
-import { classifyHomepage } from "../audit/errors.js";
+import { auditError, classifyHomepage } from "../audit/errors.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
 import { before, isPast, pagesEnd, silentAfter } from "../shared/deadline.js";
 import { fetchPage } from "../shared/fetcher.js";
@@ -137,6 +137,9 @@ async function generate(
       }
     }
   }
+
+  // No time is left to convert more than one page, which would look like a site of one page.
+  if (isPast(options.deadline)) throw auditError("timeout", url);
 
   // Convert all pages to markdown (deduplicate by normalized URL)
   onProgress?.("Converting pages to markdown...");

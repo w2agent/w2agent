@@ -67,7 +67,10 @@ async function audit(
   let metadata: SiteMetadata;
   let unreadPages = 0;
   if (options.prefetchedPages?.length && options.prefetchedMetadata) {
-    metadata = options.prefetchedMetadata;
+    // The checks keep answers for these two objects. A request that is refused after the deadline
+    // must not count as an answer in a later audit of the same objects.
+    const isLimited = options.deadline !== undefined;
+    metadata = isLimited ? { ...options.prefetchedMetadata } : options.prefetchedMetadata;
     if (options.prefetchedPages.length > options.maxPages) {
       ({ pages, unreadPages } = await reselectPrefetchedPages(
         url,
@@ -82,7 +85,7 @@ async function audit(
       // A list with no page for the audited URL buys the verdict with one
       // guarded fetch, as reselectPrefetchedPages already does; the fetched page
       // is classified only, never scored.
-      pages = options.prefetchedPages;
+      pages = isLimited ? [...options.prefetchedPages] : options.prefetchedPages;
       throwIfUnscorable(
         findHomepage(url, pages) ?? (await fetchHomepage(url, options)),
         url,

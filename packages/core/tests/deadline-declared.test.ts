@@ -1,8 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { crawlPages } from "../src/audit/crawler.js";
 import { type AuditOptions, DEFAULT_OPTIONS, type FetchedPage } from "../src/audit/types.js";
-import { type AuditError, allChecks, crawlSite, runAudit } from "../src/index.js";
-import { before } from "../src/shared/deadline.js";
+import { type AuditError, allChecks, crawlSite, runAudit, runGenerate } from "../src/index.js";
+import { before as waitUntil } from "../src/shared/deadline.js";
 
 // The requests that a deadline must also end: files that the website declares, child sitemaps and the
 // homepage of an audit with prefetched pages.
@@ -229,12 +229,108 @@ describe("the limits of a run", () => {
     }
   });
 
+  const sitemap = (...urls: string[]): Answer =>
+    html(`<urlset>${urls.map((u) => `<url><loc>${u}</loc></url>`).join("")}</urlset>`);
+
+  it("do not count a page of the fallback next to the selected ones", async () => {
+    const deep = Array.from({ length: 60 }, (_, i) => `${SITE}a/b/c/s${i}`);
+    const { value } = await timed(
+      {
+        [SITE]: html("<p>x</p>"),
+        [`${SITE}sitemap.xml`]: sitemap(...deep, ...paths),
+        ...Object.fromEntries([...deep, ...paths].map((u) => [u, never])),
+      },
+      (start) =>
+        crawlSite(SITE, { ...DEFAULT_OPTIONS, maxPages: 10, pageDeadline: start + 40_000 }),
+    );
+    expect(value?.unreadPages).toBe(9);
+    expect(value?.unansweredUrls).toHaveLength(9);
+  });
+
+  it("do not count a page that the fallback reads after the 120 s", async () => {
+    // 19 pages are selected. The first 14 cost 20 s each and give nothing.
+    const slow = paths.slice(0, 14);
+    const fast = Array.from({ length: 5 }, (_, i) => `${SITE}a/b/c/d${i}`);
+    const fail: Answer = async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20_000));
+      throw new TypeError("no answer");
+    };
+    const { value, urls } = await timed(
+      {
+        [SITE]: html("<p>x</p>"),
+        [`${SITE}sitemap.xml`]: sitemap(...fast, ...slow),
+        ...Object.fromEntries(slow.map((u) => [u, fail])),
+        ...Object.fromEntries(fast.map((u) => [u, html("<p>x</p>")])),
+      },
+      () => crawlSite(SITE, { ...DEFAULT_OPTIONS, maxPages: 20 }),
+    );
+    const neverAsked = [...slow, ...fast].filter((u) => !urls.includes(u));
+    expect(value?.pages.length).toBeGreaterThan(1);
+    expect(neverAsked.length).toBeGreaterThan(0);
+    expect(value?.unreadPages).toBe(neverAsked.length);
+  });
+
+  it("end generate with a typed error when the pages took all the time", async () => {
+    const quick = Object.fromEntries(paths.slice(1).map((u) => [u, html("<p>x</p>")]));
+    const run = (limits: (start: number) => object) =>
+      timed({ ...slowPages, ...quick }, (start) =>
+        runGenerate(SITE, { maxPages: 20, formats: ["llms-txt"], ...limits(start) }),
+      );
+    expect((await run((start) => ({ deadline: start + 40_000 }))).error?.kind).toBe("timeout");
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    const both = await run((start) => ({ pageDeadline: start + 40_000, deadline: start + 50_000 }));
+    expect(both.value?.pagesProcessed).toBeGreaterThan(10);
+  });
+
+  it("leave nothing behind for a later audit of the same prefetched objects", async () => {
+    const prefetchedPages = [
+      { url: SITE, status: 200, html: "<p>x</p>", headers: {}, responseTime: 1 },
+    ];
+    const entries = await catalog(CARD)().text();
+    const prefetchedMetadata = {
+      baseUrl: "https://site.test",
+      wellKnown: { "ai-catalog.json": entries },
+    } as unknown as AuditOptions["prefetchedMetadata"];
+    const status = async (ms?: number) => {
+      const { value, error } = await timed(
+        { [CARD]: card("https://mcp.site.test/mcp"), "https://docs.site.test/": html("API docs") },
+        (start) =>
+          audit({
+            prefetchedPages,
+            prefetchedMetadata,
+            deadline: ms === undefined ? ms : start + ms,
+          }),
+      );
+      vi.useRealTimers();
+      vi.restoreAllMocks();
+      const checks = value?.categories.flatMap((c) => c.checks) ?? [];
+      return (
+        error?.kind ??
+        ["developer-portal", "mcp-server-card"].map(
+          (id) => checks.find((c) => c.id === id)?.message,
+        )
+      );
+    };
+    expect(await status(0)).toBe("timeout");
+    const again = await status();
+    expect(again).toEqual([expect.any(String), expect.stringContaining(CARD)]);
+  });
+
+  it("are not over before their time, however far away", async () => {
+    vi.useFakeTimers();
+    const time = Date.now() + 31 * 24 * 60 * 60 * 1000;
+    const late = waitUntil(time, new Promise<number>(() => {}), () => Date.now());
+    await vi.runAllTimersAsync();
+    expect(await late).toBe(time);
+  });
+
   // With real timers: Node fires a timer of more than 24.8 days at once.
   it.each([
     ["in a year", 365 * 24 * 60 * 60 * 1000],
     ["never", Number.POSITIVE_INFINITY],
   ])("allow a deadline that comes %s", async (_name, ms) => {
     const work = new Promise<string>((resolve) => setTimeout(resolve, 50, "done"));
-    expect(await before(Date.now() + ms, work, () => "late")).toBe("done");
+    expect(await waitUntil(Date.now() + ms, work, () => "late")).toBe("done");
   });
 });

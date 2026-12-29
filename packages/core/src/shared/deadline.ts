@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 
-/** `setTimeout` fires at once for a longer delay. */
+/** `setTimeout` fires at once for a longer delay, so a longer wait needs several. */
 const MAX_TIMER_MS = 2 ** 31 - 1;
 
 /** The result of `work`, or of `onLate` when `time` comes first. The work itself is not stopped. */
@@ -11,11 +11,17 @@ export async function before<T>(
 ): Promise<T> {
   if (time === undefined) return work;
   let timer: ReturnType<typeof setTimeout> | undefined;
-  const late = new Promise<void>((resolve) => {
-    timer = setTimeout(resolve, Math.min(Math.max(0, time - Date.now()), MAX_TIMER_MS));
-  }).then(onLate);
+  const wait = async () => {
+    // A timer can also fire a millisecond early. After `onLate`, `isPast(time)` must be true.
+    do {
+      await new Promise<void>((resolve) => {
+        timer = setTimeout(resolve, Math.min(Math.max(0, time - Date.now()), MAX_TIMER_MS));
+      });
+    } while (!isPast(time));
+    return onLate();
+  };
   try {
-    return await Promise.race([work, late]);
+    return await Promise.race([work, wait()]);
   } finally {
     clearTimeout(timer);
   }

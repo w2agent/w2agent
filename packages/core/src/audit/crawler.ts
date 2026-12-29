@@ -622,7 +622,7 @@ export async function crawlPages(
   const totalUrlsFound = 1 + discovered.filter((p) => !visited.has(p.url)).length;
   const selected = selectPages(discovered, options.maxPages - 1, visited);
   const urlsToFetch = selected.map((p) => p.url);
-  let unreadPages = 0;
+  const unread = new Set<string>();
   const unanswered = new Set(isUnanswered(homepage) ? [homepage.url, ...urlsToFetch] : urlsToFetch);
 
   if (urlsToFetch.length > 0) {
@@ -654,7 +654,7 @@ export async function crawlPages(
           let page = cached?.(u);
           if (!page) {
             if (outOfTime(index)) {
-              unreadPages++;
+              unread.add(u);
               continue;
             }
             // Acquire rate limit slot
@@ -664,7 +664,7 @@ export async function crawlPages(
             await before(end, mySlot, () => {});
             // Other pages can use up the time while this one waits for its turn.
             if (outOfTime(index)) {
-              unreadPages++;
+              unread.add(u);
               continue;
             }
             const start = Date.now();
@@ -675,7 +675,7 @@ export async function crawlPages(
             );
             slow.add(Date.now() - start);
             if (!page) {
-              unreadPages++;
+              unread.add(u);
               continue;
             }
           }
@@ -693,17 +693,10 @@ export async function crawlPages(
   }
 
   if (metadata.sitemapXml !== undefined) {
-    unreadPages += await fillFromSitemap(
-      pages,
-      unanswered,
-      metadata.sitemapXml,
-      url,
-      options,
-      cached,
-    );
+    await fillFromSitemap(pages, { unread, unanswered }, metadata.sitemapXml, url, options, cached);
   }
 
-  return { pages, totalUrlsFound, unreadPages, unansweredUrls: [...unanswered] };
+  return { pages, totalUrlsFound, unreadPages: unread.size, unansweredUrls: [...unanswered] };
 }
 
 function parseSitemapUrls(xml: string): string[] {
@@ -758,21 +751,20 @@ function isHtmlPage({ headers, html }: FetchedPage): boolean {
   return /<(!doctype html|html|head|body)\b/i.test(html.slice(0, 4096));
 }
 
-/** Gives the number of pages that the deadline left unread, without those that are in `unanswered`. */
 async function fillFromSitemap(
   pages: FetchedPage[],
-  unanswered: Set<string>,
+  { unread, unanswered }: { unread: Set<string>; unanswered: Set<string> },
   sitemapXml: string,
   baseUrl: string,
   options: AuditOptions,
   cached?: (url: string) => FetchedPage | undefined,
-): Promise<number> {
+): Promise<void> {
   // Fewer than 3 crawled pages signals a link-starved crawl (typical of SPA shells).
   // Most multi-page checks (e.g., "X/N pages have JSON-LD") degrade meaningfully when N < 3.
   const MIN_PAGES = 3;
-  if (pages.length >= MIN_PAGES) return 0;
+  if (pages.length >= MIN_PAGES) return;
   const remaining = Math.min(options.maxPages - pages.length, 5);
-  if (remaining <= 0) return 0;
+  if (remaining <= 0) return;
 
   const fallbackBudget = Math.min((options.timeout ?? 5000) * 3, 15000);
   const start = Date.now();
@@ -805,13 +797,17 @@ async function fillFromSitemap(
       (await before<FetchedPage | undefined>(end, fetchPage(u, options), () => undefined));
     if (!page) break;
     left.shift();
-    if (!isUnanswered(page)) unanswered.delete(u);
+    unread.delete(u);
+    if (isUnanswered(page)) unanswered.add(u);
+    else unanswered.delete(u);
     if (page.status >= 200 && page.status < 300 && isHtmlPage(page)) {
       pages.push(page);
     }
   }
-  if (!isPast(end)) return 0;
-  const unread = left.filter((u) => !unanswered.has(u));
-  for (const u of unread) unanswered.add(u);
-  return unread.length;
+  // These pages stand in for selected ones, so they count only when no selected page is unread.
+  if (!isPast(end) || unread.size > 0) return;
+  for (const u of left) {
+    unread.add(u);
+    unanswered.add(u);
+  }
 }
