@@ -1,7 +1,8 @@
-import { existsSync, lstatSync, readFileSync } from "node:fs";
+import { existsSync, lstatSync } from "node:fs";
 import { join } from "node:path";
 import type { GeneratedFile } from "../../generate/types.js";
 import { guardInstallActions, hasWrittenCopy, willWrite } from "../../install/guard.js";
+import { readProjectFile } from "../../install/project-file.js";
 import type { InstallAction, InstallPlan } from "../../install/types.js";
 import {
   type NextjsEdgeFn,
@@ -63,8 +64,7 @@ export function detectNextjsLayout(projectDir: string): NextjsLayout {
 
   let refsFile: string | null = null;
   for (const p of [...edgePaths("middleware"), ...edgePaths("proxy")]) {
-    if (!existsSync(join(projectDir, p))) continue;
-    const content = readFileSync(join(projectDir, p), "utf-8");
+    const content = readProjectFile(projectDir, p) ?? "";
     if (content.includes("w2agent") || content.includes("llms.txt")) {
       refsFile = p;
       break;
@@ -92,7 +92,7 @@ const NEXT_CONFIG_NAMES = ["js", "mjs", "ts", "cjs", "mts"].map((ext) => `next.c
 function isNextjsProject(projectDir: string): boolean {
   if (NEXT_CONFIG_NAMES.some((name) => existsSync(join(projectDir, name)))) return true;
   try {
-    const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
+    const pkg = JSON.parse(readProjectFile(projectDir, "package.json") ?? "");
     return !!(pkg?.dependencies?.next || pkg?.devDependencies?.next);
   } catch {
     return false;
@@ -112,13 +112,13 @@ function majorOf(version: unknown): number | null {
 export function detectNextMajor(projectDir: string): number | null {
   try {
     const installed = JSON.parse(
-      readFileSync(join(projectDir, "node_modules", "next", "package.json"), "utf-8"),
+      readProjectFile(projectDir, "node_modules/next/package.json", { linkedOutside: true }) ?? "",
     );
     const major = majorOf(installed?.version);
     if (major !== null) return major;
   } catch {}
   try {
-    const pkg = JSON.parse(readFileSync(join(projectDir, "package.json"), "utf-8"));
+    const pkg = JSON.parse(readProjectFile(projectDir, "package.json") ?? "");
     return majorOf(pkg?.dependencies?.next ?? pkg?.devDependencies?.next);
   } catch {
     return null;
@@ -129,12 +129,8 @@ export function detectNextMajor(projectDir: string): number | null {
 // except a `: false` that is the whole value (`false || true` still counts).
 export function usesCacheComponents(projectDir: string): boolean {
   for (const name of NEXT_CONFIG_NAMES) {
-    let text: string;
-    try {
-      text = readFileSync(join(projectDir, name), "utf-8");
-    } catch {
-      continue;
-    }
+    const text = readProjectFile(projectDir, name);
+    if (text === null) continue;
     for (const match of text.matchAll(/\b(?:cacheComponents|dynamicIO)\b/g)) {
       const rest = text.slice(match.index + match[0].length);
       if (!/^["']?\s*:\s*false\s*(?:[,}\n]|\/\/|\/\*|$)/.test(rest)) return true;
@@ -146,12 +142,8 @@ export function usesCacheComponents(projectDir: string): boolean {
 // Text only, like usesCacheComponents. A comment that quotes `output: "export"` also matches.
 export function usesStaticExport(projectDir: string): boolean {
   for (const name of NEXT_CONFIG_NAMES) {
-    let text: string;
-    try {
-      text = readFileSync(join(projectDir, name), "utf-8");
-    } catch {
-      continue;
-    }
+    const text = readProjectFile(projectDir, name);
+    if (text === null) continue;
     if (/\boutput["']?\s*:\s*(["'`])export\1/.test(text)) return true;
   }
   return false;
@@ -161,12 +153,8 @@ export function usesStaticExport(projectDir: string): boolean {
 // Same-line text only; the plain literal is usesStaticExport's.
 export function usesConditionalExport(projectDir: string): boolean {
   for (const name of NEXT_CONFIG_NAMES) {
-    let text: string;
-    try {
-      text = readFileSync(join(projectDir, name), "utf-8");
-    } catch {
-      continue;
-    }
+    const text = readProjectFile(projectDir, name);
+    if (text === null) continue;
     for (const match of text.matchAll(/\boutput["']?\s*:([^\n]*)/g)) {
       const value = match[1] ?? "";
       if (/(["'`])export\1/.test(value) && !/^\s*(["'`])export\1/.test(value)) return true;
