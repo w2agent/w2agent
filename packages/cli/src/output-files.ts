@@ -14,7 +14,7 @@ import {
   type Stats,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve, sep } from "node:path";
 import { checkDestination, describeDestProblem, type GeneratedFile } from "@w2agent/core";
 
 export const DEFAULT_OUTPUT_DIR = "./w2agent-output";
@@ -42,10 +42,11 @@ function targetProblem(path: string): string | null {
 }
 
 /**
- * For a file in a folder that takes no new file, or a file that is a mount point. Windows has no
- * O_NOFOLLOW, so the error stays there.
+ * For a file in a folder that takes no new file, or a file that is a mount point. Only for the file
+ * that was checked, and only if it has no other name. Windows has no O_NOFOLLOW, so the error stays
+ * there.
  */
-function writeInPlace(path: string, content: string, cause: unknown): boolean {
+function writeInPlace(path: string, old: Stats, content: string, cause: unknown): boolean {
   const { code } = cause as NodeJS.ErrnoException;
   if (!constants.O_NOFOLLOW || !["EACCES", "EPERM", "EBUSY", "EROFS"].includes(code ?? "")) {
     return false;
@@ -57,7 +58,9 @@ function writeInPlace(path: string, content: string, cause: unknown): boolean {
     return false;
   }
   try {
-    if (!fstatSync(file).isFile()) return false;
+    const now = fstatSync(file);
+    if (!now.isFile() || now.nlink !== 1 || now.dev !== old.dev || now.ino !== old.ino)
+      return false;
     ftruncateSync(file);
     writeFileSync(file, content, "utf-8");
     return true;
@@ -79,7 +82,7 @@ export function replaceFile(path: string, content: string): void {
     renameSync(temporary, path);
   } catch (err) {
     rmSync(temporary, { force: true });
-    if (old?.isFile() && writeInPlace(path, content, err)) return;
+    if (old?.isFile() && writeInPlace(path, old, content, err)) return;
     (err as Error).message = (err as Error).message.replaceAll(temporary, path);
     throw err;
   }
@@ -100,10 +103,12 @@ export function writeOutputFiles(
 
   const refuseLinks = (checked: typeof files, state: string) => {
     // The name after the folder is only there because the check is about the parents of a path.
-    const root = isDefault ? checkDestination(process.cwd(), join(DEFAULT_OUTPUT_DIR, "_")) : null;
+    const root = isDefault
+      ? checkDestination(process.cwd(), join(relative(process.cwd(), outputDir), "_"))
+      : null;
     if (root === "outside" || root === "unresolvable") {
       throw new Error(
-        `Refused to write to ${outputDir}: the default folder w2agent-output is a link that leads outside the current directory or to nothing. ${state} Remove the link, or choose another folder with --output.`,
+        `Refused to write to ${outputDir}: a link in this path leads outside the current directory or to nothing. ${state} Remove the link, or choose another folder with --output.`,
       );
     }
     const problems = checked.flatMap(({ filename }) => {

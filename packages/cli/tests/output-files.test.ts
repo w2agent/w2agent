@@ -48,10 +48,12 @@ describe("replaceFile", () => {
       mkdirSync(folder);
       writeFileSync(join(folder, "a.txt"), "a longer old text");
       symlinkSync(victim, join(folder, "link"));
+      linkSync(victim, join(folder, "second-name"));
       chmodSync(folder, 0o555);
       try {
         replaceFile(join(folder, "a.txt"), "new");
         expect(() => replaceFile(join(folder, "link"), "new")).toThrow(/EACCES/);
+        expect(() => replaceFile(join(folder, "second-name"), "new")).toThrow(/EACCES/);
       } finally {
         chmodSync(folder, 0o755);
       }
@@ -99,6 +101,26 @@ describe("writeOutputFiles", () => {
       expect(readdirSync(outside)).toEqual([]);
       writeOutputFiles("w2agent-output-2", files);
       expect(readdirSync(join(project, "w2agent-output-2"))).toEqual(["a.txt"]);
+    } finally {
+      cwd.mockRestore();
+    }
+  });
+
+  it("refuses a link inside the real default folder that leads outside", () => {
+    const project = join(root, "project");
+    const outside = join(root, "outside");
+    mkdirSync(join(project, "w2agent-output"), { recursive: true });
+    mkdirSync(outside);
+    symlinkSync(outside, join(project, "w2agent-output/site"));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
+    try {
+      const files = [{ filename: "a.txt", content: "a" }];
+      for (const output of ["w2agent-output/site", "w2agent-output/site/deep"]) {
+        expect(() => writeOutputFiles(output, files), output).toThrow(/leads outside/);
+      }
+      expect(readdirSync(outside)).toEqual([]);
+      writeOutputFiles("w2agent-output/other", files);
+      expect(readdirSync(join(project, "w2agent-output/other"))).toEqual(["a.txt"]);
     } finally {
       cwd.mockRestore();
     }
