@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import {
   type AuditOptions,
   allChecks,
@@ -17,6 +15,7 @@ import ora from "ora";
 import { crawlFailure, currentArgv, failWith, npxCommand } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { plainText } from "../output/terminal.js";
+import { DEFAULT_OUTPUT_DIR, writeOutputFiles } from "../output-files.js";
 import { publicSiteGuard } from "../target-guard.js";
 import { publishedUrlProblem } from "./url-option.js";
 
@@ -27,7 +26,7 @@ export function registerGenerateCommand(program: Command): void {
       "Generate AI-ready files: llms.txt, markdown, robots.txt, schema.org, agent card, FAQ",
     )
     .argument("<url>", "URL to generate content for")
-    .option("-o, --output <dir>", "Output directory", "./w2agent-output")
+    .option("-o, --output <dir>", "Output directory", DEFAULT_OUTPUT_DIR)
     .option(
       "-f, --format <format>",
       "Output format, comma-separated or repeated: llms-txt, full, markdown, robots-txt, schema-org, agent-card, faq, webmcp, mcp-server, skill-md, openclaw, agents-md, all (default: all)",
@@ -106,7 +105,7 @@ export function registerGenerateCommand(program: Command): void {
               ...(isAllowedTarget ? { isAllowedTarget } : {}),
             } as AuditOptions,
             (status) => {
-              spinner.text = status;
+              spinner.text = plainText(status);
             },
           );
           spinner.stop();
@@ -144,7 +143,7 @@ export function registerGenerateCommand(program: Command): void {
         }
 
         const result = await runGenerate(url, generateOptions, (status) => {
-          spinner.text = status;
+          spinner.text = plainText(status);
         });
 
         if (result.pagesFetched === 0) {
@@ -186,12 +185,7 @@ export function registerGenerateCommand(program: Command): void {
         }
 
         // Write files to disk
-        const outputDir = resolve(opts.output);
-        for (const file of result.files) {
-          const filePath = resolve(outputDir, file.filename);
-          mkdirSync(dirname(filePath), { recursive: true });
-          writeFileSync(filePath, file.content, "utf-8");
-        }
+        const outputDir = writeOutputFiles(opts.output, result.files);
 
         // Print summary
         console.log("");
@@ -234,7 +228,7 @@ export function registerGenerateCommand(program: Command): void {
           } else if (file.filename === "agents.md") {
             console.log(`  ${chalk.green("✓")} agents.md          (${size})`);
           } else if (/^(openclaw\/)?skills\/[^/]+\/SKILL\.md$/.test(file.filename)) {
-            console.log(`  ${chalk.green("✓")} ${file.filename} (${size})`);
+            console.log(`  ${chalk.green("✓")} ${plainText(file.filename)} (${size})`);
           } else if (file.filename.startsWith("markdown/")) {
             // Count markdown files — only print summary once
           } else if (file.filename.startsWith("webmcp/")) {
@@ -309,7 +303,7 @@ export function registerGenerateCommand(program: Command): void {
           console.log("");
         }
       } catch (err) {
-        spinner.fail(crawlFailure(err, url, "Generation failed"));
+        spinner.fail(plainText(crawlFailure(err, url, "Generation failed")));
         process.exit(1);
       }
     });

@@ -1,5 +1,5 @@
-import { existsSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { dirname, join, resolve } from "node:path";
+import { existsSync, statSync } from "node:fs";
+import { join, resolve } from "node:path";
 import {
   type AuditOptions,
   classifyHomepage,
@@ -8,6 +8,7 @@ import {
   fetchPage,
   formatInstallSummary,
   getAdapter,
+  type InstallPlan,
   type PlatformId,
   planInstall,
   runGenerate,
@@ -29,6 +30,8 @@ import {
   sanitizeNext,
 } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
+import { plainData, plainText } from "../output/terminal.js";
+import { DEFAULT_OUTPUT_DIR, writeOutputFiles } from "../output-files.js";
 import { publicSiteGuard } from "../target-guard.js";
 import { isPlausibleUrl, parsePositiveInt } from "./audit.js";
 import {
@@ -74,7 +77,7 @@ export function registerIntegrateCommand(program: Command): void {
       "Generate platform-specific integration files (WordPress plugin, Next.js middleware, etc.)",
     )
     .argument("<url>", "URL to generate integration for")
-    .option("-o, --output <dir>", "Output directory", "./w2agent-output")
+    .option("-o, --output <dir>", "Output directory", DEFAULT_OUTPUT_DIR)
     .option(
       "-p, --platform <platform>",
       "Force platform: wordpress, nextjs, shopify, docusaurus, nuxt, astro",
@@ -105,7 +108,7 @@ export function registerIntegrateCommand(program: Command): void {
       const fail = async (
         failure: Parameters<typeof failWith>[1],
         human: string = failure.message,
-      ) => failWith(json, failure, argv, chalk.red(human));
+      ) => failWith(json, failure, argv, chalk.red(plainText(human)));
 
       url = normalizeSiteUrl(url);
 
@@ -180,7 +183,7 @@ export function registerIntegrateCommand(program: Command): void {
             ...(forcedPlatform ? { platform: forcedPlatform } : {}),
           },
           (status) => {
-            if (spinner) spinner.text = status;
+            if (spinner) spinner.text = plainText(status);
           },
         );
 
@@ -198,7 +201,7 @@ export function registerIntegrateCommand(program: Command): void {
           }
           const warning = `No readable pages were found at ${url}; generated files are scaffolding only. ${empty.message}`;
           warnings.push(warning);
-          if (!json) console.error(chalk.yellow(`  ! ${warning}`));
+          if (!json) console.error(chalk.yellow(`  ! ${plainText(warning)}`));
         }
 
         if (!opts.a2aEndpoint) {
@@ -238,16 +241,11 @@ export function registerIntegrateCommand(program: Command): void {
             return;
           }
 
-          console.log(chalk.gray("  Core files were still generated in the output directory."));
-
-          const outputDir = resolve(opts.output);
           const siteFiles = siteOrigin ? rewriteOrigin(result.files, url, siteOrigin) : undefined;
-          for (const file of siteFiles?.files ?? result.files) {
-            const filePath = resolve(outputDir, file.filename);
-            mkdirSync(dirname(filePath), { recursive: true });
-            writeFileSync(filePath, file.content, "utf-8");
-          }
-          for (const w of siteFiles?.warnings ?? []) console.error(chalk.yellow(`  ! ${w}`));
+          writeOutputFiles(opts.output, siteFiles?.files ?? result.files);
+          console.log(chalk.gray("  Core files were still generated in the output directory."));
+          for (const w of siteFiles?.warnings ?? [])
+            console.error(chalk.yellow(`  ! ${plainText(w)}`));
           return;
         }
 
@@ -269,7 +267,8 @@ export function registerIntegrateCommand(program: Command): void {
           const rewritten = rewriteOrigin(result.files, url, siteOrigin);
           result.files = rewritten.files;
           warnings.push(...rewritten.warnings);
-          if (!json) for (const w of rewritten.warnings) console.error(chalk.yellow(`  ! ${w}`));
+          if (!json)
+            for (const w of rewritten.warnings) console.error(chalk.yellow(`  ! ${plainText(w)}`));
         }
 
         const platformFiles = result.files.filter((f) => f.filename.startsWith(`${platformId}/`));
@@ -299,8 +298,8 @@ export function registerIntegrateCommand(program: Command): void {
             }
             const simulated = simulatePlan(plan);
             const summary = formatInstallSummary(
-              plan,
-              simulated,
+              plainPlan(plan),
+              plainData(simulated),
               projectDir,
               url,
               platformName,
@@ -349,18 +348,19 @@ export function registerIntegrateCommand(program: Command): void {
               });
               return;
             }
-            const summary = formatInstallSummary(plan, execResult, projectDir, url, platformName);
+            const summary = formatInstallSummary(
+              plainPlan(plan),
+              plainData(execResult),
+              projectDir,
+              url,
+              platformName,
+            );
             console.log(summary);
             if (failedWrite || nothingDone) process.exitCode = 1;
           }
         } else {
           // Default mode: write to output directory
-          const outputDir = resolve(opts.output);
-          for (const file of result.files) {
-            const filePath = resolve(outputDir, file.filename);
-            mkdirSync(dirname(filePath), { recursive: true });
-            writeFileSync(filePath, file.content, "utf-8");
-          }
+          const outputDir = writeOutputFiles(opts.output, result.files);
 
           if (json) {
             await json.emit({
@@ -393,7 +393,7 @@ export function registerIntegrateCommand(program: Command): void {
           console.log("  Integration files:");
           for (const file of platformFiles) {
             const size = formatSize(file.size);
-            console.log(`  ${chalk.green("✓")} ${file.filename.padEnd(45)} (${size})`);
+            console.log(`  ${chalk.green("✓")} ${plainText(file.filename).padEnd(45)} (${size})`);
           }
           console.log("");
           console.log(`  Output: ${chalk.cyan(outputDir)}`);
@@ -417,7 +417,7 @@ export function registerIntegrateCommand(program: Command): void {
         }
       } catch (err) {
         const message = (err as Error).message;
-        spinner?.fail(`Integration generation failed: ${message}`);
+        spinner?.fail(`Integration generation failed: ${plainText(message)}`);
         if (json) {
           await failWith(json, { reason: reasonOfError(err), message }, argv);
         } else {
@@ -455,6 +455,11 @@ export async function classifyEmptyCrawl(
     reason: "unknown_failure",
     message: `No readable pages were found at ${url}${status}.`,
   };
+}
+
+/** Paths and warnings of a plan can hold text from the files of the project. */
+function plainPlan(plan: InstallPlan): InstallPlan {
+  return plainData({ ...plan, actions: plan.actions.map(({ content, ...action }) => action) });
 }
 
 function simulatePlan(plan: ReturnType<typeof planInstall>) {

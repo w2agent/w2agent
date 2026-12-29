@@ -141,6 +141,7 @@ export {
 } from "./generate/local-business.js";
 // Install
 export { executeInstallPlan, formatInstallSummary } from "./install/executor.js";
+export { checkDestination, type DestProblem, describeDestProblem } from "./install/guard.js";
 export { planInstall } from "./install/planner.js";
 export type { InstallAction, InstallActionType, InstallPlan } from "./install/types.js";
 export {

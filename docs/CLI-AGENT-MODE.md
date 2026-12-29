@@ -7,6 +7,7 @@ Contract reference for scripts and AI agents that run `w2agent`. Add `--json` to
 Use `--json` whenever a program, not a person, reads the output. Under `--json`:
 
 - Stdout holds exactly one JSON document, written once at the end. Nothing else goes to stdout.
+- Control characters (C1, DEL) and bidirectional controls in a value are written as `\uXXXX`. The parsed value is the same.
 - Progress text, warnings and any other incidental output go to stderr.
 - There is no spinner and there are no colours.
 - Errors are a JSON envelope on stdout (see below). Without `--json`, errors are plain text on stderr.
@@ -170,6 +171,8 @@ On failure, with `--json`, stdout holds:
 | `not_a_project` | 1 | yes | no | `--project-dir` is missing, is not a project root for this platform, or the platform refused it (for example a Pages Router app). `--install` and `--dry-run` write nothing. Pass the right `--project-dir`. |
 | `auth_required` | 1 | yes | no | Login needs an API key (see [login in agent environments](#login-in-agent-environments)), or the server rejected the key you passed to `login --api-key`. Create a new key and retry. |
 | `below_threshold` | 1 | no | no | `audit --ci --json` scored under `--threshold`. This is a result, not a crash: fix the site, then audit again. |
+
+`integrate` without `--install` and `audit --output` use `unknown_failure` (exit 1) when a file to write is a symbolic link, or a folder on the way leads out of the output folder. `integrate` writes nothing then. The message names the file. See [Links in the output folder](GENERATE.md#links-in-the-output-folder).
 
 `--install --json` also uses `unknown_failure` (exit 1) when a write failed or when nothing was installed because every path already existed. Human mode exits 1 in the same cases. With a partial failure the message names what was installed and what failed, and `error.changes` and `error.postInstallSteps` hold the executed changes and the steps still to do.
 

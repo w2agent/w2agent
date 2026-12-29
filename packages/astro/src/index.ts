@@ -1,5 +1,5 @@
-import { copyFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { join, relative } from "node:path";
+import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, isAbsolute, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import type { AstroIntegration } from "astro";
 
@@ -77,18 +77,18 @@ export default function w2agentAstro(options: W2agentAstroOptions = {}): AstroIn
               `[w2agent] Keeping existing ${relative(siteRoot, existing)}; set overwrite: true to replace it with a generated index`,
             );
           } else {
-            writeFileSync(join(outDir, "llms.txt"), llmsTxt);
-            console.log(`[w2agent] Generated llms.txt (${llmsTxt.length} bytes)`);
+            if (writeInside(outDir, "llms.txt", llmsTxt)) {
+              console.log(`[w2agent] Generated llms.txt (${llmsTxt.length} bytes)`);
+            }
           }
         }
 
         // Copy agent-card.json
-        const wellKnownDir = join(outDir, ".well-known");
-        mkdirSync(wellKnownDir, { recursive: true });
         const agentCardSrc = join(publicDir, ".well-known", "agent-card.json");
         if (existsSync(agentCardSrc)) {
-          copyFileSync(agentCardSrc, join(wellKnownDir, "agent-card.json"));
-          if (verbose) console.log("[w2agent] Copied agent-card.json");
+          const card = readFileSync(agentCardSrc);
+          const copied = writeInside(outDir, join(".well-known", "agent-card.json"), card);
+          if (copied && verbose) console.log("[w2agent] Copied agent-card.json");
         }
 
         // Optional webhook trigger
@@ -99,6 +99,23 @@ export default function w2agentAstro(options: W2agentAstroOptions = {}): AstroIn
       },
     },
   };
+}
+
+/**
+ * A server build copies the links in public/ as links. A new file replaces a link with the name of
+ * the file, and nothing is written through a folder that leads out of the build output.
+ */
+function writeInside(outDir: string, name: string, content: string | Buffer): boolean {
+  const target = join(outDir, name);
+  mkdirSync(dirname(target), { recursive: true });
+  const folder = relative(realpathSync(outDir), realpathSync(dirname(target)));
+  if (folder === ".." || folder.startsWith(`..${sep}`) || isAbsolute(folder)) {
+    console.warn(`[w2agent] Skipped ${name}: its folder is a link out of the build output`);
+    return false;
+  }
+  rmSync(target, { force: true });
+  writeFileSync(target, content, { flag: "wx" });
+  return true;
 }
 
 function toPath(dir: URL | string): string {

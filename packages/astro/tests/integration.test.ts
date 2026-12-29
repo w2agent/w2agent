@@ -1,4 +1,13 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -83,6 +92,34 @@ afterEach(() => {
   vi.unstubAllGlobals();
   vi.unstubAllEnvs();
   rmSync(root, { recursive: true, force: true });
+});
+
+describe("links in the build output", () => {
+  // A server build copies the links in public/ as links.
+  it("replaces a link and does not write to its target", async () => {
+    put("index.html", html({ title: "Home" }));
+    put("outside/card", "original");
+    put("public/.well-known/agent-card.json", "{}", root);
+    symlinkSync(join(root, "missing"), join(outDir, "llms.txt"));
+    mkdirSync(join(outDir, ".well-known"));
+    symlinkSync(join(outDir, "outside", "card"), join(outDir, ".well-known", "agent-card.json"));
+    const { llms } = await build([""]);
+    expect(llms).toContain("Home");
+    expect(existsSync(join(root, "missing"))).toBe(false);
+    expect(readFileSync(join(outDir, "outside", "card"), "utf-8")).toBe("original");
+    expect(readFileSync(join(outDir, ".well-known", "agent-card.json"), "utf-8")).toBe("{}");
+  });
+
+  it("skips the agent card when its folder leads out of the output", async () => {
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const outside = join(root, "outside");
+    mkdirSync(outside);
+    put("public/.well-known/agent-card.json", "{}", root);
+    symlinkSync(outside, join(outDir, ".well-known"));
+    await build([]);
+    expect(readdirSync(outside)).toEqual([]);
+    expect(warn).toHaveBeenCalledOnce();
+  });
 });
 
 describe("astro:build:done — llms.txt from built pages", () => {
