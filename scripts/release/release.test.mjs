@@ -209,3 +209,18 @@ test("the score comparison names each check that differs, except the measured ti
   assert.deepEqual(compareReports(before, sameTime), ["score"]);
   assert.deepEqual(compareReports(before, report(50, check("a", 0))), ["a"]);
 });
+
+test("the hostile test fails files that are larger than a case allows", () => {
+  const job = { expect: "report", maxKilobytes: 100 };
+  const run = (kilobytes) => ({
+    outcome: "exit 0",
+    cpu: 1,
+    rss: 100,
+    wall: 1,
+    result: { files: 2, kilobytes, pages: 1 },
+  });
+  assert.deepEqual(compareRuns(job, { old: run(500), new: run(100) }), []);
+  assert.deepEqual(compareRuns(job, { old: run(500), new: run(101) }), [
+    "101 KB of files, the limit is 100 KB",
+  ]);
+});
