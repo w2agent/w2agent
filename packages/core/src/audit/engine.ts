@@ -9,6 +9,7 @@ import { sawOwnLogin } from "./checks/agent-auth.js";
 import { crawlPages, crawlSite, fetchHomepage } from "./crawler.js";
 import { auditError, classifyHomepage } from "./errors.js";
 import { withGuide } from "./guides.js";
+import { withGuard } from "./shared/declared.js";
 import { summarizeEdgeEvidence } from "./shared/edge-evidence.js";
 import type {
   AuditOptions,
@@ -50,7 +51,7 @@ export async function runAudit(
   onProgress?: (status: string) => void,
   checksOverride?: Check[],
 ): Promise<AuditReport> {
-  const options: AuditOptions = { ...DEFAULT_OPTIONS, ...optionsOverride };
+  const options = withGuard<AuditOptions>(url, { ...DEFAULT_OPTIONS, ...optionsOverride });
   return silentAfter(options.deadline, () => audit(url, options, onProgress, checksOverride));
 }
 

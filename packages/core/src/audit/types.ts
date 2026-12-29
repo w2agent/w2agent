@@ -281,7 +281,8 @@ export interface AuditOptions {
   /**
    * Gate applied to every audit fetch target and each redirect hop. Returning
    * false (or throwing) refuses the fetch. It also limits the addresses of each connection, see
-   * `TargetGuard`. Unset = no check.
+   * `TargetGuard`. Unset: a public start site cannot lead to a private address, and a private one not
+   * to an address where cloud machines keep credentials.
    */
   isAllowedTarget?: TargetGuard;
 }

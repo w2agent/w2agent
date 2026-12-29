@@ -218,7 +218,7 @@ Every other mention of the crawl host is reported in `warnings` (on stderr in hu
 
 | Start URL | What the run may reach |
 |---|---|
-| `localhost`, `*.localhost` or a private IP address | everything, as before |
+| `localhost`, `*.localhost` or a private IP address | everything, except an address where cloud machines give out credentials (allow one with `--allow-host`) |
 | a link-local or cloud metadata IP address | that address, and public addresses |
 | a name whose addresses are all private (an intranet site) | these addresses under that name, on port 80, 443 and the port of the start URL; and public addresses |
 | any other name | public addresses only |
@@ -229,7 +229,7 @@ Each name is checked before the request. The address is checked again when the c
 
 `--allow-host <host>` allows one more private host, for example the login host of an intranet site, another port of it, or a start host that has a public and a private address. It is your explicit choice, so it allows the host at every address and port, also at an address where a cloud machine gives out its credentials. Give it the host name or address as it is in the URL. The first refused host is named on stderr with this option.
 
-Limits: special address ranges that are not private networks count as public here, for example 198.18.0.0/15, which local DNS proxies use for their answers, documentation ranges and 6to4. Tools that use the core package directly get this protection only when they pass their own `isAllowedTarget`. Their guard then reaches public addresses only, and never uses a proxy from the environment, unless it has an `isAllowedAddress` rule. The core package has its own HTTP client: a global dispatcher (`setGlobalDispatcher`) or a replaced global `fetch` has no effect on its requests to websites.
+Limits: special address ranges that are not private networks count as public here, for example 198.18.0.0/15, which local DNS proxies use for their answers, documentation ranges and 6to4. Tools that use the core package directly get a simpler default guard. When they pass their own `isAllowedTarget`, it reaches public addresses only, and never uses a proxy from the environment, unless it has an `isAllowedAddress` rule. The core package has its own HTTP client: a global dispatcher (`setGlobalDispatcher`) or a replaced global `fetch` has no effect on its requests to websites.
 
 ## `w2agent schema`
 

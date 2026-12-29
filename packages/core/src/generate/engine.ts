@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { crawlSite, slowPageBudget } from "../audit/crawler.js";
 import { auditError, classifyHomepage } from "../audit/errors.js";
+import { withGuard } from "../audit/shared/declared.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
 import { before, isPast, pagesEnd, silentAfter } from "../shared/deadline.js";
 import { fetchPage } from "../shared/fetcher.js";
@@ -71,7 +72,7 @@ async function generate(
   }
 
   // Reuse the audit crawler — it handles sitemap, robots.txt, batching
-  const crawlOptions: AuditOptions = {
+  const crawlOptions = withGuard<AuditOptions>(url, {
     maxPages: options.maxPages,
     timeout: options.timeout,
     userAgent: options.userAgent,
@@ -82,7 +83,7 @@ async function generate(
     ...(options.isAllowedTarget ? { isAllowedTarget: options.isAllowedTarget } : {}),
     pageDeadline: options.pageDeadline,
     deadline: options.deadline,
-  };
+  });
 
   onProgress?.("Crawling site...");
   const crawled = await crawlSite(url, crawlOptions, onProgress);

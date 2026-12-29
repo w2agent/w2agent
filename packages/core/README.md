@@ -44,7 +44,13 @@ const guard = Object.assign((target: string) => isAllowed(target), {
 });
 ```
 
-Without a guard nothing is checked, except addresses that the website declares for its API and MCP server. A proxy from the environment (`NODE_USE_ENV_PROXY=1`) looks up names itself: a guard without a rule never uses it, and a guard with a rule uses it without the address check.
+Without a guard, `runAudit`, `crawlSite`, `probeSiteMetadata` and `runGenerate` use a default one. A site with a public address or name cannot lead them to a private address: not with a redirect, a link, or an address in its metadata. The host that you audit may itself have a private address. A start at `localhost` or a private address may reach your network, but not the addresses where cloud machines keep credentials. The functions that make one request, such as `fetchPage`, check nothing without a guard. To switch the default off, allow everything:
+
+```typescript
+const everything = Object.assign(() => true, { isAllowedAddress: () => true });
+```
+
+ A proxy from the environment (`NODE_USE_ENV_PROXY=1`) looks up names itself: a guard without a rule never uses it, and a guard with a rule uses it without the address check.
 
 Source: https://github.com/w2agent/w2agent
 

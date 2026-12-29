@@ -49,7 +49,7 @@ function endpoint({ hostname, port, protocol }: Connected["connectParams"]): str
  * `isAllowedAddress` about each address before it connects, and each connection is checked once more
  * by the address that it really has. That second check also covers other fetches of the process.
  *
- * No guard when the start is a private address or localhost: the user works on that network. With a
+ * No guard here when the start is a private address or localhost: the user works on that network. With a
  * metadata address as start, only that address is allowed. A DNS
  * answer never turns the guard off, because the owner of the site controls it.
  *
@@ -63,7 +63,11 @@ export async function publicSiteGuard(
 ): Promise<TargetGuard | undefined> {
   const { hostname: startName, port: startPort } = new URL(startUrl);
   const startHost = canonicalHost(startName);
-  if (isPrivateHost(startHost) && !isMetadataHost(startHost)) return undefined;
+  if (isPrivateHost(startHost) && !isMetadataHost(startHost)) {
+    // The engine then refuses only metadata addresses. The user can allow one of them.
+    if (!allowedHosts.some((host) => isMetadataHost(canonicalHost(host)))) return undefined;
+    return Object.assign(() => true, { isAllowedAddress: () => true, stop: () => {} });
+  }
 
   // A failed lookup decides nothing: fetch looks the name up itself, or its proxy does.
   const addressesOf = (hostname: string) =>

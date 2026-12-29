@@ -420,6 +420,17 @@ describe("publicSiteGuard and the spelling of an address", () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it("lets a local site use a metadata address only when the user allows it", async () => {
+    // Without a guard here, the engine uses its own one, which refuses metadata addresses.
+    expect(await publicSiteGuard("http://localhost:3000", ["idp.test"])).toBeUndefined();
+    const guard = await publicSiteGuard("http://localhost:3000", ["169.254.169.254"]);
+    expect(await guard?.("http://169.254.169.254/x")).toBe(true);
+    expect(
+      guard?.isAllowedAddress?.("169.254.169.254", { hostname: "169.254.169.254", port: 80 }),
+    ).toBe(true);
+    guard?.stop();
+  });
+
   it("follows the choice of the user, also for a metadata address", async () => {
     const guard = await startAt("::ffff:a9fe:a9fe", ["site.test"]);
     expect(await guard?.("http://site.test/")).toBe(true);

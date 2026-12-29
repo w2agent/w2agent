@@ -70,13 +70,12 @@ export function lazyBudget(ms = DECLARED_BUDGET_MS): () => AbortSignal {
 const allButMetadata: AddressRule = (address) => !isMetadataHost(address);
 
 /**
- * The guard for declared addresses when the caller gives none. The addresses come from the
- * website. A user who audits a private site works on that network.
+ * The guard of a run when the caller gives none. Redirects, links and declared addresses come from
+ * the website. A user who audits a private site works on that network.
  *
- * A public-looking host name can resolve to a private address (split-horizon DNS). Without a guard
- * the crawl already reaches the audited host name at any address, so its declared addresses may
- * too, but not at a metadata address. Every other host name needs a public address. That rule
- * depends on the site, so each such guard has its own connection pool.
+ * A public-looking host name can resolve to a private address (split-horizon DNS). The user named
+ * that host, so it may be at any address, but not at a metadata address. Every other host name needs
+ * a public address. That rule depends on the site, so each such guard has its own connection pool.
  */
 export function defaultGuard(baseUrl: string): TargetGuard {
   const { hostname } = new URL(baseUrl);
@@ -89,6 +88,16 @@ export function defaultGuard(baseUrl: string): TargetGuard {
   return Object.assign((url: string) => !isRefused(new URL(url).hostname), {
     isAllowedAddress: isPrivateSite ? allButMetadata : publicOrSiteHost,
   });
+}
+
+/** The options with `defaultGuard` for the start address when the caller gives no guard. */
+export function withGuard<T extends Pick<AuditOptions, "isAllowedTarget">>(
+  startUrl: string,
+  options: T,
+): T {
+  // Without a valid address there is no site to protect from, and the first request reports it.
+  if (options.isAllowedTarget || !URL.canParse(startUrl)) return options;
+  return { ...options, isAllowedTarget: defaultGuard(startUrl) };
 }
 
 /** For the checks that a declared API file can satisfy. */
