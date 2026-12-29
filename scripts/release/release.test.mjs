@@ -220,6 +220,7 @@ test("the hostile test fails files that are larger than a case allows", () => {
     result: { files: 2, kilobytes, pages: 1 },
   });
   assert.deepEqual(compareRuns(job, { old: run(500), new: run(100) }), []);
+  assert.deepEqual(compareRuns(job, { old: run(90), new: run(10) }), []);
   assert.deepEqual(compareRuns(job, { old: run(500), new: run(101) }), [
     "101 KB of files, the limit is 100 KB",
   ]);

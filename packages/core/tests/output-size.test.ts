@@ -186,6 +186,17 @@ describe("limits count what JSON writes", () => {
     expect(both.map(jsonLength)).toEqual([60_000, 30_000, 0, 0]);
   });
 
+  it("and keep the start of every page of a large site", () => {
+    const budget = siteBudget(40);
+    const html = `<main>${numbered((i) => `<p>${i} ${"words ".repeat(20)}</p>`, 8_000)}</main>`;
+    const sizes = Array.from({ length: 40 }, () =>
+      jsonLength(htmlToMarkdown(html, URL, {}, budget).markdown),
+    );
+    expect(sizes[0]).toBeGreaterThan(900_000);
+    expect(Math.min(...sizes)).toBeGreaterThan(15_000);
+    expect(sizes.reduce((sum, size) => sum + size)).toBeLessThan(15_000_000);
+  });
+
   it("for the titles of a site", () => {
     const budget = { ...siteBudget(), markdown: 20_005 };
     const pages = [1, 2, 3].map((i) =>

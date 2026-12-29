@@ -25,7 +25,7 @@ A small site could fill the memory of `generate`. The table gives all files of o
 - The limits for page text, FAQ text and API files count the bytes that JSON writes. The limit for the text of a site is 15 MB (60 million characters before), because the text is written three or four times. The FAQ limit is 5 MB (20 million characters before), because three files hold it.
 - The products of a site have at most 3 MB of data, and the titles and descriptions of pages count as page text. Before, 100 pages with long product values gave 90 to 135 MB of files. Products after the limit are left out.
 - Options without a value count too. Many forms can point at one select, and each form reads all its options.
-- A site with more than 15 MB of text loses the last pages, as it did before with more than 60 million characters. 15 MB is 150 KB of text for each of 100 pages.
+- A site with more than 15 MB of text keeps every page, but the later pages are cut: 20,000 bytes are kept free for each page that is still to come. 15 MB is 150 KB of text for each of 100 pages. A later page that starts with one paragraph over its part is left out.
 
 **Other output with the same growth**
 
@@ -77,6 +77,6 @@ A fresh reviewer read both diffs. Fixed after it: product data without a limit, 
 ## Checks
 
 - Five ordinary local sites (documentation, shop, restaurant, blog, Nuxt application) give the same files as before, byte for byte.
-- `pnpm release:hostile` has six new cases, and a case can now limit the size of the files.
+- `pnpm release:hostile` has six new cases, and a case can now limit the size of the files. Such a case is not compared with the size in the published version, because smaller files are its purpose; it must keep all 100 pages.
 
 Touches: `packages/core/src/generate/`, `src/install/{project-file,guard}.ts`, `src/adapters/*/install.ts`, `src/shared/{openapi,secret-parameters}.ts`, `scripts/release/`, tests.

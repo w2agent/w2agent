@@ -67,6 +67,7 @@ export function compareRuns(job, { old, new: candidate }) {
     problems.push(`score ${before.score} to ${after.score}`);
   }
   if (after.pages < before.pages) problems.push(`${before.pages} pages to ${after.pages}`);
+  if (job.maxKilobytes !== undefined) return problems;
   if (after.files < before.files) problems.push(`${before.files} files to ${after.files}`);
   if (after.kilobytes < before.kilobytes * 0.8) {
     problems.push(`${before.kilobytes} KB to ${after.kilobytes} KB of files`);

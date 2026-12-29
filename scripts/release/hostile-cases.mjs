@@ -117,13 +117,13 @@ const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
 /** These runs end after the sum of the request time limits, up to 285 s for two crawls. */
 const WAITING = 300;
 const BOTH = ["audit", "generate"];
-const sizeLimited = { maxKilobytes: 62_000, limits: { cpu: 60, wall: 180 } };
+const sizeLimited = { minPages: 100, maxKilobytes: 62_000, limits: { cpu: 60, wall: 180 } };
 const NO_ANSWER = /127\.0\.0\.1\S* did not respond in time|Could not reach 127\.0\.0\.1/;
 
 /**
  * `expect`: "report" when the command must give a result, "error" when it must end with an error
  * whose text matches `message`.
- * `maxKilobytes`: the most that `generate` may write.
+ * `maxKilobytes`: the most that `generate` may write. Fewer files than before are then expected.
  * `limits` replaces values of LIMITS. `idle`: the run only waits, so all of them run at once.
  */
 export const CASES = [

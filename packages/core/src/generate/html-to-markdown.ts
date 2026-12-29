@@ -44,10 +44,15 @@ const MIN_MARKDOWN_LIMIT = 4_000_000;
 export interface SiteBudget {
   markdown: number;
   forms: number;
+  /** Pages that are not converted yet. A part of `markdown` is kept for each, so that none is lost. */
+  pages: number;
+  perPage: number;
 }
 
-export function siteBudget(): SiteBudget {
-  return { markdown: 15_000_000, forms: 5_000_000 };
+export function siteBudget(pages = 1): SiteBudget {
+  const markdown = 15_000_000;
+  const perPage = Math.min(20_000, Math.floor(markdown / 2 / Math.max(1, pages)));
+  return { markdown, forms: 5_000_000, pages, perPage };
 }
 
 export function htmlToMarkdown(
@@ -69,7 +74,12 @@ export function htmlToMarkdown(
   $("script, style, noscript, iframe, svg, template").remove();
 
   const mainContent = extractMainContent($);
-  const limit = Math.min(Math.max(MIN_MARKDOWN_LIMIT, html.length * 2), budget.markdown);
+  budget.pages = Math.max(0, budget.pages - 1);
+  const shared = budget.markdown - budget.pages * budget.perPage;
+  const limit = Math.min(
+    Math.max(MIN_MARKDOWN_LIMIT, html.length * 2),
+    Math.max(shared, Math.min(budget.markdown, budget.perPage)),
+  );
   const markdown = convertToMarkdown($, mainContent, limit);
   budget.markdown -= jsonLength(markdown) + jsonLength(title) + jsonLength(description);
 

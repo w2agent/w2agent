@@ -165,7 +165,7 @@ async function generate(
   });
   // Filter by sections if specified (homepage is always kept). These pages use the budget first.
   const isWanted = (page: { url: string }) => matchesSections(page.url, options.sections);
-  const budget = siteBudget();
+  const budget = siteBudget(uniquePages.length);
   const converted = new Map<FetchedPage, PageMarkdown>();
   const unique = new Set(uniquePages);
   const faq = faqReader();
