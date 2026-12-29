@@ -21,7 +21,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 const cliEntry = join(dirname(fileURLToPath(import.meta.url)), "..", "dist", "index.js");
 const PAGE =
   "<html><head><title>Shop</title></head><body><main><h1>Shop</h1>" +
-  "<p>Text of the page, long enough to be read as content of the page.</p></main></body></html>";
+  "<p>Text of the page, long enough to be read as content of the page.</p>" +
+  '<form action="/search"><label>Search <input name="q"></label></form></main></body></html>';
 const ORIGINAL = "original\n";
 
 let server: Server;
