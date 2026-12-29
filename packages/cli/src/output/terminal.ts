@@ -47,21 +47,24 @@ function padRight(str: string, len: number): string {
   return str + " ".repeat(Math.max(0, len - str.length));
 }
 
-/** Site text without control characters: they can move the cursor, set the title or fake output. */
+/**
+ * Text from outside (a site, the API, a project file) without control characters: they can move the
+ * cursor, set the title or fake output. Bidi controls can show a text in another order.
+ */
 export function plainText(text: string, multiline = false): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to remove
-  const visible = text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g, "");
+  const visible = text.replace(/(?![\t\n])[\p{Cc}\p{Bidi_Control}]/gu, "");
   return multiline ? visible : visible.replace(/[\n\u2028\u2029]+/g, " ");
 }
 
-function plainReport(report: AuditReport): AuditReport {
-  return JSON.parse(JSON.stringify(report), (key, value) =>
+/** `plainText` for each string in `data`. Only `details` keeps its line breaks. */
+export function plainData<T>(data: T): T {
+  return JSON.parse(JSON.stringify(data), (key, value) =>
     typeof value === "string" ? plainText(value, key === "details") : value,
   );
 }
 
 export function formatReport(source: AuditReport): string {
-  const report = plainReport(source);
+  const report = plainData(source);
   const lines: string[] = [];
   const color = gradeColor(report.grade);
 
@@ -126,7 +129,7 @@ export function formatReport(source: AuditReport): string {
 }
 
 export function formatVerboseReport(source: AuditReport): string {
-  const report = plainReport(source);
+  const report = plainData(source);
   const lines: string[] = [formatReport(report)];
 
   lines.push(chalk.bold("  Detailed Results:"));

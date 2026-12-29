@@ -32,6 +32,16 @@ const FORM_ID = `hostile\`\${${PAYLOAD}}"`;
 const API_HOST = "https://api.example.net";
 const FORM_URL = "https://forms.example.net/post";
 
+describe("site name in the start message", () => {
+  it("cannot control the terminal", () => {
+    const ctx = buildCtx();
+    ctx.pages[0].title = "Acme\u001b]0;t\u0007\u009b2J\u202e";
+    const server = generateMcpServer(ctx).find((f) => f.filename.endsWith("server.ts"));
+    const line = server?.content.split("\n").find((l) => l.includes("Agent server for"));
+    expect(line).toContain("Acme]0;t2J running at");
+  });
+});
+
 function buildCtx(): GenerateContext {
   return {
     pages: [
