@@ -8,6 +8,7 @@ import {
   type EdgeEvidence,
   type EdgeVerdict,
   formatEdgeEvidenceLine,
+  ignoredConfigKeys,
   loadConfig,
   mergeConfigWithOptions,
   registerChecks,
@@ -188,6 +189,11 @@ export function registerAuditCommand(program: Command): void {
       }
 
       const config = loadConfig();
+      const ignored = ignoredConfigKeys(config);
+      if (ignored.length > 0) {
+        const keys = plainText(ignored.join(", ")).slice(0, 300);
+        console.error(`Config file: ignored ${keys} (unknown key or wrong type)`);
+      }
 
       const categories = opts.category ? [opts.category as CategoryId] : undefined;
       const allowedOffOriginHosts: string[] | undefined =
