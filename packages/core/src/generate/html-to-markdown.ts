@@ -55,6 +55,10 @@ class MarkdownLines {
   }
 }
 
+/** The longest fence that a code block keeps. */
+const MAX_FENCE = 50;
+const LONG_FENCE = new RegExp(`\`{${MAX_FENCE + 1},}`, "g");
+
 /** A cell without text takes time too. Tables that are not nested reach the text limit first. */
 const CELL_COST = 10;
 
@@ -440,14 +444,20 @@ function processNode(
       case "pre": {
         const code = $el.find("code");
         const lang = code.attr("class")?.match(/language-(\w+)/)?.[1] || "";
-        const text = code.length > 0 ? code.text() : $el.text();
+        const text = (code.length > 0 ? code.text() : $el.text()).replace(
+          LONG_FENCE,
+          "`".repeat(MAX_FENCE),
+        );
+        // The text can show a fence itself. Only a longer one goes around it.
+        const inner = text.match(/^[ \t]*`{3,}/gm) ?? [];
+        const ticks = inner.reduce((most, run) => Math.max(most, run.trim().length + 1), 3);
         lines.push("");
-        const fence = `\`\`\`${lang}`;
+        const fence = "`".repeat(ticks) + lang;
         // A fence that is cut or not closed would take in the pages after this one.
         if (lines.left < fence.length + 2) return false;
         lines.push(fence);
         lines.push(text);
-        lines.close("```");
+        lines.close("`".repeat(ticks));
         lines.push("");
         break;
       }

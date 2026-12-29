@@ -222,6 +222,14 @@ describe("limits count what JSON writes", () => {
     }
   });
 
+  it("and put a longer fence around code that shows a fence", () => {
+    const page = (code: string) =>
+      htmlToMarkdown(`<main><pre>${code}</pre><p>after</p></main>`, URL).markdown;
+    expect(page("```js\nx\n```")).toContain("````\n```js\nx\n```\n````\n\nafter");
+    expect(page("a ``` b")).toContain("```\na ``` b\n```");
+    expect(page("`".repeat(100_000)).length).toBeLessThan(200);
+  });
+
   it("and read every small cell of a site with large tables", () => {
     const budget = siteBudget(100);
     const html = `<table>${`<tr>${"<td>1</td>".repeat(10)}</tr>`.repeat(3_000)}</table>`;
