@@ -34,7 +34,7 @@ A website chooses its redirects and links. When you audit addresses that other p
 const report = await runAudit(url, { isAllowedTarget: (target) => isAllowed(target) });
 ```
 
-The guard judges each URL and redirect. With a guard, each connection also goes to a public address only. The address is checked when the connection opens, so a name that changes its DNS answer does not get around it. To allow other addresses, for example of your intranet, add a rule to the guard:
+The guard judges each URL and redirect. With a guard, each connection also goes to a public address only. The address is checked when the connection opens, so a name that changes its DNS answer does not get around it. A refused audit throws an `AuditError` with `evidence.cause` `"TargetNotAllowedError"`. To allow other addresses, for example of your intranet, add a rule to the guard:
 
 ```typescript
 import { isPublicAddress } from "@w2agent/core";

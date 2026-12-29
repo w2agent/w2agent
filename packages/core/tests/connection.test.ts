@@ -184,7 +184,7 @@ describe("a name that changes its answer", () => {
       maxPages: 1,
       isAllowedTarget: strict,
     });
-    await expect(audit).rejects.toThrow(/127\.0\.0\.1:\d+: its address.* isAllowedAddress\)/);
+    await expect(audit).rejects.toThrow(/127\.0\.0\.1:\d+: its address.* is not allowed/);
     expect(site.connections).toBe(0);
   });
 
