@@ -1,0 +1,74 @@
+# Limits for text and files that a website or project controls
+
+Branch `implement-loop/2026-12-28-site-text-limits`, from `58c5721`. Not pushed or published. Tasks 1 and 3 are also on the 3.1 line, see `2026-12-26-core-0-2-0-hardening.md` there.
+
+## Task 1: output that grows faster than the page
+
+A small site could fill the memory of `generate`. The table gives all files of one run and the peak memory of the process, for 11 gzipped pages of 1.9 MB and a heap of 1 GB.
+
+| Page content | Files before | Files after | Memory before | Memory after |
+|---|---|---|---|---|
+| Form control with a long name of `<` | out of memory | under 0.1 MB | | 188 MB |
+| Many names of 900 `<` | out of memory | under 0.1 MB | | 293 MB |
+| Form actions with many quotes | out of memory | under 0.1 MB | | 174 MB |
+| Many small forms, Next.js files | 239 MB | under 0.1 MB | 1,840 MB | 480 MB |
+| Control characters in text | 167 MB | under 0.1 MB | 744 MB | 209 MB |
+| Control characters in an FAQ answer | 509 MB | under 0.1 MB | 1,282 MB | 230 MB |
+| Plain text, Next.js files | 86 MB | 55 MB | 553 MB | 546 MB |
+| A mix that fills each limit, Nuxt files | 425 MB | 61 MB | 1,854 MB | 429 MB |
+
+**Decisions**
+- A control name, option or control value, form id, form name or type over 1,000 characters is left out, because a cut one names something else. A label is cut there. A form with such a control name is not offered. Neither is one with an action over 2,000 characters, or with a required radio button or checkbox whose value is too long.
+- The forms of a page have at most 1 MB of data (4 MB before), those of a site 5 MB (20 MB before).
+- The two WebMCP files have at most 8 MB together, measured on the text that is written. The form tools of a generated server have at most 10 MB, from an estimate that is higher than each of the three server templates. A form that does not fit is left out, and later ones can still fit.
+- Page text, titles, single values and FAQ entries lose the C0 controls except tab and line feed, DEL and the C1 controls.
+- The limits for page text, FAQ text and API files count the bytes that JSON writes. The limit for the text of a site is 15 MB (60 million characters before), because the text is written three or four times. The FAQ limit is 5 MB (20 million characters before), because three files hold it.
+- A site with more than 15 MB of text loses the last pages, as it did before with more than 60 million characters. 15 MB is 150 KB of text for each of 100 pages.
+
+**Other output with the same growth**
+
+| Writer | Growth of one character | Limit |
+|---|---|---|
+| `JSON.stringify` (`pages.json`, `faq.json`, `products.json`, `business.json`, `openapi.json`, `schema-org.json`) | 6 for a control character or a lone surrogate, 2 for a quote or backslash | the limits above; single values have at most 10,000 characters |
+| `yamlScalar` (front matter) | 6 for a control character | titles have at most 10,000 characters |
+| `toScriptSafeJson` (`webmcp.js`, and its copies for PHP, Liquid and the script components) | 6 for `<`, `>` and `&`; a name is written several times | WebMCP limit |
+| `escapeAttr` (`declarative.html`) | 6 for a quote | WebMCP limit |
+| JSON of `webmcp.js` (`WebMcpScript.tsx`) | 2 for a quote or backslash of the script | WebMCP limit |
+| JSON inside JSON, and `URL.href` (form tools of a server) | 4 for a quote or backslash; 9 bytes for a CJK character in an action | limit for form tools |
+| `mdCell` (product catalog, business info) | 9 bytes for a CJK character in a URL | 10,000 characters for a value |
+
+**Measuring costs no more than the limit.** A text is measured only when its plain length still fits, and a sum stops at its limit. Checked: `textLength`, `MarkdownLines.push`, `fieldText`, `faqReader`, the length of the finished text of a page, `charge` in `extractForms`, `formToolSize`, the size of the WebMCP files. The first four needed a change.
+
+## Task 2: project files that `--install` reads
+
+A project folder can come from someone else. A link to a device or a pipe stopped the command, and a folder with the name of a file ended it with an error.
+
+**Decisions**
+- `install/project-file.ts` is the one reader for all adapters: a regular file, after links are followed, inside the project, at most 1 MB. All else is read as "no file".
+- One exception: `node_modules/next/package.json` and `node_modules/nuxt/package.json` can be outside the project, because a workspace keeps installed packages in one place. They must still be regular files of at most 1 MB. Without this the version of the framework is unknown in a workspace.
+- A `wp-config.php` that is not read gives a warning, and the default plugin folder is used. Some hosts keep this file outside the site folder behind a link. Before, `WP_PLUGIN_DIR` was read from there.
+- Comments in `nuxt.config` are removed in one pass, and only the first 50 places that name `srcDir` or `dir` are read. The old patterns took quadratic time, for example on a file of line breaks.
+
+## Task 3: tables inside tables
+
+A table reads the text of each cell, which includes the tables inside it. The limit counted that text after its outer spaces were removed, so 120 nested tables around 1 MB of spaces were read 7,261 times. A page may now read 50 million characters of cell text. The table that goes over this limit ends there.
+
+## Task 4: a secret in the start URL
+
+**Decision**: the crawl uses the start URL as it was typed. Before any file is written, parameters with a well-known secret name (`token`, `access_token`, `api_key`, `key`, `secret`, `signature`, `auth`, `password`, `session`, `x-vercel-protection-bypass` and similar) are removed from it. The same names are then removed from the address of every page of the run. All other parameters stay as they are.
+
+**Rejected**
+- Removal of the whole query: it can be a real part of an address (`?page_id=7`, `?lang=de`).
+- Use of the canonical address: many sites have none, and a wrong one would change the address of the homepage.
+- The existing functions: `commandUrl` replaces a whole URL that has a query, and the CLI hides values only in its own output.
+
+**Open**
+- A site that writes the secret into its own text, links or form addresses still brings it into the files.
+- A secret with an unknown name, or in the path, stays.
+
+## Checks
+
+- Five ordinary local sites (documentation, shop, restaurant, blog, Nuxt application) give the same files as before, byte for byte.
+- `pnpm release:hostile` has five new cases, and a case can now limit the size of the files.
+
+Touches: `packages/core/src/generate/`, `src/install/{project-file,guard}.ts`, `src/adapters/*/install.ts`, `src/shared/{openapi,secret-parameters}.ts`, `scripts/release/`, tests.
