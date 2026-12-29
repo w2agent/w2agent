@@ -63,3 +63,31 @@ Deferred
 The header names core 0.2.2. The entries for v1.1, v1.2 and v1.3 said that the measured change is pending; they now give what `docs/RUBRIC-CHANGELOG.md` says. A paragraph about time limits is new.
 
 Touches: `docs/spec/agent-readiness-spec-v1.0.md`.
+
+## Audit
+
+Reviewed by gpt-6.2-sol and a Claude reviewer; gpt-6.2-sol checked both fix commits again.
+
+- Full gate on `d59f67a`: build, lint, type checks and all tests pass (core 4,125, CLI 522, adapters 161), and the script tests. A first run had one failure in `agents-md-cost.test.ts`, which measures CPU time; it passes alone and in the second full run.
+- 14 mutations of the deadline branches: the tests fail for each of them.
+- Hostile release check against the published CLI, loopback only, 3 at a time: 126 cases, PASS.
+- The contract tests and the type check of a host application pass with the packed engine. The version is still 0.2.2: pnpm keeps an installed engine of the same version when only the tarball changes, so a host must refresh the hash in its lockfile.
+- 30 public websites, no time limits, base against this branch: 26 scored by both, 19 with the same score. Four others differ only in `response-time`. The other three are changes of the website between two audits: `mcp-discovery` was equal in a repeat, `developer-portal` had both results on this branch, and one website slows down or blocks the last audits of a series. For that one and for a website with a bot wall, the results swapped when the order of the builds was reversed. The comparison ran before the two fix commits; five websites were repeated after them.
+- With limits of 45 and 53 seconds: 25 scored by both, 20 with the same score. One score changed because of the limits (65 to 71, see above).
+
+Deferred after the last recheck
+- A selected page that answers 404 with a broken body, in a crawl of fewer than 3 pages that the page deadline ends, can be in `unansweredUrls`. A caller then keeps a stored copy too long.
+- The first entry in "Rejected" also means: metadata with inherited fields is not supported together with `deadline`.
+
+## Audit, corrections
+
+These lines replace what is said above.
+
+- **"No request after `deadline`" has a small exception**, a review finding that was not listed. `guardedFetch` compares the time, waits for a resolved promise, and then calls `fetch`. When other code keeps the CPU busy in between, that one request starts late by the time of that work. A slow hook is not a cause: the time is compared again after it. Deferred: once connections are opened by the engine itself, the cutoff belongs there, after the DNS lookup and the wait for a free connection.
+- The first 9 of the 14 mutations ran before the fix commits, the other 5 after the first of them.
+- The slow website whose score went from 65 to 71 was audited with limits after the two other audits. In a repeat with the limits first it gave a timeout error, and 65 twice without limits. So a very slow website can give a score from fewer pages or no score. The tests with fake time are the proof of the behaviour; this is one example.
+- The type check and contract tests of the host passed only after the new hash was put into its lockfile. The first install kept the old engine, and 19 tests failed.
+
+Deferred, documentation
+- `docs/RUBRIC-CHANGELOG.md` still says "Pending" for the measured effect of 3.2, which was measured only together with 3.3.
+- The paragraph "Time limits" of the specification does not name the limit for the whole run.
