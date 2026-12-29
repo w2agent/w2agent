@@ -36,6 +36,31 @@ function truncate(text: string, words: number): string {
   return `${split.slice(0, words).join(" ")}...`;
 }
 
+// Markdown escaping, same rules as the w2agent core generator (markdown-text.ts), so that a title,
+// description or shop name cannot add a heading, link or HTML tag to llms.txt.
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function mdText(value: string): string {
+  return oneLine(value).replace(/[\\`*_[\]<>|&]/g, "\\$&");
+}
+
+function mdDescription(value: string): string {
+  return oneLine(value).replace(/[\\[\]<>]/g, "\\$&");
+}
+
+function mdUrl(value: string): string {
+  return value.replace(/[\s()<>]/g, (c) =>
+    encodeURIComponent(c).replace("(", "%28").replace(")", "%29"),
+  );
+}
+
+function listItem(title: string, url: string, html: string): string {
+  const description = html ? mdDescription(truncate(stripHtml(html), 25)) : "";
+  return `- [${mdText(title)}](${mdUrl(url)})${description ? `: ${description}` : ""}\n`;
+}
+
 const SHOP_QUERY = `#graphql
   query ShopInfo {
     shop {
@@ -182,17 +207,15 @@ export async function generateLlmsTxt(admin: AdminClient): Promise<string> {
   }
   const baseUrl = shop.primaryDomain.url;
 
-  let output = `# ${shop.name}\n\n`;
+  let output = `# ${mdDescription(shop.name)}\n\n`;
   if (shop.description) {
-    output += `> ${shop.description}\n\n`;
+    output += `> ${mdDescription(shop.description)}\n\n`;
   }
 
   if (products.length > 0) {
     output += "## Products\n\n";
     for (const node of products) {
-      const desc = node.descriptionHtml ? truncate(stripHtml(node.descriptionHtml), 25) : "";
-      const url = `${baseUrl}/products/${node.handle}`;
-      output += desc ? `- [${node.title}](${url}): ${desc}\n` : `- [${node.title}](${url})\n`;
+      output += listItem(node.title, `${baseUrl}/products/${node.handle}`, node.descriptionHtml);
     }
     output += "\n";
   }
@@ -200,9 +223,7 @@ export async function generateLlmsTxt(admin: AdminClient): Promise<string> {
   if (pages.length > 0) {
     output += "## Pages\n\n";
     for (const node of pages) {
-      const desc = node.body ? truncate(stripHtml(node.body), 25) : "";
-      const url = `${baseUrl}/pages/${node.handle}`;
-      output += desc ? `- [${node.title}](${url}): ${desc}\n` : `- [${node.title}](${url})\n`;
+      output += listItem(node.title, `${baseUrl}/pages/${node.handle}`, node.body);
     }
     output += "\n";
   }

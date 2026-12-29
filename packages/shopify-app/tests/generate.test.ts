@@ -24,6 +24,29 @@ function mockAdmin(shop: object, products: object[], pages: object[]) {
 }
 
 describe("generateLlmsTxt", () => {
+  it("keeps Markdown and HTML in shop texts as text on one line", async () => {
+    const text = "Tea](https://b.test) <img src=a>\n\n# Head *x*";
+    const admin = mockAdmin(
+      { name: text, description: text, primaryDomain: { url: "https://s.test" } },
+      [
+        {
+          title: text,
+          handle: "a) b",
+          onlineStoreUrl: "u",
+          descriptionHtml: "<p>[go](https://b.test) &lt;img src=a&gt;</p>",
+        },
+      ],
+      [{ title: text, handle: "p", isPublished: true, body: "[go](https://b.test)" }],
+    );
+    const line = "Tea\\](https://b.test) \\<img src=a\\> # Head *x*";
+    const title = "Tea\\](https://b.test) \\<img src=a\\> # Head \\*x\\*";
+    expect(await generateLlmsTxt(admin as never)).toBe(
+      `# ${line}\n\n> ${line}\n\n` +
+        `## Products\n\n- [${title}](https://s.test/products/a%29%20b): \\[go\\](https://b.test) \\<img src=a\\>\n\n` +
+        `## Pages\n\n- [${title}](https://s.test/pages/p): \\[go\\](https://b.test)\n\n`,
+    );
+  });
+
   it("reads a long description with unclosed tags in a short time", async () => {
     const admin = mockAdmin(
       { name: "S", primaryDomain: { url: "https://s.test" } },
