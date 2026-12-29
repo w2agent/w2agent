@@ -212,6 +212,24 @@ describe("limits count what JSON writes", () => {
     }
   });
 
+  it("and close every code block that they cut", () => {
+    for (let limit = 1; limit < 60; limit++) {
+      const budget = { ...siteBudget(), markdown: limit };
+      const html =
+        '<main><p>text</p><pre><code class="language-javascript">a b c d e f</code></pre></main>';
+      const { markdown } = htmlToMarkdown(html, URL, {}, budget);
+      expect((markdown.match(/`+/g) ?? []).join(" "), String(limit)).toMatch(/^(``` ```)?$/);
+    }
+  });
+
+  it("and read every small cell of a site with large tables", () => {
+    const budget = siteBudget(100);
+    const html = `<table>${`<tr>${"<td>1</td>".repeat(10)}</tr>`.repeat(3_000)}</table>`;
+    const page = htmlToMarkdown(html, URL, {}, budget).markdown;
+    expect(page.match(/1/g)).toHaveLength(30_000);
+    expect(budget.cellText).toBeGreaterThan(50_000_000 * 0.99);
+  });
+
   it("for the titles of a site", () => {
     const budget = { ...siteBudget(), markdown: 20_005 };
     const pages = [1, 2, 3].map((i) =>

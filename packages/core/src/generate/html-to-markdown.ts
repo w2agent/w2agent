@@ -46,8 +46,8 @@ class MarkdownLines {
 
   /** Ends a block that was opened, also when the page is full. */
   close(line: string): void {
-    if (this.full) this.lines.push(line);
-    else this.push(line);
+    this.lines.push(line);
+    this.left -= line.length + 2;
   }
 
   toString(): string {
@@ -55,8 +55,8 @@ class MarkdownLines {
   }
 }
 
-/** A cell without text takes time too. */
-const CELL_COST = 20;
+/** A cell without text takes time too. Tables that are not nested reach the text limit first. */
+const CELL_COST = 10;
 
 /** Twice the largest page the crawler reads. */
 const MIN_MARKDOWN_LIMIT = 4_000_000;
@@ -442,10 +442,12 @@ function processNode(
         const lang = code.attr("class")?.match(/language-(\w+)/)?.[1] || "";
         const text = code.length > 0 ? code.text() : $el.text();
         lines.push("");
-        lines.push(`\`\`\`${lang}`);
-        const isOpen = !lines.full;
+        const fence = `\`\`\`${lang}`;
+        // A fence that is cut or not closed would take in the pages after this one.
+        if (lines.left < fence.length + 2) return false;
+        lines.push(fence);
         lines.push(text);
-        if (isOpen) lines.close("```");
+        lines.close("```");
         lines.push("");
         break;
       }
