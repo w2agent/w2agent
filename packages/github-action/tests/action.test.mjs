@@ -10,7 +10,7 @@ import { parse } from "yaml";
 const here = fileURLToPath(new URL(".", import.meta.url));
 const actionPath = process.env.W2AGENT_ACTION_YML || join(here, "..", "action.yml");
 const cliPkgPath = join(here, "..", "..", "cli", "package.json");
-const AUDIT_JSON = "/tmp/w2agent-audit.json";
+const AUDIT_JSON = "w2agent-audit.json";
 
 const raw = readFileSync(actionPath, "utf8");
 const action = parse(raw);
@@ -37,13 +37,17 @@ function runValidate(threshold) {
   return runBash(s.run, { ...s.env, THRESHOLD: threshold });
 }
 
-let n = 0;
+const n = 0;
+/** A RUNNER_TEMP folder (with a space, as on some runners) that holds the report. */
+function runnerTemp(auditContent) {
+  const dir = mkdtempSync(join(tmp, "runner temp-"));
+  if (auditContent !== undefined) writeFileSync(join(dir, AUDIT_JSON), auditContent);
+  return dir;
+}
+
 function runCheck(threshold, auditContent) {
   const s = step("Check threshold");
-  const file = join(tmp, `audit-${n++}.json`);
-  if (auditContent !== undefined) writeFileSync(file, auditContent);
-  assert.ok(s.run.includes(AUDIT_JSON), "Check threshold reads the documented audit path");
-  return runBash(s.run.replaceAll(AUDIT_JSON, file), { THRESHOLD: threshold });
+  return runBash(s.run, { THRESHOLD: threshold, RUNNER_TEMP: runnerTemp(auditContent) });
 }
 
 describe("Validate inputs (GHA-1)", () => {
@@ -218,6 +222,82 @@ describe("site text in the PR comment", () => {
     assert.match(line, /^1\. `[^`]+` \(\+1 pts\)$/);
     assert.ok(line.length < 330);
     assert.equal(body.match(/^#+ .*Audit/gm).length, 1);
+  });
+});
+
+describe("which comment the action updates", () => {
+  const MARKER = "<!-- w2agent-audit -->";
+  const comment = (id, login, type, body = `${MARKER}\nold`) => ({
+    id,
+    body,
+    user: { login, type },
+  });
+
+  /** `login` is the owner of the token; without one it is a token of an app, such as the default. */
+  async function post(comments, login) {
+    const calls = [];
+    let path;
+    const github = {
+      rest: {
+        issues: {
+          listComments: async () => ({ data: comments }),
+          createComment: async () => calls.push("create"),
+          updateComment: async (a) => calls.push(a.comment_id),
+        },
+        users: {
+          getAuthenticated: async () => {
+            if (!login) throw new Error("Resource not accessible by integration");
+            return { data: { login } };
+          },
+        },
+      },
+    };
+    const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
+    const script = step("Post PR comment").with.script;
+    await new AsyncFunction("require", "github", "context", "process", script)(
+      () => ({
+        readFileSync: (p) => {
+          path = p;
+          return JSON.stringify({ grade: "A", overallScore: 90, timestamp: 0 });
+        },
+      }),
+      github,
+      { repo: { owner: "o", repo: "r" }, issue: { number: 1 } },
+      { env: { W2AGENT_URL: "https://a.test", RUNNER_TEMP: "/runner" } },
+    );
+    return { calls, path };
+  }
+
+  const person = comment(1, "someone", "User");
+  const bot = comment(2, "github-actions[bot]", "Bot");
+  const quote = comment(3, "other[bot]", "Bot", `> ${MARKER}`);
+  const empty = { id: 4, body: null, user: null };
+
+  it("skips a comment of a person with the marker", async () => {
+    assert.deepEqual((await post([person])).calls, ["create"]);
+    assert.deepEqual((await post([empty, quote, person, bot])).calls, [2]);
+  });
+  it("updates the comment of the owner of a personal token", async () => {
+    assert.deepEqual((await post([person, comment(5, "me", "User")], "me")).calls, [5]);
+    assert.deepEqual((await post([person], "me")).calls, ["create"]);
+  });
+  it("reads the report from the temporary folder of the runner", async () => {
+    assert.equal((await post([])).path, `/runner/${AUDIT_JSON}`);
+  });
+});
+
+describe("path of the report", () => {
+  it("is in the temporary folder of the runner in every step", () => {
+    assert.doesNotMatch(raw, /\/tmp\//);
+    const args = join(tmp, "audit-args");
+    const env = auditEnv({ RUNNER_TEMP: "/runner temp" });
+    const path = stubAt("args", `printf '%s\\n' "$@" > "${args}"`);
+    assert.equal(runLive(step("Run audit"), env, { path }).code, 0);
+    assert.ok(readFileSync(args, "utf8").includes("--output\n/runner temp/w2agent-audit.json\n"));
+  });
+  it("is the documented one", () => {
+    const readme = readFileSync(join(here, "..", "README.md"), "utf8");
+    assert.match(readme, /`\$\{\{ runner\.temp \}\}\/w2agent-audit\.json`/);
   });
 });
 
@@ -444,10 +524,8 @@ function parseStreams(stdout, stderr) {
   return { ...r, commands: [...r.commands, ...late], stderrCommands: late, out: stdout + stderr };
 }
 
-function runLive(s, env, { path, files } = {}) {
-  let body = s.run;
-  for (const [from, to] of files ?? []) body = body.replaceAll(from, to);
-  const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", body], {
+function runLive(s, env, { path } = {}) {
+  const r = spawnSync("bash", ["--noprofile", "--norc", "-eo", "pipefail", "-c", s.run], {
     env: { PATH: path ?? process.env.PATH, ...s.env, ...env },
     encoding: "utf8",
   });
@@ -481,7 +559,12 @@ const realCliPath = () => {
   });
   return `${d}:${process.env.PATH}`;
 };
-const auditEnv = (over) => ({ URL: "http://127.0.0.1:1/", MAX_PAGES: "20", ...over });
+const auditEnv = (over) => ({
+  URL: "http://127.0.0.1:1/",
+  MAX_PAGES: "20",
+  RUNNER_TEMP: tmp,
+  ...over,
+});
 
 describe("Workflow-command injection", () => {
   it("harness: a command is live outside stop-commands, inert inside", () => {
@@ -517,9 +600,7 @@ describe("Workflow-command injection", () => {
 
     it(`Check threshold escapes threshold ${JSON.stringify(h)} when validation is skipped`, () => {
       const s = step("Check threshold");
-      const file = join(tmp, `inj-${n++}.json`);
-      writeFileSync(file, '{"overallScore":10}');
-      const r = runLive(s, { THRESHOLD: h }, { files: [[AUDIT_JSON, file]] });
+      const r = runLive(s, { THRESHOLD: h, RUNNER_TEMP: runnerTemp('{"overallScore":10}') });
       assert.equal(r.code, 1);
       assert.equal(r.commands.length, 1, r.out);
       assert.match(
@@ -530,9 +611,8 @@ describe("Workflow-command injection", () => {
 
     it(`Check threshold, invariant (passes on base; jq renders the newline as \\n): hostile score ${JSON.stringify(h)}`, () => {
       const s = step("Check threshold");
-      const file = join(tmp, `inj-${n++}.json`);
-      writeFileSync(file, JSON.stringify({ overallScore: `9${h}` }));
-      const r = runLive(s, { THRESHOLD: "80" }, { files: [[AUDIT_JSON, file]] });
+      const report = JSON.stringify({ overallScore: `9${h}` });
+      const r = runLive(s, { THRESHOLD: "80", RUNNER_TEMP: runnerTemp(report) });
       assert.equal(r.code, 1);
       assert.equal(r.commands.length, 1, r.out);
     });
@@ -768,14 +848,12 @@ describe("Workflow-command injection", () => {
     const s = step("Parse audit results");
     const out = join(tmp, `gh-output-${n}`);
     const run = (auditObj) => {
-      const file = join(tmp, `parse-${n++}.json`);
-      writeFileSync(file, JSON.stringify(auditObj));
       writeFileSync(out, "");
-      return runLive(
-        s,
-        { URL: "https://www.example.com:8443/x", GITHUB_OUTPUT: out },
-        { files: [[AUDIT_JSON, file]] },
-      );
+      return runLive(s, {
+        URL: "https://www.example.com:8443/x",
+        GITHUB_OUTPUT: out,
+        RUNNER_TEMP: runnerTemp(JSON.stringify(auditObj)),
+      });
     };
     const ok = run({ overallScore: 90, grade: "A" });
     assert.equal(ok.code, 0, ok.out);

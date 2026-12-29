@@ -26,7 +26,7 @@ assets (llms.txt, robots.txt, schema.org, agent-card) on every push to main.
 | `grade` | Letter grade (A, B, C, D, or F) |
 | `badge-url` | URL to the w2agent.dev badge SVG for this site (requires site to be indexed on w2agent.dev) |
 
-The full audit JSON is always written to `/tmp/w2agent-audit.json` and can be accessed by downstream steps in the same job.
+The full audit JSON is always written to `${{ runner.temp }}/w2agent-audit.json` (`$RUNNER_TEMP/w2agent-audit.json` in a shell step), and later steps in the same job can read it. Before v0.1.2 it was in `/tmp`.
 
 ## Badge
 
@@ -43,7 +43,8 @@ Replace `example-com` with your site slug (hostname with dots replaced by hyphen
 ## Example: PR Audit
 
 Posts an audit score comment on every pull request. Fails the step if the
-score is below the threshold.
+score is below the threshold. A later run updates that comment. It never updates
+a comment that a person wrote, unless `github-token` is a token of that person.
 
 ```yaml
 name: AI Readiness Audit
