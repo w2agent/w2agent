@@ -119,6 +119,8 @@ Full suite on commit a923801: 16 of 16 packages, core 4159, CLI 524. Codex (`gpt
 - One connector for each port of a rule, never removed: at most 65,535, measured 6 MB for 5,000.
 - A rule that returns a rejecting promise is refused, and the rejection is unhandled. The type does not allow such a rule.
 - `IsAllowedTarget` and `TargetGuard` are two exported names of one type.
+- `isEnvProxyOn` equals Node's own option in 48 combinations of flags and variables (Node 22 and 24), but not for `--no-use-env-proxy=true` and for a quoted `--title` in `NODE_OPTIONS` that contains the flag.
+- The FormData check reads `Symbol.toStringTag` of the body. A body whose getter throws is refused.
 
 **Out of date in the entries above**
 - Task 1: "The refusal names `host:port`" (the requested URL since this gate; still not the address), "`isPublicAddress` ... not compared with the registries" (done), the four red tests (green since task 2), "nothing for the environment proxy" (task 2).
@@ -128,3 +130,9 @@ Full suite on commit a923801: 16 of 16 packages, core 4159, CLI 524. Codex (`gpt
 **How the checks outside the suite were done** (loopback, Node 20.20.2, 22.24.0, 24.22.3)
 - Import `undici`, then use the global `fetch`: GET, redirect, 100 kB POST, FormData, abort, gzip. All answers right.
 - HTTPS through a CONNECT proxy: certificate for `good.test`; request to it 200 with SNI `good.test`; request to `other.test` `ERR_TLS_CERT_ALTNAME_INVALID`; strict guard no tunnel.
+
+**Fix rechecks** (Codex): the first one found that the proxy flags were read in the wrong order and that the FormData check needed a global `FormData`. Both are fixed. The second one left only the two deferred items above.
+
+**Together with the time limits of a run** (branch `implement-loop/2026-12-28-audit-deadlines`): one conflict in `fetcher.ts`, two places. Keep both imports, and `if (!isAllowedTarget && currentDeadline() === undefined) return connectionFetch(url, init);`. No call of the global `fetch` may stay in that file: "waits for a slow address too" in `connection.test.ts` fails if one does. The tests of both branches passed on such a merge (162 in 5 files).
+
+implement-loop: slice 1 shipped fce2556; remaining: []
