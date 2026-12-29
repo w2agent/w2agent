@@ -7,6 +7,7 @@ import {
 import { type ChallengeVendor, detectChallenge } from "../audit/shared/challenge.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
 import { connectionFetch, TargetNotAllowedError } from "./connection.js";
+import { currentDeadline, isPast } from "./deadline.js";
 
 export { TargetNotAllowedError };
 
@@ -98,9 +99,22 @@ function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | null | undef
   });
 }
 
+/** How long a request after the deadline of the run waits before it is refused. */
+const LATE_REFUSAL_MS = 1_000;
+
+/**
+ * A refusal also ends the retries of a request. It waits, because it could otherwise reach a check as
+ * an answer of the site before the run ends.
+ */
+async function assertInTime(url: string, signal: AbortSignal | null | undefined): Promise<void> {
+  if (!isPast(currentDeadline())) return;
+  await untilAborted(sleep(LATE_REFUSAL_MS), signal);
+  throw new TargetNotAllowedError(url, "the time of the run is over");
+}
+
 async function assertAllowedTarget(
   url: string,
-  isAllowedTarget: IsAllowedTarget,
+  isAllowedTarget: IsAllowedTarget | undefined,
   signal: AbortSignal | null | undefined,
 ): Promise<void> {
   let protocol: string;
@@ -112,6 +126,8 @@ async function assertAllowedTarget(
   if (protocol !== "http:" && protocol !== "https:") {
     throw new TargetNotAllowedError(url, `unsupported protocol ${protocol}`);
   }
+  await assertInTime(url, signal);
+  if (!isAllowedTarget) return;
   const verdict = Promise.resolve()
     .then(() => isAllowedTarget(url))
     .then(
@@ -121,6 +137,8 @@ async function assertAllowedTarget(
   // A hook slower than the caller's timeout must abort like a slow fetch would.
   const allowed = await untilAborted(verdict, signal);
   if (!allowed) throw new TargetNotAllowedError(url, "refused by isAllowedTarget");
+  // The hook can take until after the deadline.
+  await assertInTime(url, signal);
 }
 
 /**
@@ -132,7 +150,7 @@ export async function guardedFetch(
   init: RequestInit = {},
   isAllowedTarget?: IsAllowedTarget,
 ): Promise<Response> {
-  if (!isAllowedTarget) return connectionFetch(url, init);
+  if (!isAllowedTarget && currentDeadline() === undefined) return connectionFetch(url, init);
 
   await assertAllowedTarget(url, isAllowedTarget, init.signal);
   if ((init.redirect ?? "follow") !== "follow") {
@@ -444,6 +462,24 @@ export async function fetchPage(
     ...(body.truncated ? { htmlTruncated: true } : {}),
     ...(response.url && response.url !== requested.href ? { finalUrl: response.url } : {}),
   };
+}
+
+/**
+ * No answer, one that says to try later, or the challenge of a bot wall: it tells nothing about
+ * whether the page still exists.
+ */
+export function isUnanswered(
+  page: Pick<FetchedPage, "status" | "fetchFailure"> &
+    Partial<Pick<FetchedPage, "headers" | "html">>,
+): boolean {
+  if (page.fetchFailure?.challenge) return true;
+  const bodyPrefix = page.html?.slice(0, CHALLENGE_BODY_PREFIX_BYTES) ?? "";
+  if (page.status >= 400 && detectChallenge(page.status, page.headers ?? {}, bodyPrefix)) {
+    return true;
+  }
+  const status = page.status || page.fetchFailure?.status || 0;
+  if (status === 408 || status === 429 || status >= 500) return true;
+  return page.status === 0 && status < 400;
 }
 
 export async function fetchText(

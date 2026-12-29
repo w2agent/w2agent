@@ -39,6 +39,13 @@ export interface GenerateOptions {
   mcpSelfHost?: SelfHostPlatform;
   /** Gate applied to every crawl fetch target and redirect hop (see AuditOptions). */
   isAllowedTarget?: AuditOptions["isAllowedTarget"];
+  /** Epoch ms. After it no more pages are read (see AuditOptions). */
+  pageDeadline?: number;
+  /**
+   * Epoch ms. A run that still waits for the site then ends with an `AuditError` of kind "timeout".
+   * Pages that were not converted by then are left out. Set `pageDeadline` some seconds earlier.
+   */
+  deadline?: number;
   /** Append detected-platform integration files (nextjs/, nuxt/, ...) to the output. Default true. */
   platformFiles?: boolean;
   /** Generate this platform's integration files instead of the detected platform's (forced platform). */
