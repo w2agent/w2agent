@@ -64,9 +64,17 @@ export async function publicSiteGuard(
   const { hostname: startName, port: startPort } = new URL(startUrl);
   const startHost = canonicalHost(startName);
   if (isPrivateHost(startHost) && !isMetadataHost(startHost)) {
-    // The engine then refuses only metadata addresses. The user can allow one of them.
-    if (!allowedHosts.some((host) => isMetadataHost(canonicalHost(host)))) return undefined;
-    return Object.assign(() => true, { isAllowedAddress: () => true, stop: () => {} });
+    // The engine then refuses only metadata addresses. The user can allow single hosts.
+    const allowed = new Set(allowedHosts.map(canonicalHost));
+    if (allowed.size === 0) return undefined;
+    const mayAsk = (hostname: string) =>
+      !isMetadataHost(hostname) || allowed.has(canonicalHost(hostname));
+    const isAllowedAddress: AddressRule = (address, { hostname }) =>
+      !isMetadataHost(address) || allowed.has(canonicalHost(hostname));
+    return Object.assign((url: string) => mayAsk(new URL(url).hostname), {
+      isAllowedAddress,
+      stop: () => {},
+    });
   }
 
   // A failed lookup decides nothing: fetch looks the name up itself, or its proxy does.
