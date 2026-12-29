@@ -39,7 +39,7 @@ A small site could fill the memory of `generate`. The table gives all files of o
 | JSON inside JSON, and `URL.href` (form tools of a server) | 4 for a quote or backslash; 9 bytes for a CJK character in an action | limit for form tools |
 | `mdCell` (product catalog, business info) | 9 bytes for a CJK character in a URL | 10,000 characters for a value |
 
-**Measuring costs no more than the limit.** A text is measured only when its plain length still fits, and a sum stops at its limit. Checked: `textLength`, `MarkdownLines.push`, `fieldText`, `faqReader`, the length of the finished text of a page, `charge` in `extractForms`, `formToolSize`, the size of the WebMCP files. The first four needed a change.
+**Measuring costs no more than the limit.** A text is measured only when its plain length still fits, and a sum stops at its limit. Checked: `textLength`, `MarkdownLines.push`, `fieldText`, `faqReader`, the length of the finished text of a page, `charge` in `extractForms`, `formToolSize` with the names for the README, the size of the WebMCP files, title and description (once per page, at most 10,000 characters each), products (once each, at most 10,000 characters per value), options (counted, not measured). The first four needed a change.
 
 ## Task 2: project files that `--install` reads
 
@@ -80,3 +80,5 @@ A fresh reviewer read both diffs. Fixed after it: product data without a limit, 
 - `pnpm release:hostile` has six new cases, and a case can now limit the size of the files. Such a case is not compared with the size in the published version, because smaller files are its purpose; it must keep all 100 pages.
 
 Touches: `packages/core/src/generate/`, `src/install/{project-file,guard}.ts`, `src/adapters/*/install.ts`, `src/shared/{openapi,secret-parameters}.ts`, `scripts/release/`, tests.
+
+**Open**: the changes after the review were tested, but not reviewed again. The address in the result object of a run still holds a login that is typed as `user:password@`; the files do not.

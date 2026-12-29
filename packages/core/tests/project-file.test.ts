@@ -113,7 +113,7 @@ describe("a plan without the settings of the project", () => {
   });
 });
 
-it("a file that is already there is read only when it has the size of the new one", () => {
+it("compares a file that is already there with the new one, also a very large one", () => {
   const path = join(project, "a.txt");
   writeFileSync(path, "x");
   expect(plan("astro", "astro/a.txt").actions[0].reason).toBe("already up to date");
