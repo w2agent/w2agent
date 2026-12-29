@@ -133,6 +133,8 @@ Full suite on commit a923801: 16 of 16 packages, core 4159, CLI 524. Codex (`gpt
 
 **Fix rechecks** (Codex): the first one found that the proxy flags were read in the wrong order and that the FormData check needed a global `FormData`. Both are fixed. The second one left only the two deferred items above.
 
+**After the gate**: the message of a refused audit ended with advice for programmers. An application can show this message to its visitors, so the advice moved to the README of the core package, next to `evidence.cause`.
+
 **Together with the time limits of a run** (branch `implement-loop/2026-12-28-audit-deadlines`): one conflict in `fetcher.ts`, two places. Keep both imports, and `if (!isAllowedTarget && currentDeadline() === undefined) return connectionFetch(url, init);`. No call of the global `fetch` may stay in that file: "waits for a slow address too" in `connection.test.ts` fails if one does. The tests of both branches passed on such a merge (162 in 5 files).
 
 implement-loop: slice 1 shipped fce2556; remaining: []
