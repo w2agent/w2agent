@@ -226,7 +226,11 @@ describe("limits count what JSON writes", () => {
     const page = (code: string) =>
       htmlToMarkdown(`<main><pre>${code}</pre><p>after</p></main>`, URL).markdown;
     expect(page("```js\nx\n```")).toContain("````\n```js\nx\n```\n````\n\nafter");
-    expect(page("a ``` b")).toContain("```\na ``` b\n```");
+    for (const hidden of ["\u0001```", "`\u0001``", "\f```", "\u009b```"]) {
+      expect(page(`${hidden}\nx`), JSON.stringify(hidden)).toMatch(/^````\n[^]*\n````\n\nafter/m);
+    }
+    const joined = page(Array(4).fill("`".repeat(50)).join("\u0001"));
+    expect(joined.match(/`+/g)?.map((run) => run.length)).toEqual([51, 50, 51]);
     expect(page("`".repeat(100_000)).length).toBeLessThan(200);
   });
 

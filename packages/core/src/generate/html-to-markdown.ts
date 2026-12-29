@@ -444,13 +444,14 @@ function processNode(
       case "pre": {
         const code = $el.find("code");
         const lang = code.attr("class")?.match(/language-(\w+)/)?.[1] || "";
-        const text = (code.length > 0 ? code.text() : $el.text()).replace(
+        // Control characters go first: one can hide a fence, or stand between two parts of it.
+        const text = withoutControls(code.length > 0 ? code.text() : $el.text()).replace(
           LONG_FENCE,
           "`".repeat(MAX_FENCE),
         );
         // The text can show a fence itself. Only a longer one goes around it.
-        const inner = text.match(/^[ \t]*`{3,}/gm) ?? [];
-        const ticks = inner.reduce((most, run) => Math.max(most, run.trim().length + 1), 3);
+        const inner = text.match(/`{3,}/g) ?? [];
+        const ticks = inner.reduce((most, run) => Math.max(most, run.length + 1), 3);
         lines.push("");
         const fence = "`".repeat(ticks) + lang;
         // A fence that is cut or not closed would take in the pages after this one.
