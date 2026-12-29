@@ -141,9 +141,13 @@ async function generate(
 
   // The files are published, and the start URL can hold a login token for a preview.
   const secrets = secretParameters(url);
-  if (secrets.size > 0) {
+  if (secrets.length > 0) {
     url = withoutParameters(url, secrets);
-    pages = pages.map((page) => ({ ...page, url: withoutParameters(page.url, secrets) }));
+    const known = new Set<string>();
+    pages = pages
+      .map((page) => ({ ...page, url: withoutParameters(page.url, secrets) }))
+      // A link without the token leads to a page that was also read with it.
+      .filter((page) => page.status !== 200 || (!known.has(page.url) && known.add(page.url)));
   }
 
   // No time is left to convert more than one page, which would look like a site of one page.

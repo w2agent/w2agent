@@ -16,11 +16,15 @@ export function fieldText<T extends string | undefined>(value: T, max = MAX_FIEL
 
 /**
  * Text without the C0 controls (except tab and newline), DEL and the C1 controls. They show
- * nothing, and JSON writes most of them as six characters.
+ * nothing, and JSON writes most of them as six characters. Those that separate words become a space.
  */
 export function withoutControls(text: string): string {
-  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to remove
-  return text.replace(/[\u0000-\u0008\u000b-\u001f\u007f-\u009f]+/g, "");
+  return (
+    text
+      // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters to remove
+      .replace(/(?:[\u0000-\u0008\u000e-\u001f\u007f-\u009f]|\r(?=\n))+/g, "")
+      .replace(/[\v\f\r]/g, " ")
+  );
 }
 
 /** Bytes of the text inside a JSON string, the largest form in which the files repeat page text. */

@@ -93,7 +93,10 @@ const MAX_FORM_TOOL_BYTES = 10_000_000;
 
 /** At least the bytes that a server template writes for a form: its schema, and its fields as JSON inside a string. */
 function formToolSize(action: string, requestUrl: string, spec: FormToolSpec): number {
+  // The README names the action and the fields once more.
+  const names = spec.fields.map(({ name }) => name).join(", ");
   let size = 900 + 2 * jsonLength(action) + jsonLength(requestUrl);
+  size += Buffer.byteLength(mdText(action)) + Buffer.byteLength(mdText(names));
   size += jsonLength(JSON.stringify(spec.fields));
   for (const { name, label, options } of spec.fields) {
     size += 80 + 2 * jsonLength(name) + jsonLength(label);

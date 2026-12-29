@@ -21,8 +21,10 @@ A small site could fill the memory of `generate`. The table gives all files of o
 - A control name, option or control value, form id, form name or type over 1,000 characters is left out, because a cut one names something else. A label is cut there. A form with such a control name is not offered. Neither is one with an action over 2,000 characters, or with a required radio button or checkbox whose value is too long.
 - The forms of a page have at most 1 MB of data (4 MB before), those of a site 5 MB (20 MB before).
 - The two WebMCP files have at most 8 MB together, measured on the text that is written. The form tools of a generated server have at most 10 MB, from an estimate that is higher than each of the three server templates. A form that does not fit is left out, and later ones can still fit.
-- Page text, titles, single values and FAQ entries lose the C0 controls except tab and line feed, DEL and the C1 controls.
+- Page text, titles, single values and FAQ entries lose the C0 controls except tab and line feed, DEL and the C1 controls. Vertical tab, form feed and carriage return become a space, because they separate words.
 - The limits for page text, FAQ text and API files count the bytes that JSON writes. The limit for the text of a site is 15 MB (60 million characters before), because the text is written three or four times. The FAQ limit is 5 MB (20 million characters before), because three files hold it.
+- The products of a site have at most 3 MB of data, and the titles and descriptions of pages count as page text. Before, 100 pages with long product values gave 90 to 135 MB of files. Products after the limit are left out.
+- Options without a value count too. Many forms can point at one select, and each form reads all its options.
 - A site with more than 15 MB of text loses the last pages, as it did before with more than 60 million characters. 15 MB is 150 KB of text for each of 100 pages.
 
 **Other output with the same growth**
@@ -46,6 +48,8 @@ A project folder can come from someone else. A link to a device or a pipe stoppe
 **Decisions**
 - `install/project-file.ts` is the one reader for all adapters: a regular file, after links are followed, inside the project, at most 1 MB. All else is read as "no file".
 - One exception: `node_modules/next/package.json` and `node_modules/nuxt/package.json` can be outside the project, because a workspace keeps installed packages in one place. They must still be regular files of at most 1 MB. Without this the version of the framework is unknown in a workspace.
+- An own settings file (`next.config`, `nuxt.config`, `astro.config`, `docusaurus.config`, `package.json`) that is not read gives a warning, because the plan then uses default settings. A link from an application to a shared file above it is the likely case. Before, such a link was followed.
+- An installed file is compared with the new one only when both have the same size.
 - A `wp-config.php` that is not read gives a warning, and the default plugin folder is used. Some hosts keep this file outside the site folder behind a link. Before, `WP_PLUGIN_DIR` was read from there.
 - Comments in `nuxt.config` are removed in one pass, and only the first 50 places that name `srcDir` or `dir` are read. The old patterns took quadratic time, for example on a file of line breaks.
 
@@ -55,7 +59,7 @@ A table reads the text of each cell, which includes the tables inside it. The li
 
 ## Task 4: a secret in the start URL
 
-**Decision**: the crawl uses the start URL as it was typed. Before any file is written, parameters with a well-known secret name (`token`, `access_token`, `api_key`, `key`, `secret`, `signature`, `auth`, `password`, `session`, `x-vercel-protection-bypass` and similar) are removed from it. The same names are then removed from the address of every page of the run. All other parameters stay as they are.
+**Decision**: the crawl uses the start URL as it was typed. Before any file is written, parameters with a well-known secret name (`token`, `access_token`, `api_key`, `key`, `secret`, `signature`, `auth`, `password`, `x-vercel-protection-bypass` and similar) are removed from it. The address of every other page loses the same parameter when it has the same value. The same name with another value stays, because `?key=2` can be another page than `?key=1`. A page that is then in the list twice is used once.
 
 **Rejected**
 - Removal of the whole query: it can be a real part of an address (`?page_id=7`, `?lang=de`).
@@ -64,11 +68,15 @@ A table reads the text of each cell, which includes the tables inside it. The li
 
 **Open**
 - A site that writes the secret into its own text, links or form addresses still brings it into the files.
-- A secret with an unknown name, or in the path, stays.
+- A secret with an unknown name, or in the path, stays. `session` and `code` are not in the list, because they are often ordinary.
+
+## Review
+
+A fresh reviewer read both diffs. Fixed after it: product data without a limit, options that were not counted, pages that merged when they shared a secret name, settings files that were skipped without a warning, comparison of very large installed files, words that joined where a form feed was removed.
 
 ## Checks
 
 - Five ordinary local sites (documentation, shop, restaurant, blog, Nuxt application) give the same files as before, byte for byte.
-- `pnpm release:hostile` has five new cases, and a case can now limit the size of the files.
+- `pnpm release:hostile` has six new cases, and a case can now limit the size of the files.
 
 Touches: `packages/core/src/generate/`, `src/install/{project-file,guard}.ts`, `src/adapters/*/install.ts`, `src/shared/{openapi,secret-parameters}.ts`, `scripts/release/`, tests.

@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, truncateSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -95,6 +95,30 @@ describe("install plans", () => {
       );
     }
   });
+});
+
+describe("a plan without the settings of the project", () => {
+  it.each<[Platform, string]>([
+    ["nextjs", "next.config.js"],
+    ["nuxt", "nuxt.config.ts"],
+    ["astro", "astro.config.mjs"],
+    ["docusaurus", "docusaurus.config.js"],
+  ])("%s: warns about a %s outside the project", (platform, name) => {
+    writeFileSync(join(outside, "config"), "export default {}");
+    symlinkSync(join(outside, "config"), join(project, name));
+    expect(plan(platform, `${platform}/a.txt`).warnings.join()).toContain(`Could not read ${name}`);
+    rmSync(join(project, name));
+    writeFileSync(join(project, name), "export default {}");
+    expect(plan(platform, `${platform}/a.txt`).warnings.join()).not.toContain("Could not read");
+  });
+});
+
+it("a file that is already there is read only when it has the size of the new one", () => {
+  const path = join(project, "a.txt");
+  writeFileSync(path, "x");
+  expect(plan("astro", "astro/a.txt").actions[0].reason).toBe("already up to date");
+  truncateSync(path, 5_000_000_000); // over the limit of one read, and sparse
+  expect(plan("astro", "astro/a.txt").actions[0].reason).toContain("already exists");
 });
 
 describe("nuxt.config", () => {

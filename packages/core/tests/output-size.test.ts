@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { extractProducts } from "../src/generate/ecommerce.js";
 import { generateFaq } from "../src/generate/faq.js";
 import { fieldText, jsonLength } from "../src/generate/field-text.js";
 import { htmlToMarkdown, siteBudget } from "../src/generate/html-to-markdown.js";
@@ -7,6 +8,7 @@ import type { GenerateContext, GeneratedFile } from "../src/generate/types.js";
 import { generateWebMcp } from "../src/generate/webmcp.js";
 import { runGenerate } from "../src/index.js";
 import { parseOpenAPISpec } from "../src/shared/openapi.js";
+import { expectLinearCost } from "./helpers/linear-cost.js";
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -108,7 +110,7 @@ describe("many forms", () => {
       const code = generateMcpServer(ctx, target as never).filter(
         ({ filename }) => !filename.includes("/data/"),
       );
-      expect(total(code), String(target)).toBeLessThan(15_100_000);
+      expect(total(code), String(target)).toBeLessThan(10_100_000);
     }
   });
 
@@ -161,7 +163,8 @@ describe("control characters in page text", () => {
   it("are the only characters that text loses", () => {
     const kept = 'a\tb\nc é \u00a0 一段 🚀 \u200b\u2028 \\ "';
     expect(fieldText(kept)).toBe(kept);
-    expect(fieldText(`${CONTROLS}a${CONTROLS}`)).toBe("a");
+    expect(fieldText(`${CONTROLS}a${CONTROLS}`).trim()).toBe("a");
+    expect(fieldText("one\ftwo\vthree\rfour\r\nfive")).toBe("one two three four\nfive");
     expect(fieldText("🚀".repeat(3), 3)).toBe("🚀");
     const { markdown } = htmlToMarkdown(`<pre><code>\tif (a) {\n\t}\n</code></pre>`, URL);
     expect(markdown).toContain("\tif (a) {\n\t}");
@@ -181,6 +184,33 @@ describe("limits count what JSON writes", () => {
       (c) => htmlToMarkdown(`<main><p>${c.repeat(30_000)}</p></main>`, URL, {}, shared).markdown,
     );
     expect(both.map(jsonLength)).toEqual([60_000, 30_000, 0, 0]);
+  });
+
+  it("for the titles of a site", () => {
+    const budget = { ...siteBudget(), markdown: 20_005 };
+    const pages = [1, 2, 3].map((i) =>
+      htmlToMarkdown(`<title>${"t".repeat(20_000)}</title><p>page ${i}</p>`, URL, {}, budget),
+    );
+    expect(pages.map(({ markdown }) => markdown)).toEqual(["page 1", "page 2", ""]);
+  });
+
+  it.each(["\ud800", "一", '"'])("for the products of a site, in %j", (char) => {
+    const text = char.repeat(10_000);
+    const rawPages = Array.from({ length: 100 }, (_, i) => ({
+      url: `${URL}p${i}`,
+      status: 200,
+      html: `<script type="application/ld+json">${JSON.stringify({
+        "@type": "Product",
+        name: `${i}${text}`,
+        description: text,
+        sku: `${i}${text}`,
+        offers: { price: "1" },
+      })}</script>`,
+      headers: {},
+    }));
+    const products = extractProducts({ rawPages } as unknown as GenerateContext);
+    expect(products.length).toBeGreaterThan(5);
+    expect(Buffer.byteLength(JSON.stringify(products))).toBeLessThan(3_100_000);
   });
 
   it("for the text of an API file", () => {
@@ -244,6 +274,12 @@ describe("measuring costs no more than the limit", () => {
     ],
   ])("%s", (_name, html) => {
     expect(measured(() => htmlToMarkdown(html, URL))).toBeLessThan(10_000_000);
+  });
+
+  it("a select without values that many forms share", async () => {
+    const page = (n: number) =>
+      `${"<form id=x action=/a></form>".repeat(n)}<select form=x name=s>${"<option>".repeat(n)}</select>`;
+    await expectLinearCost((html) => htmlToMarkdown(html, URL), page, 2_000);
   });
 
   it("the FAQ of pages after the limit", () => {

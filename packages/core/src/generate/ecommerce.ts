@@ -284,7 +284,11 @@ export const readProduct = keptFact((page, parsed) => {
   };
 });
 
+/** JSON bytes of all products of a site. Several files hold them, each with up to 10,000 characters per value. */
+const MAX_PRODUCT_DATA = 3_000_000;
+
 export function extractProducts(ctx: GenerateContext): ExtractedProduct[] {
+  let dataLeft = MAX_PRODUCT_DATA;
   const seenUrls = new Set<string>();
   const products: ExtractedProduct[] = [];
 
@@ -293,7 +297,10 @@ export function extractProducts(ctx: GenerateContext): ExtractedProduct[] {
     const { pageUrl, product } = readProduct(page);
     if (seenUrls.has(pageUrl)) continue;
     seenUrls.add(pageUrl);
-    if (product) products.push(product);
+    if (!product) continue;
+    dataLeft -= Buffer.byteLength(JSON.stringify(product));
+    if (dataLeft < 0) break;
+    products.push(product);
   }
 
   return products;

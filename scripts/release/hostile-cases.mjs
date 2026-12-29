@@ -117,7 +117,7 @@ const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
 /** These runs end after the sum of the request time limits, up to 285 s for two crawls. */
 const WAITING = 300;
 const BOTH = ["audit", "generate"];
-const sizeLimited = { maxKilobytes: 75_000, limits: { cpu: 60, wall: 180 } };
+const sizeLimited = { maxKilobytes: 62_000, limits: { cpu: 60, wall: 180 } };
 const NO_ANSWER = /127\.0\.0\.1\S* did not respond in time|Could not reach 127\.0\.0\.1/;
 
 /**
@@ -632,6 +632,19 @@ export const CASES = [
     name: "100 pages, control characters",
     ...sizeLimited,
     site: hundred(`${TEXT}<pre>${repeat("a\u0001\u0001\u0001", PAGE_BYTES)}</pre>`),
+  },
+  {
+    name: "100 pages, long product values",
+    ...sizeLimited,
+    site: eachPage((i) => {
+      const text = "\ud800".repeat(10_000);
+      return product(i, {
+        name: `${i}${text}`,
+        description: text,
+        brand: { name: text },
+        sku: text,
+      });
+    }),
   },
   {
     name: "100 pages, long answers",

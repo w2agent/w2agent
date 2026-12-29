@@ -71,7 +71,7 @@ export function htmlToMarkdown(
   const mainContent = extractMainContent($);
   const limit = Math.min(Math.max(MIN_MARKDOWN_LIMIT, html.length * 2), budget.markdown);
   const markdown = convertToMarkdown($, mainContent, limit);
-  budget.markdown -= jsonLength(markdown);
+  budget.markdown -= jsonLength(markdown) + jsonLength(title) + jsonLength(description);
 
   return { url, title, description, markdown, forms };
 }
@@ -230,6 +230,8 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
         if ($input.is("select")) {
           const options: string[] = [];
           $input.find("option").each((_, opt) => {
+            // Many forms can share one select, and an option without a value adds nothing else.
+            if (--dataLeft < 0) return false;
             const val = wholeValue($(opt).attr("value"));
             if (val) options.push(val);
           });

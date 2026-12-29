@@ -122,9 +122,11 @@ export function resolveAstroInstall(files: GeneratedFile[], projectDir: string):
     const seed = platformFiles.find((f) => f.filename === `${prefix}public/${name}`);
     const current = join(projectDir, "public", name);
     try {
+      const stat = statSync(current);
       return (
         seed !== undefined &&
-        statSync(current).isFile() &&
+        stat.isFile() &&
+        stat.size === Buffer.byteLength(seed.content) &&
         readFileSync(current, "utf-8") === seed.content
       );
     } catch {
