@@ -14,7 +14,7 @@ import {
   type Stats,
   writeFileSync,
 } from "node:fs";
-import { dirname, join, relative, resolve, sep } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { checkDestination, describeDestProblem, type GeneratedFile } from "@w2agent/core";
 
 export const DEFAULT_OUTPUT_DIR = "./w2agent-output";
@@ -89,6 +89,33 @@ export function replaceFile(path: string, content: string): void {
 }
 
 /**
+ * Refuses a folder that is the default output folder or below it, when a link on that path leads out
+ * of the project. A repository can hold such a link. The entry on disk is compared, not the text: the
+ * same folder has other spellings (upper case, a project folder that is reached through a link).
+ */
+function refuseDefaultFolderLink(folder: string, state: string): void {
+  const entry = (path: string) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
+  const planted = entry(resolve(DEFAULT_OUTPUT_DIR));
+  if (!planted) return;
+  for (let path = folder; path !== dirname(path); path = dirname(path)) {
+    let stat: ReturnType<typeof entry>;
+    try {
+      stat = entry(path);
+    } catch {
+      continue;
+    }
+    if (stat?.ino !== planted.ino || stat.dev !== planted.dev) continue;
+    const project = dirname(path);
+    // The name after the folder is only there because the check is about the parents of a path.
+    const problem = checkDestination(project, join(relative(project, folder), "_"));
+    if (problem !== "outside" && problem !== "unresolvable") return;
+    throw new Error(
+      `Refused to write to ${folder}: a link in this path leads outside the current directory or to nothing. ${state} Remove the link, or choose another folder with --output.`,
+    );
+  }
+}
+
+/**
  * Writes generated files into the output folder and returns its absolute path. A repository can
  * hold links in that folder, or the default folder itself as a link: with one that leads outside,
  * nothing is written. Any other output folder is the choice of the user and may be a link.
@@ -98,19 +125,9 @@ export function writeOutputFiles(
   files: readonly Pick<GeneratedFile, "filename" | "content">[],
 ): string {
   const outputDir = resolve(output);
-  // Also a folder below it: the link would be on the way.
-  const isDefault = `${outputDir}${sep}`.startsWith(`${resolve(DEFAULT_OUTPUT_DIR)}${sep}`);
 
   const refuseLinks = (checked: typeof files, state: string) => {
-    // The name after the folder is only there because the check is about the parents of a path.
-    const root = isDefault
-      ? checkDestination(process.cwd(), join(relative(process.cwd(), outputDir), "_"))
-      : null;
-    if (root === "outside" || root === "unresolvable") {
-      throw new Error(
-        `Refused to write to ${outputDir}: a link in this path leads outside the current directory or to nothing. ${state} Remove the link, or choose another folder with --output.`,
-      );
-    }
+    refuseDefaultFolderLink(outputDir, state);
     const problems = checked.flatMap(({ filename }) => {
       const parents = checkDestination(outputDir, filename);
       const problem = parents
@@ -144,12 +161,16 @@ function isStream(path: string): boolean {
   return stat !== null && (stat.isFIFO() || stat.isCharacterDevice());
 }
 
-/** Writes the one file that the user named. Its folder may be a link, the file itself may not. */
+/**
+ * Writes the one file that the user named. Its folder may be a link, but not the default output folder
+ * as a link out of the project. The file itself may not be a link.
+ */
 export function writeReportFile(path: string, content: string): void {
   if (isStream(path)) {
     writeFileSync(path, content, "utf-8");
     return;
   }
+  refuseDefaultFolderLink(dirname(resolve(path)), "Nothing was written.");
   const problem = targetProblem(path);
   if (problem) {
     throw new Error(

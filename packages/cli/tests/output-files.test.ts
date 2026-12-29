@@ -1,5 +1,6 @@
 import {
   chmodSync,
+  existsSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -123,6 +124,36 @@ describe("writeOutputFiles", () => {
       expect(readdirSync(join(project, "w2agent-output/other"))).toEqual(["a.txt"]);
     } finally {
       cwd.mockRestore();
+    }
+  });
+
+  it("knows the default folder in every spelling", () => {
+    const project = join(root, "project");
+    const outside = join(root, "outside");
+    mkdirSync(project);
+    mkdirSync(outside);
+    symlinkSync(outside, join(project, "w2agent-output"));
+    symlinkSync(project, join(root, "alias"));
+    const upper = join(project, "W2AGENT-Output");
+    const before = process.cwd();
+    process.chdir(project);
+    try {
+      const files = [{ filename: "a.txt", content: "a" }];
+      const spellings = [
+        join(root, "alias/w2agent-output"),
+        join(root, "alias/w2agent-output/site"),
+      ];
+      // Only where the file system does not see the case of a letter
+      if (existsSync(upper)) spellings.push(upper, join(upper, "site"));
+      for (const output of spellings) {
+        expect(() => writeOutputFiles(output, files), output).toThrow(/leads outside/);
+        expect(() => writeReportFile(join(output, "r.json"), "{}"), output).toThrow(
+          /leads outside/,
+        );
+      }
+      expect(readdirSync(outside)).toEqual([]);
+    } finally {
+      process.chdir(before);
     }
   });
 

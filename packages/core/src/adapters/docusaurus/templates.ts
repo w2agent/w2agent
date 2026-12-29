@@ -79,7 +79,11 @@ function collectSections(plugins, siteConfig) {
 
 function renderLlmsTxt(sections, siteName, siteDesc) {
   let output = "# " + oneLine(siteName) + "\n\n";
-  if (oneLine(siteDesc)) output += "> " + mdDescription(oneLine(siteDesc)) + "\n\n";
+  // A backslash before a leading block marker, so that the description stays text
+  const description = mdDescription(oneLine(siteDesc))
+    .replace(/^[#>+*=_\x60~|-]/, "\\$&")
+    .replace(/^(\d{1,9})([.)])/, "$1\\$2");
+  if (description) output += "> " + description + "\n\n";
 
   for (const [section, items] of sections) {
     output += "## " + section + "\n\n";
