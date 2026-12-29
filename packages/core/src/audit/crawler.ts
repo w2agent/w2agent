@@ -10,7 +10,7 @@ import { stripWww } from "../shared/url-policy.js";
 import { auditError, CHALLENGE_BODY_PREFIX_BYTES, classifyHomepage } from "./errors.js";
 import { BOT_TOKENS } from "./shared/bot-tokens.js";
 import { detectChallenge } from "./shared/challenge.js";
-import { findDeclaredOpenapi, lazyBudget } from "./shared/declared.js";
+import { findDeclaredOpenapi, lazyBudget, withGuard } from "./shared/declared.js";
 import { isComparableControl } from "./shared/edge-evidence.js";
 import { isJsonContentType, mediaTypeEssence } from "./shared/json.js";
 import { type McpMissed, probeMcpEndpoint } from "./shared/mcp-probe.js";
@@ -355,9 +355,10 @@ export function fetchHomepage(url: string, options: AuditOptions): Promise<Fetch
 
 export function crawlSite(
   url: string,
-  options: AuditOptions,
+  callerOptions: AuditOptions,
   onProgress?: (status: string) => void,
 ): Promise<CrawlResult> {
+  const options = withGuard(url, callerOptions);
   return silentAfter(options.deadline, async () => {
     onProgress?.("Fetching homepage...");
     const homepage = await fetchHomepage(url, options);
@@ -380,7 +381,7 @@ export function crawlSite(
 
 export async function probeSiteMetadata(
   url: string,
-  options: AuditOptions,
+  callerOptions: AuditOptions,
   opts: {
     /** The already-fetched homepage, reused for its HTML. */
     homepage?: FetchedPage;
@@ -389,6 +390,7 @@ export async function probeSiteMetadata(
     onProgress?: (status: string) => void;
   } = {},
 ): Promise<SiteMetadata> {
+  const options = withGuard(url, callerOptions);
   const { onProgress } = opts;
   const base = new URL(url);
   const baseUrl = `${base.protocol}//${base.host}`;

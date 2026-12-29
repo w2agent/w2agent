@@ -277,3 +277,13 @@ describe("--sections filtering (GEN-10)", () => {
     }
   });
 });
+
+describe("the site description in llms.txt", () => {
+  it.each([
+    ["# Heading", "\\# Heading"],
+    ["1. one", "1\\. one"],
+  ])("cannot start a block: %s", (siteDescription, expected) => {
+    const text = generateLlmsTxt([], { siteName: "S", siteDescription } as never);
+    expect(text).toContain(`> ${expected}`);
+  });
+});

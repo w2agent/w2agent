@@ -21,6 +21,7 @@ export { GUIDES } from "./audit/guides.generated.js";
 export { CHECK_GUIDES, withGuide } from "./audit/guides.js";
 export type { ChallengeVendor } from "./audit/shared/challenge.js";
 export { detectChallenge } from "./audit/shared/challenge.js";
+export { withGuard } from "./audit/shared/declared.js";
 export { formatEdgeEvidenceLine, summarizeEdgeEvidence } from "./audit/shared/edge-evidence.js";
 export type {
   AddressRule,
@@ -96,7 +97,7 @@ export type {
 export { DEFAULT_GENERATE_OPTIONS } from "./generate/types.js";
 export { generateWebMcp } from "./generate/webmcp.js";
 export { COMMAND_URL_PLACEHOLDER, commandUrl } from "./shared/command-url.js";
-export { loadConfig, mergeConfigWithOptions } from "./shared/config.js";
+export { ignoredConfigKeys, loadConfig, mergeConfigWithOptions } from "./shared/config.js";
 export { isEnvProxyOn } from "./shared/connection.js";
 export type { IsAllowedTarget } from "./shared/fetcher.js";
 export {
@@ -141,6 +142,7 @@ export {
 } from "./generate/local-business.js";
 // Install
 export { executeInstallPlan, formatInstallSummary } from "./install/executor.js";
+export { checkDestination, type DestProblem, describeDestProblem } from "./install/guard.js";
 export { planInstall } from "./install/planner.js";
 export type { InstallAction, InstallActionType, InstallPlan } from "./install/types.js";
 export {

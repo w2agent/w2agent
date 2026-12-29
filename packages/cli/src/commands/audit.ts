@@ -1,4 +1,3 @@
-import { writeFileSync } from "node:fs";
 import {
   AuditError,
   type AuditOptions,
@@ -9,6 +8,7 @@ import {
   type EdgeEvidence,
   type EdgeVerdict,
   formatEdgeEvidenceLine,
+  ignoredConfigKeys,
   loadConfig,
   mergeConfigWithOptions,
   registerChecks,
@@ -27,7 +27,8 @@ import {
 } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { formatJson } from "../output/json.js";
-import { formatReport, formatVerboseReport } from "../output/terminal.js";
+import { formatReport, formatVerboseReport, plainText } from "../output/terminal.js";
+import { writeReportFile } from "../output-files.js";
 import { publicSiteGuard } from "../target-guard.js";
 
 export function isPlausibleUrl(url: string): boolean {
@@ -188,6 +189,11 @@ export function registerAuditCommand(program: Command): void {
       }
 
       const config = loadConfig();
+      const ignored = ignoredConfigKeys(config);
+      if (ignored.length > 0) {
+        const keys = plainText(ignored.join(", ")).slice(0, 300);
+        console.error(`Config file: ignored ${keys} (unknown key or wrong type)`);
+      }
 
       const categories = opts.category ? [opts.category as CategoryId] : undefined;
       const allowedOffOriginHosts: string[] | undefined =
@@ -211,7 +217,7 @@ export function registerAuditCommand(program: Command): void {
 
       try {
         const report = await runAudit(url, auditOptions, (status) => {
-          if (spinner) spinner.text = status;
+          if (spinner) spinner.text = plainText(status);
         });
 
         spinner?.stop();
@@ -224,7 +230,7 @@ export function registerAuditCommand(program: Command): void {
               : formatReport(report);
 
         if (opts.output) {
-          writeFileSync(opts.output, output, "utf-8");
+          writeReportFile(opts.output, output);
           console.log(`Report written to ${opts.output}`);
         }
 
@@ -264,12 +270,12 @@ export function registerAuditCommand(program: Command): void {
             : "unknown_failure";
         const edge = edgeEvidenceOf(err);
         if (!json) {
-          spinner?.fail(`Audit failed: ${message}`);
-          if (edge) console.error(formatEdgeEvidenceLine(edge));
+          spinner?.fail(`Audit failed: ${plainText(message)}`);
+          if (edge) console.error(plainText(formatEdgeEvidenceLine(edge)));
           process.exitCode = 1;
           return;
         }
-        if (edge) console.error(formatEdgeEvidenceLine(edge));
+        if (edge) console.error(plainText(formatEdgeEvidenceLine(edge)));
         await failWith(
           json,
           {

@@ -12,10 +12,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { promisify } from "node:util";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { probeSiteMetadata } from "../src/audit/crawler.js";
+import { llmsTxtLinksResolve } from "../src/audit/checks/discovery.js";
+import { crawlSite, probeSiteMetadata } from "../src/audit/crawler.js";
 import { defaultGuard, findDeclaredOpenapi } from "../src/audit/shared/declared.js";
 import { type AddressRule, DEFAULT_OPTIONS, type TargetGuard } from "../src/audit/types.js";
-import { isEnvProxyOn, runAudit, TargetNotAllowedError } from "../src/index.js";
+import { isEnvProxyOn, runAudit, runGenerate, TargetNotAllowedError } from "../src/index.js";
 import { type FetchFailureReport, fetchText, guardedFetch } from "../src/shared/fetcher.js";
 import { isPublicAddress } from "../src/shared/url-policy.js";
 
@@ -492,6 +493,89 @@ describe("the default guard for declared addresses", () => {
     expect(await declared("https://docs.corp.test", target)).toBeUndefined();
     expect(lookups).toContain("docs.corp.test");
     expect(escaped).toEqual([]);
+  });
+});
+
+describe("a run without a guard of the caller", () => {
+  const everything = Object.assign(() => true, { isAllowedAddress: () => true });
+  const RUNS: [string, (url: string, options: { isAllowedTarget?: TargetGuard }) => unknown][] = [
+    [
+      "runAudit",
+      (url, options) =>
+        runAudit(url, { maxPages: 1, timeout: 3000, ...options }, undefined, [llmsTxtLinksResolve]),
+    ],
+    [
+      "probeSiteMetadata",
+      (url, options) => probeSiteMetadata(url, { ...DEFAULT_OPTIONS, ...options }),
+    ],
+    [
+      "crawlSite",
+      (url, options) => crawlSite(url, { ...DEFAULT_OPTIONS, maxPages: 1, ...options }),
+    ],
+    ["runGenerate", (url, options) => runGenerate(url, { maxPages: 1, ...options })],
+  ];
+
+  /** A site with a redirect and a link in llms.txt to names of private addresses. */
+  async function leading() {
+    const inside = await serve();
+    names["inside.test"] = [["127.0.0.1"]];
+    names["linked.test"] = [["10.0.0.5"]];
+    const target = `http://inside.test:${inside.port}`;
+    const site = await serve((req, res) => {
+      if (req.url === "/") {
+        res.setHeader("content-type", "text/html");
+        res.end("<title>Site</title><h1>Site</h1><p>Some words about the site.</p>");
+      } else if (req.url === "/llms.txt") {
+        res.setHeader("content-type", "text/plain");
+        res.end(`# Site\n\n> Text\n\n## Docs\n\n- [Linked](http://linked.test/a): text\n`);
+      } else if (req.url === "/robots.txt") {
+        res.writeHead(302, { location: `${target}/redirected` }).end();
+      } else {
+        res.writeHead(404).end();
+      }
+    });
+    names["site.test"] = [["127.0.0.1"]];
+    names.localhost = [["127.0.0.1"]];
+    return { site, inside, paths: () => inside.requests.map(({ url }) => url) };
+  }
+
+  it.each(RUNS)("%s does not go from a public site to a private address", async (_, run) => {
+    const { site, inside } = await leading();
+    await run(`http://site.test:${site.port}/`, {});
+    expect(site.requests.length).toBeGreaterThan(2);
+    expect(inside.connections).toBe(0);
+    expect(escaped).toEqual([]);
+  });
+
+  it("runGenerate does not follow a link of the homepage to a private address", async () => {
+    const inside = await serve();
+    names["inside.test"] = [["127.0.0.1"]];
+    names["site.test"] = [["127.0.0.1"]];
+    const site = await serve((req, res) => {
+      if (req.url === "/next") {
+        res.writeHead(302, { location: `http://inside.test:${inside.port}/` }).end();
+        return;
+      }
+      if (req.url !== "/") res.statusCode = 404;
+      res.setHeader("content-type", "text/html");
+      res.end(req.url === "/" ? '<h1>Site</h1><p>Some words.</p><a href="/next">Next</a>' : "");
+    });
+    await runGenerate(`http://site.test:${site.port}/`, { maxPages: 3 });
+    expect(site.requests.map(({ url }) => url)).toContain("/next");
+    expect(inside.connections).toBe(0);
+  });
+
+  it.each(RUNS)("%s reaches the network from a local site", async (_, run) => {
+    const { site, paths } = await leading();
+    await run(`http://localhost:${site.port}/`, {});
+    expect(paths()).toContain("/redirected");
+  });
+
+  it.each(RUNS)("%s obeys a guard that allows everything", async (name, run) => {
+    const { site, paths } = await leading();
+    await run(`http://site.test:${site.port}/`, { isAllowedTarget: everything });
+    expect(paths()).toContain("/redirected");
+    if (name === "runAudit") expect(escaped).toContain("10.0.0.5");
   });
 });
 

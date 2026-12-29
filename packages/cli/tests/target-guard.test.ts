@@ -43,6 +43,9 @@ beforeAll(async () => {
     // A kept connection would answer the next test without a new lookup.
     response.setHeader("connection", "close");
     if (request.url === "/hop") response.writeHead(302, { location: `http://10.0.0.9:${port}/` });
+    if (request.url === "/meta") {
+      response.writeHead(302, { location: `http://169.254.169.254:${port}/secret` });
+    }
     response.end("<title>T</title>");
   });
   server.on("connection", () => connections++);
@@ -420,6 +423,38 @@ describe("publicSiteGuard and the spelling of an address", () => {
     expect(lookup).not.toHaveBeenCalled();
   });
 
+  it("lets a local site use a metadata address only when the user allows it", async () => {
+    // Without a guard here, the engine uses its own one, which refuses metadata addresses.
+    expect(await publicSiteGuard("http://localhost:3000")).toBeUndefined();
+    const other = await publicSiteGuard("http://localhost:3000", ["idp.test"]);
+    expect(await other?.("http://169.254.169.254/x")).toBe(false);
+    const guard = await publicSiteGuard("http://localhost:3000", ["169.254.169.254"]);
+    expect(await guard?.("http://169.254.169.254/x")).toBe(true);
+    expect(
+      guard?.isAllowedAddress?.("169.254.169.254", { hostname: "169.254.169.254", port: 80 }),
+    ).toBe(true);
+    guard?.stop();
+  });
+
+  it("keeps every other metadata address closed for a local site", async () => {
+    const guard = await publicSiteGuard("http://localhost:3000", ["169.254.169.254"]);
+    const at = (hostname: string, address = hostname) =>
+      guard?.isAllowedAddress?.(address, { hostname, port: 80 });
+    for (const other of ["169.254.170.2", "[fd00:ec2::254]"]) {
+      expect(await guard?.(`http://${other}/x`), other).toBe(false);
+    }
+    expect(at("169.254.170.2")).toBe(false);
+    expect(at("metadata.google.internal", "169.254.169.254")).toBe(false);
+    const named = await publicSiteGuard("http://localhost:3000", ["metadata.google.internal"]);
+    const address = { hostname: "metadata.google.internal", port: 80 };
+    expect(named?.isAllowedAddress?.("169.254.169.254", address)).toBe(true);
+    // A name of the site's choice that leads to the allowed address is not what the user allowed.
+    expect(at("rebind.test", "169.254.169.254")).toBe(false);
+    expect(await guard?.("http://localhost:3000/a")).toBe(true);
+    expect(at("localhost", "127.0.0.1")).toBe(true);
+    expect(at("intranet.test", "10.0.0.5")).toBe(true);
+  });
+
   it("follows the choice of the user, also for a metadata address", async () => {
     const guard = await startAt("::ffff:a9fe:a9fe", ["site.test"]);
     expect(await guard?.("http://site.test/")).toBe(true);
@@ -429,6 +464,21 @@ describe("publicSiteGuard and the spelling of an address", () => {
 });
 
 describe("integrate after an empty crawl", () => {
+  it("does not follow a local site to a metadata address", async () => {
+    // The metadata address is this machine, so nothing leaves it.
+    const { connect } = net;
+    const spy = vi
+      .spyOn(net, "connect")
+      .mockImplementation(((options: { host?: string }) =>
+        connect({ ...options, host: "127.0.0.1" } as net.TcpNetConnectOpts)) as never);
+    try {
+      await classifyEmptyCrawl(`http://localhost:${port}/meta`, 2_000);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(requests).toEqual([`localhost:${port}/meta`]);
+  });
+
   it("does not follow the site to a private host when it looks for the reason", async () => {
     connectToLoopback();
     const seen: string[] = [];

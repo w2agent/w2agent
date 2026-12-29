@@ -1,4 +1,4 @@
-import { matchesSections, mdDescription, mdText, mdUrl, oneLine } from "./markdown-text.js";
+import { matchesSections, mdDescription, mdLine, mdText, mdUrl, oneLine } from "./markdown-text.js";
 import type { PageMarkdown } from "./types.js";
 
 interface LlmsTxtOptions {
@@ -22,7 +22,7 @@ export function generateLlmsTxt(pages: PageMarkdown[], options: LlmsTxtOptions):
   // Header
   lines.push(`# ${mdDescription(options.siteName)}`);
   lines.push("");
-  const siteDescription = mdDescription(options.siteDescription);
+  const siteDescription = mdLine(options.siteDescription);
   if (siteDescription) {
     lines.push(`> ${siteDescription}`);
     lines.push("");

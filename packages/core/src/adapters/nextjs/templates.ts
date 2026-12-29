@@ -290,7 +290,9 @@ try {
     let body = (match ? raw.slice(match[0].length) : raw).trim();
     if (!body) break;
     if (title && !/^# /.test(body)) body = "# " + title + "\\n\\n" + body;
-    fs.writeFileSync("./.w2agent/index.md", body + "\\n");
+    // A new file, so that a link with this name in the repository is not followed.
+    fs.rmSync("./.w2agent/index.md", { force: true });
+    fs.writeFileSync("./.w2agent/index.md", body + "\\n", { flag: "wx" });
     break;
   }
   fs.rmSync(pagesDir, { recursive: true, force: true });

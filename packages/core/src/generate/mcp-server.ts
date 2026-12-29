@@ -1211,8 +1211,10 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   lines.push(``);
   lines.push(`const PORT = process.env.PORT || 3100;`);
   lines.push(`app.listen(PORT, () => {`);
+  // The site name goes to a terminal here.
+  const shownName = siteName.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "");
   lines.push(
-    `  console.log(${JSON.stringify(`Agent server for ${siteName} running at http://localhost:`)} + PORT + "/mcp");`,
+    `  console.log(${JSON.stringify(`Agent server for ${shownName} running at http://localhost:`)} + PORT + "/mcp");`,
   );
   lines.push(`});`);
 

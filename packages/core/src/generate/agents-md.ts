@@ -2,7 +2,7 @@ import { ROBOTS_TOKENS } from "../audit/shared/bot-tokens.js";
 import { normalizeAgent, parseGroups } from "../audit/shared/robots-fix.js";
 import { parseRobots } from "../shared/robots.js";
 import { extractSiteInfo } from "./llms-txt.js";
-import { mdDescription } from "./markdown-text.js";
+import { mdDescription, mdLine } from "./markdown-text.js";
 import { keyContentLine } from "./skill-md.js";
 import type { GenerateContext } from "./types.js";
 
@@ -12,7 +12,7 @@ export function generateAgentsMd(ctx: GenerateContext): string {
 
   lines.push(`# ${mdDescription(siteName)}`);
   lines.push("");
-  const description = mdDescription(siteDescription);
+  const description = mdLine(siteDescription);
   if (description) {
     lines.push(`> ${description}`);
     lines.push("");
