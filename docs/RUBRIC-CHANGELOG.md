@@ -62,6 +62,8 @@ The declared API file does not change `agent-auth-docs`, `scoped-permissions` or
 | `www.` host | OpenAPI discovery treats `example.com` and `www.example.com` with the same scheme and port as one website, for Swagger UI and homepage links and for the server address in the file. A relative or missing server of a file that the `www.` twin delivered means that host. `generate` uses the same discovery, so it now accepts such a file |
 | First usable file | In all phases of discovery the first file with at least one endpoint wins; a refused file does not end the search, and a file without endpoints is the result only when no file has one |
 | Sitemap fallback reads a sitemap index | When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only |
+| Slow connections | Node gives up an address after 250 ms when the host has another one, also when the other one cannot be reached. A healthy website with an IPv4 and an IPv6 address, more than 250 ms away, then failed on a machine without IPv6. An address now has 2 s, and IPv4 is tried first. Can move: only websites with more than one address whose connection takes longer than 250 ms. Expected direction: up, or from no score to a score. When the first IPv4 address of a host is dead, a connection now takes 2 s instead of 250 ms before the next address is tried |
+| Checked connections | A caller's guard judged the name of a target; the connection then looked the name up again and could go to another address (DNS rebinding). Now the address is checked when the connection opens, for every request and redirect. A guard without an address rule (`isAllowedAddress`) reaches public addresses only. The default guard for declared addresses judges the resolved address too: a public website cannot declare another host that resolves to a private address. No public website is affected |
 
 ### 3.3 tracked additions (no score change)
 
@@ -121,6 +123,7 @@ This is reasoning, not a measurement.
 - Sites where nothing found asks for a login: Auth & Access **up** or unchanged, as failed login checks leave the denominator.
 - Sites with an MCP candidate that does not answer: Agent Protocols **up**.
 - Sites with a small crawl and a sitemap index: **up**.
+- Sites with more than one address and a connection that takes longer than 250 ms: **up**, or a score where the audit failed before.
 - Sites that name a Markdown version in the `Link` header: `markdown-alternate` **up**.
 - Overall median: expected near zero, because each change reaches only sites with that particular setup.
 
@@ -132,6 +135,7 @@ Measured on 2026-12-28 against **3.1**, so it includes the changes of 3.2. No se
 - Median change **+1**; mean 61.5 → 63.3; median 64 → 65. 153 up, 91 unchanged, 14 down.
 - By cause (groups overlap): OpenAPI file newly found, 38 websites, median +4; login checks no longer applicable, 37, +2; Markdown version in the `Link` header, 12, +3.5; MCP server found through the AI Catalog, 5, +5; none of these, 173, 0.
 - Falls: the 14 websites were audited three more times with each engine. Two falls were confirmed, of 1 and about 5 points. Both come from the platform detection of 3.2, which gives a website with WordPress assets the checks of its real framework. The others did not repeat, or the website limited or blocked the repeats.
+- The change "Slow connections" came after this measurement and is not in it.
 
 ## 3.2 — 2026-11-17
 
