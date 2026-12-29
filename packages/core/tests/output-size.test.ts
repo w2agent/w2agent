@@ -183,7 +183,8 @@ describe("limits count what JSON writes", () => {
     const both = ['"', "a", "a", "a"].map(
       (c) => htmlToMarkdown(`<main><p>${c.repeat(30_000)}</p></main>`, URL, {}, shared).markdown,
     );
-    expect(both.map(jsonLength)).toEqual([60_000, 30_000, 0, 0]);
+    // The third page gets what is left, the fourth nothing.
+    expect(both.map(jsonLength)).toEqual([60_000, 30_000, expect.closeTo(10_000, -3), 0]);
   });
 
   it("and keep the start of every page of a large site", () => {
@@ -195,6 +196,20 @@ describe("limits count what JSON writes", () => {
     expect(sizes[0]).toBeGreaterThan(900_000);
     expect(Math.min(...sizes)).toBeGreaterThan(15_000);
     expect(sizes.reduce((sum, size) => sum + size)).toBeLessThan(15_000_000);
+  });
+
+  it("and cut a long block of a later page, not leave it out", () => {
+    const code = `<pre><code>${"line of an example\n".repeat(20_000)}</code></pre>`;
+    const table = `<table><tr><td>${"word ".repeat(80_000)}</td></tr></table>`;
+    for (const block of [code, `<p>${"word 🚀 ".repeat(50_000)}</p>`, table]) {
+      const budget = siteBudget(100);
+      budget.markdown = budget.perPage * 100;
+      const { markdown } = htmlToMarkdown(`<main>${block}<p>AFTER</p></main>`, URL, {}, budget);
+      expect(jsonLength(markdown), block.slice(0, 12)).toBeGreaterThan(70_000);
+      expect(jsonLength(markdown), block.slice(0, 12)).toBeLessThan(76_000);
+      expect(markdown.isWellFormed()).toBe(true);
+      if (block === code) expect(markdown).toMatch(/\nline of an example\n```$/);
+    }
   });
 
   it("for the titles of a site", () => {

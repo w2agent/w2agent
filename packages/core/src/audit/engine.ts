@@ -3,7 +3,7 @@ import { before, silentAfter } from "../shared/deadline.js";
 import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
 import { limitKeptDoms, MAX_JSON_LD_VALUES, parsePage } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
-import { excerpt } from "../shared/strings.js";
+import { cutText, excerpt } from "../shared/strings.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
 import { sawOwnLogin } from "./checks/agent-auth.js";
@@ -55,7 +55,7 @@ function boundedText(result: CheckResult): CheckResult {
     ...result,
     message: excerpt(result.message, MAX_MESSAGE_CHARACTERS),
     ...(details !== undefined && details.length > MAX_DETAILS_CHARACTERS
-      ? { details: `${details.slice(0, MAX_DETAILS_CHARACTERS)}…` }
+      ? { details: `${cutText(details, MAX_DETAILS_CHARACTERS)}…` }
       : {}),
   };
 }

@@ -13,7 +13,7 @@ export const OAUTH_DISCOVERY_BUDGET_MS = 15000;
 const PER_FETCH_MS = 5000;
 const MAX_METADATA_BYTES = 256 * 1024;
 /** Authorization servers asked in one discovery. The website decides how many it lists, and where they are. */
-const MAX_AUTHORIZATION_SERVERS = 3;
+const MAX_AUTHORIZATION_SERVERS = 10;
 
 type Deadline = { end: number };
 /** Retrieved PRM bodies by URL, shared by the checks of one audit. */

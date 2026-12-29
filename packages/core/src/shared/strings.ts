@@ -5,9 +5,14 @@ export function trimTrailingSlashes(text: string): string {
   return text.slice(0, end);
 }
 
+/** The first `max` characters, without half of a character at the end. */
+export function cutText(text: string, max: number): string {
+  return text.slice(0, max).replace(/[\ud800-\udbff]$/, "");
+}
+
 /** Text of a website for a one-line message: a limited length, and no line breaks or other control characters. */
 export function excerpt(text: string, max = 200): string {
-  const cut = text.length > max ? `${text.slice(0, max)}…` : text;
+  const cut = text.length > max ? `${cutText(text, max)}…` : text;
   return cut.replace(/\p{Cc}+/gu, " ");
 }
 

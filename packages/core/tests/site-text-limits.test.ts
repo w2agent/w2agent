@@ -2,6 +2,7 @@ import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { AUDIT_CRAWL_PROFILE, allChecks, runAudit } from "../src/index.js";
+import { excerpt } from "../src/shared/strings.js";
 
 let server: Server | undefined;
 afterEach(() => {
@@ -44,8 +45,13 @@ async function auditSite(files: (origin: string) => Record<string, unknown>, fal
   return { report, checks, asked };
 }
 
+it("a message that is cut has no half of a character", () => {
+  expect(excerpt("a🚀b", 2)).toBe("a…");
+  expect(excerpt("a🚀b", 3)).toBe("a🚀…");
+});
+
 describe("text and lists that a website controls", () => {
-  it("asks three authorization servers at most, and quotes them in short", async () => {
+  it("asks ten authorization servers at most, and quotes them in short", async () => {
     const { report, asked } = await auditSite(
       (origin) => ({
         "/.well-known/oauth-protected-resource": {
@@ -60,7 +66,7 @@ describe("text and lists that a website controls", () => {
       },
     );
     const servers = new Set(asked.flatMap((path) => path.match(/as-\d+/) ?? []));
-    expect([...servers].sort()).toEqual(["as-0", "as-1", "as-2"]);
+    expect([...servers].sort()).toEqual(Array.from({ length: 10 }, (_, i) => `as-${i}`));
     expect(JSON.stringify(report).length).toBeLessThan(200_000);
   }, 30_000);
 

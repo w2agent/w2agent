@@ -1,4 +1,5 @@
 import { type HtmlNode, type HtmlQuery, type HtmlSelection, loadHtml } from "../shared/dom.js";
+import { cutText } from "../shared/strings.js";
 import { fieldText, jsonLength, withoutControls } from "./field-text.js";
 import { normalizeFormMethod } from "./form-tools.js";
 import { oneLine } from "./markdown-text.js";
@@ -10,29 +11,52 @@ import type { ExtractedForm, ExtractedFormField, PageMarkdown } from "./types.js
  */
 class MarkdownLines {
   private readonly lines: string[] = [];
-  /** Characters of table cells that may still be read. Each table reads those of the tables inside it. */
-  cellTextLeft = 50_000_000;
-  constructor(public left: number) {}
+  constructor(
+    public left: number,
+    readonly budget: SiteBudget,
+  ) {}
 
   get full(): boolean {
     return this.left < 0;
   }
 
   push(line: string): void {
-    if (line.length > this.left) {
-      this.left = -1;
-      return;
+    if (this.full) return;
+    if (line.length <= this.left) {
+      const text = withoutControls(line);
+      // Removed characters count too: nested elements can repeat a line that holds nothing else.
+      const cost = jsonLength(text) + line.length - text.length + 2;
+      if (cost <= this.left) {
+        this.left -= cost;
+        this.lines.push(text);
+        return;
+      }
     }
-    const text = withoutControls(line);
-    // Removed characters count too: nested elements can repeat a line that holds nothing else.
-    this.left -= jsonLength(text) + line.length - text.length + 2;
-    if (!this.full) this.lines.push(text);
+    // The last text of the page: as much of a long block as fits, up to the end of a line or a word.
+    let part = withoutControls(cutText(line, this.left));
+    for (let size = jsonLength(part); size > this.left; size = jsonLength(part)) {
+      part = cutText(part, Math.min(part.length - 1, Math.floor((part.length * this.left) / size)));
+    }
+    const half = part.length / 2;
+    const end = ["\n", " "].map((mark) => part.lastIndexOf(mark)).find((at) => at > half);
+    if (end) part = part.slice(0, end);
+    if (part.trim()) this.lines.push(part);
+    this.left = -1;
+  }
+
+  /** Ends a block that was opened, also when the page is full. */
+  close(line: string): void {
+    if (this.full) this.lines.push(line);
+    else this.push(line);
   }
 
   toString(): string {
     return this.lines.join("\n");
   }
 }
+
+/** A cell without text takes time too. */
+const CELL_COST = 20;
 
 /** Twice the largest page the crawler reads. */
 const MIN_MARKDOWN_LIMIT = 4_000_000;
@@ -47,12 +71,14 @@ export interface SiteBudget {
   /** Pages that are not converted yet. A part of `markdown` is kept for each, so that none is lost. */
   pages: number;
   perPage: number;
+  /** Characters of table cells that may be read. Each table reads those of the tables inside it. */
+  cellText: number;
 }
 
 export function siteBudget(pages = 1): SiteBudget {
   const markdown = 15_000_000;
-  const perPage = Math.min(20_000, Math.floor(markdown / 2 / Math.max(1, pages)));
-  return { markdown, forms: 5_000_000, pages, perPage };
+  const perPage = Math.floor(markdown / 2 / Math.max(1, pages));
+  return { markdown, forms: 5_000_000, pages, perPage, cellText: 50_000_000 };
 }
 
 export function htmlToMarkdown(
@@ -80,7 +106,7 @@ export function htmlToMarkdown(
     Math.max(MIN_MARKDOWN_LIMIT, html.length * 2),
     Math.max(shared, Math.min(budget.markdown, budget.perPage)),
   );
-  const markdown = convertToMarkdown($, mainContent, limit);
+  const markdown = convertToMarkdown($, mainContent, limit, budget);
   budget.markdown -= jsonLength(markdown) + jsonLength(title) + jsonLength(description);
 
   return { url, title, description, markdown, forms };
@@ -326,8 +352,13 @@ function extractMainContent($: HtmlQuery): HtmlSelection {
   return bestNode;
 }
 
-function convertToMarkdown($: HtmlQuery, root: HtmlSelection, limit: number): string {
-  const lines = new MarkdownLines(limit);
+function convertToMarkdown(
+  $: HtmlQuery,
+  root: HtmlSelection,
+  limit: number,
+  budget: SiteBudget,
+): string {
+  const lines = new MarkdownLines(limit, budget);
   processNode($, root, lines, 0);
   return lines
     .toString()
@@ -412,8 +443,9 @@ function processNode(
         const text = code.length > 0 ? code.text() : $el.text();
         lines.push("");
         lines.push(`\`\`\`${lang}`);
+        const isOpen = !lines.full;
         lines.push(text);
-        lines.push("```");
+        if (isOpen) lines.close("```");
         lines.push("");
         break;
       }
@@ -452,18 +484,18 @@ function processNode(
         const rows: string[][] = [];
         let left = lines.left;
         $el.find("tr").each((_, tr: any) => {
-          if (left < 0 || lines.cellTextLeft < 0) return false;
+          if (left < 0 || lines.budget.cellText < 0) return false;
           const cells: string[] = [];
           $(tr)
             .find("th, td")
             .each((_, cell: any) => {
               const raw = $(cell).text();
-              lines.cellTextLeft -= raw.length;
-              if (lines.cellTextLeft < 0) return false;
-              const text = raw.trim();
+              lines.budget.cellText -= raw.length + CELL_COST;
+              if (lines.budget.cellText < 0) return false;
+              const text = cutText(raw.trim(), left);
               left -= text.length + 3;
-              if (left < 0) return false;
               cells.push(text);
+              if (left < 0) return false;
             });
           if (cells.length > 0) rows.push(cells);
         });
