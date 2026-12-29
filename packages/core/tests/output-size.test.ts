@@ -234,6 +234,20 @@ describe("limits count what JSON writes", () => {
     expect(page("`".repeat(100_000)).length).toBeLessThan(200);
   });
 
+  it("and count the characters that a code block loses", () => {
+    for (const lost of ["\u0001", "`"]) {
+      const page = (size: number) =>
+        htmlToMarkdown(
+          `<main><pre>${lost.repeat(size)}</pre><p>after</p></main>`,
+          URL,
+          {},
+          { ...siteBudget(), markdown: 50_000 },
+        ).markdown;
+      expect(page(40_000)).toMatch(/after$/);
+      expect(page(60_000)).toMatch(/^(`+)\n(`+\n)?\1$/);
+    }
+  });
+
   it("and read every small cell of a site with large tables", () => {
     const budget = siteBudget(100);
     const html = `<table>${`<tr>${"<td>1</td>".repeat(10)}</tr>`.repeat(3_000)}</table>`;

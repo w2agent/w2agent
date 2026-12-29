@@ -445,10 +445,8 @@ function processNode(
         const code = $el.find("code");
         const lang = code.attr("class")?.match(/language-(\w+)/)?.[1] || "";
         // Control characters go first: one can hide a fence, or stand between two parts of it.
-        const text = withoutControls(code.length > 0 ? code.text() : $el.text()).replace(
-          LONG_FENCE,
-          "`".repeat(MAX_FENCE),
-        );
+        const raw = code.length > 0 ? code.text() : $el.text();
+        const text = withoutControls(raw).replace(LONG_FENCE, "`".repeat(MAX_FENCE));
         // The text can show a fence itself. Only a longer one goes around it.
         const inner = text.match(/`{3,}/g) ?? [];
         const ticks = inner.reduce((most, run) => Math.max(most, run.length + 1), 3);
@@ -457,6 +455,8 @@ function processNode(
         // A fence that is cut or not closed would take in the pages after this one.
         if (lines.left < fence.length + 2) return false;
         lines.push(fence);
+        // Removed characters count, as in push().
+        lines.left -= raw.length - text.length;
         lines.push(text);
         lines.close("`".repeat(ticks));
         lines.push("");
