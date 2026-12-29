@@ -1,4 +1,5 @@
 import {
+  chmodSync,
   linkSync,
   lstatSync,
   mkdirSync,
@@ -11,7 +12,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { replaceFile, writeOutputFiles, writeReportFile } from "../src/output-files.js";
 
 let root: string;
@@ -40,6 +41,25 @@ describe("replaceFile", () => {
     expect(lstatSync(path).isFile()).toBe(true);
   });
 
+  it.skipIf(process.platform === "win32" || process.getuid?.() === 0)(
+    "overwrites a writable file in a read-only folder, and no link there",
+    () => {
+      const folder = join(root, "fixed");
+      mkdirSync(folder);
+      writeFileSync(join(folder, "a.txt"), "a longer old text");
+      symlinkSync(victim, join(folder, "link"));
+      chmodSync(folder, 0o555);
+      try {
+        replaceFile(join(folder, "a.txt"), "new");
+        expect(() => replaceFile(join(folder, "link"), "new")).toThrow(/EACCES/);
+      } finally {
+        chmodSync(folder, 0o755);
+      }
+      expect(readFileSync(join(folder, "a.txt"), "utf-8")).toBe("new");
+      expect(readFileSync(victim, "utf-8")).toBe("original");
+    },
+  );
+
   it("leaves no temporary file after an error, and names the real path", () => {
     const path = join(root, "folder");
     mkdirSync(join(path, "x"), { recursive: true });
@@ -64,6 +84,24 @@ describe("writeOutputFiles", () => {
     const files = [first, { filename: "sub/b.txt", content: "b" }];
     expect(() => writeOutputFiles(out, files)).toThrow(/leads outside the output folder/);
     expect(readdirSync(outside)).toEqual([]);
+  });
+
+  it("refuses a folder below the default folder when that one leads outside", () => {
+    const project = join(root, "project");
+    const outside = join(root, "outside");
+    mkdirSync(project);
+    mkdirSync(outside);
+    symlinkSync(outside, join(project, "w2agent-output"));
+    const cwd = vi.spyOn(process, "cwd").mockReturnValue(project);
+    try {
+      const files = [{ filename: "a.txt", content: "a" }];
+      expect(() => writeOutputFiles("w2agent-output/site", files)).toThrow(/leads outside/);
+      expect(readdirSync(outside)).toEqual([]);
+      writeOutputFiles("w2agent-output-2", files);
+      expect(readdirSync(join(project, "w2agent-output-2"))).toEqual(["a.txt"]);
+    } finally {
+      cwd.mockRestore();
+    }
   });
 
   it("names the first refused file and counts the others", () => {

@@ -18,7 +18,8 @@ export function loadConfig(dir: string = process.cwd()): W2AgentConfig | null {
   for (const name of names) {
     try {
       const content = readFileSync(resolve(dir, name), "utf-8");
-      return YAML.parse(content) as W2AgentConfig;
+      // A warning would print the line of the file with its control characters.
+      return YAML.parse(content, { logLevel: "error" }) as W2AgentConfig;
     } catch {}
   }
   return null;

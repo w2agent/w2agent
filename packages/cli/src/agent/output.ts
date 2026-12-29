@@ -1,6 +1,7 @@
 import { COMMAND_URL_PLACEHOLDER, commandUrl } from "@w2agent/core";
 import chalk from "chalk";
 import { escapeControls, toJson } from "../output/json.js";
+import { plainText } from "../output/terminal.js";
 import {
   type ArgKind,
   hiddenSpellings,
@@ -221,10 +222,14 @@ export function argvSecrets(argv: readonly string[]): Secret[] {
       ),
     ]
       // Some messages quote a value with JSON.stringify, and a report in JSON has more escapes.
+      // Text for a terminal has no control characters.
       .flatMap((secret) => {
         const quoted = JSON.stringify(secret.text);
         const spellings = [quoted, escapeControls(quoted)].map((text) => text.slice(1, -1));
-        return [...new Set([secret.text, ...spellings])].map((text) => ({ ...secret, text }));
+        const raw = [secret.text, ...spellings];
+        const plain = raw.flatMap((text) => [plainText(text), plainText(text, true)]);
+        const texts = new Set([...raw, ...plain].filter(Boolean));
+        return [...texts].map((text) => ({ ...secret, text }));
       })
       .sort((a, b) => b.text.length - a.text.length)
   );

@@ -27,7 +27,7 @@ The commands that write to an output folder (`generate`, `integrate` without `--
 
 - a file to write is a symbolic link, also one without a target
 - a folder inside the output folder is a link that leads outside it
-- the default folder `w2agent-output` is a link that leads outside the current directory, because a cloned repository can contain it. This also applies when you type its name
+- the default folder `w2agent-output` is a link that leads outside the current directory, because a cloned repository can contain it. This also applies when you type its name or a folder in it
 
 Any other folder that you give with `--output` may be a link, or lie outside the project. Files of an earlier run are replaced and keep their permissions. `audit --output <file>` refuses a file that is a link; its folder may be one.
 

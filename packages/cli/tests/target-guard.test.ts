@@ -43,6 +43,9 @@ beforeAll(async () => {
     // A kept connection would answer the next test without a new lookup.
     response.setHeader("connection", "close");
     if (request.url === "/hop") response.writeHead(302, { location: `http://10.0.0.9:${port}/` });
+    if (request.url === "/meta") {
+      response.writeHead(302, { location: `http://169.254.169.254:${port}/secret` });
+    }
     response.end("<title>T</title>");
   });
   server.on("connection", () => connections++);
@@ -461,6 +464,21 @@ describe("publicSiteGuard and the spelling of an address", () => {
 });
 
 describe("integrate after an empty crawl", () => {
+  it("does not follow a local site to a metadata address", async () => {
+    // The metadata address is this machine, so nothing leaves it.
+    const { connect } = net;
+    const spy = vi
+      .spyOn(net, "connect")
+      .mockImplementation(((options: { host?: string }) =>
+        connect({ ...options, host: "127.0.0.1" } as net.TcpNetConnectOpts)) as never);
+    try {
+      await classifyEmptyCrawl(`http://localhost:${port}/meta`, 2_000);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(requests).toEqual([`localhost:${port}/meta`]);
+  });
+
   it("does not follow the site to a private host when it looks for the reason", async () => {
     connectToLoopback();
     const seen: string[] = [];

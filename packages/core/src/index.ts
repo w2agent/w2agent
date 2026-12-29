@@ -21,6 +21,7 @@ export { GUIDES } from "./audit/guides.generated.js";
 export { CHECK_GUIDES, withGuide } from "./audit/guides.js";
 export type { ChallengeVendor } from "./audit/shared/challenge.js";
 export { detectChallenge } from "./audit/shared/challenge.js";
+export { withGuard } from "./audit/shared/declared.js";
 export { formatEdgeEvidenceLine, summarizeEdgeEvidence } from "./audit/shared/edge-evidence.js";
 export type {
   AddressRule,

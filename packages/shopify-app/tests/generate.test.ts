@@ -240,6 +240,19 @@ const SHOP = {
   primaryDomain: { url: "https://shop.myshopify.com" },
 };
 
+describe("generateLlmsTxt shop description", () => {
+  it.each([
+    ["# Heading", "\\# Heading"],
+    ["- item", "\\- item"],
+    ["```", "\\```"],
+    ["1. one", "1\\. one"],
+    ["We sell #1 tea", "We sell #1 tea"],
+  ])("cannot start a block: %s", async (description, expected) => {
+    const result = await generateLlmsTxt(mockAdmin({ ...SHOP, description }, [], []));
+    expect(result).toContain(`> ${expected}\n`);
+  });
+});
+
 describe("generateLlmsTxt published filter", () => {
   it("lists only products with an onlineStoreUrl and pages that are published", async () => {
     const admin = mockAdmin(

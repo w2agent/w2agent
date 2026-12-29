@@ -49,7 +49,7 @@ w2agent audit http://127.0.0.1:<port> --json
 }
 ```
 
-A config file in the current directory (`w2agent.config.yaml`, `w2agent.config.yml` or `.w2agent.yaml`) can set `maxPages`, `timeout`, `categories`, `verbose` and `userAgent` under `audit:`. The options of the command and their defaults win, so today only `userAgent` has an effect here. Any other key, or a value of a wrong type, is ignored with one line on stderr; the report and the exit code do not change.
+A config file in the current directory (`w2agent.config.yaml`, `w2agent.config.yml` or `.w2agent.yaml`) can set `maxPages`, `timeout`, `categories`, `verbose` and `userAgent` under `audit:`. The options of the command and their defaults win, so today only `userAgent` has an effect here. Any other key under `audit:`, or a value of a wrong type, is ignored with one line on stderr; the report and the exit code do not change. Keys outside `audit:` and a file that is not valid YAML have no effect and give no message.
 
 With `--ci --json` and a score under the threshold, the output is the `below_threshold` error envelope instead of the report.
 

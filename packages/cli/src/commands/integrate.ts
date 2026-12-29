@@ -12,6 +12,7 @@ import {
   type PlatformId,
   planInstall,
   runGenerate,
+  withGuard,
 } from "@w2agent/core";
 import chalk from "chalk";
 import type { Command } from "commander";
@@ -443,11 +444,9 @@ export async function classifyEmptyCrawl(
   timeout: number,
   isAllowedTarget?: AuditOptions["isAllowedTarget"],
 ): Promise<{ reason: Reason; message: string }> {
-  const page = await fetchPage(url, {
-    timeout,
-    userAgent: DEFAULT_GENERATE_OPTIONS.userAgent,
-    ...(isAllowedTarget ? { isAllowedTarget } : {}),
-  });
+  const { userAgent } = DEFAULT_GENERATE_OPTIONS;
+  // The same guard as in the crawl: `fetchPage` has no default one.
+  const page = await fetchPage(url, withGuard(url, { timeout, userAgent, isAllowedTarget }));
   const failure = classifyHomepage(page, url);
   if (failure) return { reason: reasonOfError(failure), message: failure.message };
   const status = page.status > 0 ? ` (HTTP ${page.status})` : "";

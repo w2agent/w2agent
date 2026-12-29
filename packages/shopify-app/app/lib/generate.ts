@@ -50,6 +50,13 @@ function mdDescription(value: string): string {
   return oneLine(value).replace(/[\\[\]<>]/g, "\\$&");
 }
 
+/** Text at the start of a line: also no heading, quote, list, rule or fence. */
+function mdLine(value: string): string {
+  return mdDescription(value)
+    .replace(/^[#>+*=_`~|-]/, "\\$&")
+    .replace(/^(\d{1,9})([.)])/, "$1\\$2");
+}
+
 function mdUrl(value: string): string {
   return value.replace(/[\s()<>]/g, (c) =>
     encodeURIComponent(c).replace("(", "%28").replace(")", "%29"),
@@ -209,7 +216,7 @@ export async function generateLlmsTxt(admin: AdminClient): Promise<string> {
 
   let output = `# ${mdDescription(shop.name)}\n\n`;
   if (shop.description) {
-    output += `> ${mdDescription(shop.description)}\n\n`;
+    output += `> ${mdLine(shop.description)}\n\n`;
   }
 
   if (products.length > 0) {

@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ignoredConfigKeys, loadConfig, mergeConfigWithOptions } from "../src/index.js";
 
 let dir: string;
@@ -67,6 +67,13 @@ describe("the audit section of a config file", () => {
 
   it.each(["", "text", "audit:", "other: 1"])("accepts a file without the section: %j", (yaml) => {
     expect(read(yaml)).toEqual({ options: {}, ignored: [] });
+  });
+
+  it("prints no warning of the parser with text of the file", () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    read('audit:\n  userAgent: !x\u009b31m "bot/1"\n');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it("gives the options of the caller priority", () => {

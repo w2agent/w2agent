@@ -216,6 +216,18 @@ describe("control characters in JSON", () => {
     expect(redactMessage(text, secrets)).not.toContain("value");
   });
 
+  it
+    .skipIf(!existsSync(cliEntry))
+    .each([
+      [["integrate", "http://user:hunter\u200e2secret@"]],
+      [["generate", "http://user:hunter\u200e2secret@127.0.0.1:1/", "-m", "1"]],
+      [["agent", "deploy", "http://user:hunter\u200e2secret@127.0.0.1:1/", "-m", "1"]],
+    ])("a password with such a character is hidden in human output: %j", async (args) => {
+    const { code, out } = await run(args);
+    expect(code).not.toBe(0);
+    expect(out).not.toMatch(/hunter|2secret/);
+  });
+
   it.skipIf(!existsSync(cliEntry))("also for a usage error", async () => {
     const { stdout } = await run(["audit", "https://a.test", `--x\u202e\u009b`, "--json"]);
     expect(stdout).not.toMatch(CONTROLS);
