@@ -1,5 +1,5 @@
 export { allChecks } from "./audit/checks/index.js";
-export { crawlSite, probeSiteMetadata } from "./audit/crawler.js";
+export { crawlSite, probeSiteMetadata, slowPageBudget } from "./audit/crawler.js";
 export {
   clearChecks,
   getRegisteredChecks,
@@ -96,7 +96,13 @@ export { generateWebMcp } from "./generate/webmcp.js";
 export { COMMAND_URL_PLACEHOLDER, commandUrl } from "./shared/command-url.js";
 export { loadConfig, mergeConfigWithOptions } from "./shared/config.js";
 export type { IsAllowedTarget } from "./shared/fetcher.js";
-export { fetchPage, fetchText, guardedFetch, TargetNotAllowedError } from "./shared/fetcher.js";
+export {
+  fetchPage,
+  fetchText,
+  guardedFetch,
+  isUnanswered,
+  TargetNotAllowedError,
+} from "./shared/fetcher.js";
 export { parseHTML } from "./shared/html-parser.js";
 export { parseOpenAPISpec, probeOpenAPIPaths } from "./shared/openapi.js";
 export { scoreUrl, sortUrlsByScore } from "./shared/page-scoring.js";

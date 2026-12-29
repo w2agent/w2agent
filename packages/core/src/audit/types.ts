@@ -239,6 +239,17 @@ export interface AuditOptions {
   prefetchedPages?: FetchedPage[];
   prefetchedMetadata?: SiteMetadata;
   /**
+   * Epoch ms. After it no more pages are read, and the run goes on with those it has. Without it and
+   * without `deadline`, a crawl of more than 10 pages stops when its slow pages took 120 s together.
+   */
+  pageDeadline?: number;
+  /**
+   * Epoch ms. A run that still waits for the site then ends with an `AuditError` of kind "timeout",
+   * and no request starts after it. Work on the CPU is not interrupted. Set `pageDeadline` a few
+   * seconds earlier, so that the checks have time for their own requests.
+   */
+  deadline?: number;
+  /**
    * Off-origin hostnames allowed for generated-tool fetch targets (OpenAPI
    * servers[].url, form actions, Swagger-UI spec URLs). Private-IP hosts are
    * always rejected even when allowlisted.

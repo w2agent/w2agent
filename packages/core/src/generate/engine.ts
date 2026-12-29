@@ -3,6 +3,7 @@ import { detectPlatform, getAdapter } from "../adapters/registry.js";
 import { crawlSite, slowPageBudget } from "../audit/crawler.js";
 import { classifyHomepage } from "../audit/errors.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
+import { before, isPast, pagesEnd, silentAfter } from "../shared/deadline.js";
 import { fetchPage } from "../shared/fetcher.js";
 import { parseHTML } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
@@ -50,9 +51,17 @@ export async function runGenerate(
   optionsOverride: Partial<GenerateOptions> = {},
   onProgress?: (status: string) => void,
 ): Promise<GenerateResult> {
+  const options: GenerateOptions = { ...DEFAULTS, ...optionsOverride };
+  return silentAfter(options.deadline, () => generate(url, options, onProgress));
+}
+
+async function generate(
+  url: string,
+  options: GenerateOptions,
+  onProgress?: (status: string) => void,
+): Promise<GenerateResult> {
   const start = Date.now();
 
-  const options: GenerateOptions = { ...DEFAULTS, ...optionsOverride };
   assertNoCredentials("a2aEndpoint", options.a2aEndpoint);
   assertNoCredentials("mcpEndpoint", options.mcpEndpoint);
 
@@ -71,10 +80,14 @@ export async function runGenerate(
       ? { allowedOffOriginHosts: options.allowedOffOriginHosts }
       : {}),
     ...(options.isAllowedTarget ? { isAllowedTarget: options.isAllowedTarget } : {}),
+    pageDeadline: options.pageDeadline,
+    deadline: options.deadline,
   };
 
   onProgress?.("Crawling site...");
-  const { pages, metadata, totalUrlsFound } = await crawlSite(url, crawlOptions, onProgress);
+  const crawled = await crawlSite(url, crawlOptions, onProgress);
+  const { metadata, totalUrlsFound } = crawled;
+  let pages = crawled.pages;
   let totalPagesFound = totalUrlsFound;
 
   // Without any page the files would be empty templates. Only a chosen platform has files of its own.
@@ -96,18 +109,24 @@ export async function runGenerate(
       onProgress?.(`No sitemap found. Discovering ${toFetch.length} pages from links...`);
       const batchSize = 5;
       const slow = slowPageBudget(options.timeout);
-      for (let i = 0; i < toFetch.length && !slow.spent; i += batchSize) {
+      const end = pagesEnd(options);
+      const outOfTime = () => (end === undefined ? slow.spent : isPast(end));
+      for (let i = 0; i < toFetch.length && !outOfTime(); i += batchSize) {
         const batch = toFetch.slice(i, i + batchSize);
         const results = await Promise.all(
           batch.map(async (u) => {
             const start = Date.now();
-            const page = await fetchPage(u, crawlOptions);
+            const page = await before<FetchedPage | undefined>(
+              end,
+              fetchPage(u, crawlOptions),
+              () => undefined,
+            );
             slow.add(Date.now() - start);
             return page;
           }),
         );
         for (const page of results) {
-          if (page.status === 200 && page.html) {
+          if (page?.status === 200 && page.html) {
             pages.push(page);
             visited.add(page.url);
           }
@@ -135,22 +154,23 @@ export async function runGenerate(
   const converted = new Map<FetchedPage, PageMarkdown>();
   const unique = new Set(uniquePages);
   const faq = faqReader();
-  for (const wanted of [true, false]) {
-    for (const page of pages) {
-      if (isWanted(page) !== wanted) continue;
-      if (unique.has(page)) {
-        converted.set(page, htmlToMarkdown(page.html, page.url, page, budget));
-      }
-      // Everything else that a file needs from the page, so that no generator parses it again.
-      readPageFacts([page], () => {
-        const parsed = parseHTML(page.html ?? "");
-        faq.add(page, parsed);
-        readProduct(page, parsed);
-        readBusiness(page, parsed);
-        return parsed;
-      });
+  const read = new Set<FetchedPage>();
+  for (const page of [...pages.filter(isWanted), ...pages.filter((p) => !isWanted(p))]) {
+    if (read.size > 0 && isPast(options.deadline)) break;
+    if (unique.has(page)) {
+      converted.set(page, htmlToMarkdown(page.html, page.url, page, budget));
     }
+    // Everything else that a file needs from the page, so that no generator parses it again.
+    readPageFacts([page], () => {
+      const parsed = parseHTML(page.html ?? "");
+      faq.add(page, parsed);
+      readProduct(page, parsed);
+      readBusiness(page, parsed);
+      return parsed;
+    });
+    read.add(page);
   }
+  pages = pages.filter((page) => read.has(page));
   const markdownPages = uniquePages.flatMap((page) => {
     const md = converted.get(page);
     return md?.markdown.trim() ? [md] : [];

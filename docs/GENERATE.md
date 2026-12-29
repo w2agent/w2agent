@@ -314,3 +314,5 @@ for (const file of result.files) {
 ```
 
 `runGenerate` rejects with an `AuditError` (`kind` is `timeout` or `unreachable`) when no page of the site answers, unless you set `platform`. A title, a description, and each text field of a product or business is cut at 10,000 characters. In these fields, an image, menu, booking or canonical URL over that length is left out.
+
+`runGenerate` and `runAudit` accept two time limits, both a time in epoch milliseconds. After `pageDeadline` no more pages are read. A run that still waits for the site at `deadline` rejects with an `AuditError` of kind `timeout`; when only the conversion is not finished, `runGenerate` leaves out the pages that are left. `crawlSite` returns `unreadPages` and `unansweredUrls`, so that a caller with stored pages knows which of them can still be right.

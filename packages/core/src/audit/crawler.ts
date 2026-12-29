@@ -1,12 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { discoverPages } from "../crawl/discovery.js";
 import { selectPages } from "../crawl/strategy.js";
-import { fetchPage, fetchText, guardedFetch } from "../shared/fetcher.js";
+import { before, isPast, pagesEnd, silentAfter } from "../shared/deadline.js";
+import { fetchPage, fetchText, guardedFetch, isUnanswered } from "../shared/fetcher.js";
 import { elementRanges, rootElementName } from "../shared/html-scan.js";
 import { probeOpenAPIPaths } from "../shared/openapi.js";
 import { parseRobots } from "../shared/robots.js";
 import { stripWww } from "../shared/url-policy.js";
-import { CHALLENGE_BODY_PREFIX_BYTES } from "./errors.js";
+import { auditError, CHALLENGE_BODY_PREFIX_BYTES, classifyHomepage } from "./errors.js";
 import { BOT_TOKENS } from "./shared/bot-tokens.js";
 import { detectChallenge } from "./shared/challenge.js";
 import { findDeclaredOpenapi, lazyBudget } from "./shared/declared.js";
@@ -336,27 +337,42 @@ export interface CrawlResult {
   metadata: SiteMetadata;
   /** Total URLs discovered (sitemap) before applying maxPages limit */
   totalUrlsFound: number;
+  /** Pages that were selected but not read, because the site answers too slowly. */
+  unreadPages?: number;
+  /** Unread pages, and those with no answer or a temporary error. A stored copy can still be right. */
+  unansweredUrls?: string[];
 }
 
-export async function crawlSite(
+/** The homepage, or an `AuditError` when it did not answer before `deadline`. */
+export function fetchHomepage(url: string, options: AuditOptions): Promise<FetchedPage> {
+  return before(options.deadline, fetchPage(url, options), () => {
+    throw auditError("timeout", url);
+  });
+}
+
+export function crawlSite(
   url: string,
   options: AuditOptions,
   onProgress?: (status: string) => void,
 ): Promise<CrawlResult> {
-  onProgress?.("Fetching homepage...");
-  const homepage = await fetchPage(url, options);
+  return silentAfter(options.deadline, async () => {
+    onProgress?.("Fetching homepage...");
+    const homepage = await fetchHomepage(url, options);
 
-  const metadata = await probeSiteMetadata(url, options, {
-    homepage,
-    onProgress,
+    const metadata = await before(
+      options.deadline,
+      probeSiteMetadata(url, options, { homepage, onProgress }),
+      () => {
+        throw classifyHomepage(homepage, url) ?? auditError("timeout", url);
+      },
+    );
+
+    const crawled = await crawlPages(url, homepage, metadata, options, {
+      pageRankings: options.pageRankings,
+      onProgress,
+    });
+    return { ...crawled, metadata };
   });
-
-  const { pages, totalUrlsFound } = await crawlPages(url, homepage, metadata, options, {
-    pageRankings: options.pageRankings,
-    onProgress,
-  });
-
-  return { pages, metadata, totalUrlsFound };
 }
 
 export async function probeSiteMetadata(
@@ -538,9 +554,9 @@ function selectEdgePages(
 export const SLOW_PAGE_BUDGET_MS = 120_000;
 
 /**
- * Counts only fetches that took longer than `timeout`, so a site that answers, or asks for a
- * Crawl-delay, gives the same pages as without a budget. A page that never finishes can cost more
- * than 40 s, and there can be 100 of them.
+ * The limit of a crawl without a deadline. Counts only fetches that took longer than `timeout`, so a
+ * site that answers, or asks for a Crawl-delay, gives the same pages as without a budget. A page that
+ * never finishes can cost more than 40 s, and there can be 100 of them.
  */
 export function slowPageBudget(timeout: number): {
   add(ms: number): void;
@@ -567,7 +583,12 @@ export async function crawlPages(
     cached?: (url: string) => FetchedPage | undefined;
     onProgress?: (status: string) => void;
   } = {},
-): Promise<{ pages: FetchedPage[]; totalUrlsFound: number }> {
+): Promise<{
+  pages: FetchedPage[];
+  totalUrlsFound: number;
+  unreadPages: number;
+  unansweredUrls: string[];
+}> {
   const { onProgress, cached } = opts;
   const base = new URL(url);
   const baseUrl = `${base.protocol}//${base.host}`;
@@ -601,6 +622,8 @@ export async function crawlPages(
   const totalUrlsFound = 1 + discovered.filter((p) => !visited.has(p.url)).length;
   const selected = selectPages(discovered, options.maxPages - 1, visited);
   const urlsToFetch = selected.map((p) => p.url);
+  let unreadPages = 0;
+  const unanswered = new Set(isUnanswered(homepage) ? [homepage.url, ...urlsToFetch] : urlsToFetch);
 
   if (urlsToFetch.length > 0) {
     onProgress?.(`Scanning ${urlsToFetch.length} pages from sitemap...`);
@@ -616,6 +639,9 @@ export async function crawlPages(
     const slow = slowPageBudget(options.timeout ?? 5000);
     // An audit asks for this many pages: a page less changes the score.
     const alwaysRead = AUDIT_CRAWL_PROFILE.maxPages - 1;
+    const end = pagesEnd(options);
+    const outOfTime = (index: number) =>
+      end === undefined ? slow.spent && index >= alwaysRead : isPast(end);
 
     await Promise.all(
       Array.from({ length: concurrency }, async () => {
@@ -627,19 +653,34 @@ export async function crawlPages(
 
           let page = cached?.(u);
           if (!page) {
-            if (slow.spent && index >= alwaysRead) continue;
+            if (outOfTime(index)) {
+              unreadPages++;
+              continue;
+            }
             // Acquire rate limit slot
             const mySlot = gate.then(() => sleep(effectiveDelay));
             gate = mySlot;
 
-            await mySlot;
-            // Other pages can use up the budget while this one waits for its turn.
-            if (slow.spent && index >= alwaysRead) continue;
+            await before(end, mySlot, () => {});
+            // Other pages can use up the time while this one waits for its turn.
+            if (outOfTime(index)) {
+              unreadPages++;
+              continue;
+            }
             const start = Date.now();
-            page = await fetchPage(u, options);
+            page = await before<FetchedPage | undefined>(
+              end,
+              fetchPage(u, options),
+              () => undefined,
+            );
             slow.add(Date.now() - start);
+            if (!page) {
+              unreadPages++;
+              continue;
+            }
           }
 
+          if (!isUnanswered(page)) unanswered.delete(u);
           if (page.status > 0) {
             pages.push(page);
             visited.add(page.url);
@@ -652,10 +693,17 @@ export async function crawlPages(
   }
 
   if (metadata.sitemapXml !== undefined) {
-    await fillFromSitemap(pages, metadata.sitemapXml, url, options, cached);
+    unreadPages += await fillFromSitemap(
+      pages,
+      unanswered,
+      metadata.sitemapXml,
+      url,
+      options,
+      cached,
+    );
   }
 
-  return { pages, totalUrlsFound };
+  return { pages, totalUrlsFound, unreadPages, unansweredUrls: [...unanswered] };
 }
 
 function parseSitemapUrls(xml: string): string[] {
@@ -689,7 +737,7 @@ async function readChildSitemaps(
   const urls = new Set<string>();
   for (const child of children.slice(0, MAX_CHILD_SITEMAPS).map(decodeAmpersands)) {
     if (urls.size >= wanted || outOfTime()) break;
-    const file = await fetchText(child, options);
+    const file = await before(pagesEnd(options), fetchText(child, options), () => null);
     if (file?.status !== 200 || isSitemapIndex(file.text)) continue;
     for (const u of parseSitemapUrls(file.text).map(decodeAmpersands)) {
       if (isPageUrl(u)) urls.add(u);
@@ -710,23 +758,26 @@ function isHtmlPage({ headers, html }: FetchedPage): boolean {
   return /<(!doctype html|html|head|body)\b/i.test(html.slice(0, 4096));
 }
 
+/** Gives the number of pages that the deadline left unread, without those that are in `unanswered`. */
 async function fillFromSitemap(
   pages: FetchedPage[],
+  unanswered: Set<string>,
   sitemapXml: string,
   baseUrl: string,
   options: AuditOptions,
   cached?: (url: string) => FetchedPage | undefined,
-): Promise<void> {
+): Promise<number> {
   // Fewer than 3 crawled pages signals a link-starved crawl (typical of SPA shells).
   // Most multi-page checks (e.g., "X/N pages have JSON-LD") degrade meaningfully when N < 3.
   const MIN_PAGES = 3;
-  if (pages.length >= MIN_PAGES) return;
+  if (pages.length >= MIN_PAGES) return 0;
   const remaining = Math.min(options.maxPages - pages.length, 5);
-  if (remaining <= 0) return;
+  if (remaining <= 0) return 0;
 
   const fallbackBudget = Math.min((options.timeout ?? 5000) * 3, 15000);
   const start = Date.now();
-  const outOfTime = () => Date.now() - start > fallbackBudget;
+  const end = pagesEnd(options);
+  const outOfTime = () => Date.now() - start > fallbackBudget || isPast(end);
 
   const seen = new Set(pages.map((p) => p.url));
   const baseHost = new URL(baseUrl).hostname.replace(/^www\./, "");
@@ -746,11 +797,21 @@ async function fillFromSitemap(
     ? await readChildSitemaps(listed, isCandidate, remaining, options, outOfTime)
     : listed;
 
-  for (const u of urls.slice(0, remaining)) {
-    if (outOfTime()) break;
-    const page = cached?.(u) ?? (await fetchPage(u, options));
+  const left = urls.slice(0, remaining);
+  while (left.length > 0 && !outOfTime()) {
+    const u = left[0];
+    const page =
+      cached?.(u) ??
+      (await before<FetchedPage | undefined>(end, fetchPage(u, options), () => undefined));
+    if (!page) break;
+    left.shift();
+    if (!isUnanswered(page)) unanswered.delete(u);
     if (page.status >= 200 && page.status < 300 && isHtmlPage(page)) {
       pages.push(page);
     }
   }
+  if (!isPast(end)) return 0;
+  const unread = left.filter((u) => !unanswered.has(u));
+  for (const u of unread) unanswered.add(u);
+  return unread.length;
 }

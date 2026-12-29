@@ -1,13 +1,13 @@
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
+import { before, silentAfter } from "../shared/deadline.js";
 import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
-import { fetchPage } from "../shared/fetcher.js";
 import { limitKeptDoms, MAX_JSON_LD_VALUES, parsePage } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
 import { sawOwnLogin } from "./checks/agent-auth.js";
-import { crawlPages, crawlSite } from "./crawler.js";
-import { classifyHomepage } from "./errors.js";
+import { crawlPages, crawlSite, fetchHomepage } from "./crawler.js";
+import { auditError, classifyHomepage } from "./errors.js";
 import { withGuide } from "./guides.js";
 import { summarizeEdgeEvidence } from "./shared/edge-evidence.js";
 import type {
@@ -51,21 +51,31 @@ export async function runAudit(
   checksOverride?: Check[],
 ): Promise<AuditReport> {
   const options: AuditOptions = { ...DEFAULT_OPTIONS, ...optionsOverride };
+  return silentAfter(options.deadline, () => audit(url, options, onProgress, checksOverride));
+}
+
+async function audit(
+  url: string,
+  options: AuditOptions,
+  onProgress?: (status: string) => void,
+  checksOverride?: Check[],
+): Promise<AuditReport> {
   const start = Date.now();
 
   // Crawl
   let pages: FetchedPage[];
   let metadata: SiteMetadata;
+  let unreadPages = 0;
   if (options.prefetchedPages?.length && options.prefetchedMetadata) {
     metadata = options.prefetchedMetadata;
     if (options.prefetchedPages.length > options.maxPages) {
-      pages = await reselectPrefetchedPages(
+      ({ pages, unreadPages } = await reselectPrefetchedPages(
         url,
         options.prefetchedPages,
         metadata,
         options,
         onProgress,
-      );
+      ));
     } else {
       // Prefetched pages are used verbatim here, so this branch needs the same
       // homepage guard as the crawl path — otherwise a challenge page is scored.
@@ -74,7 +84,7 @@ export async function runAudit(
       // is classified only, never scored.
       pages = options.prefetchedPages;
       throwIfUnscorable(
-        findHomepage(url, pages) ?? (await fetchPage(url, options)),
+        findHomepage(url, pages) ?? (await fetchHomepage(url, options)),
         url,
         metadata.edgeProbe,
       );
@@ -83,6 +93,7 @@ export async function runAudit(
     const crawled = await crawlSite(url, options, onProgress);
     pages = crawled.pages;
     metadata = crawled.metadata;
+    unreadPages = crawled.unreadPages ?? 0;
 
     throwIfUnscorable(pages[0], url, crawled.metadata.edgeProbe);
   }
@@ -128,13 +139,18 @@ export async function runAudit(
 
   // Run checks
   onProgress?.(`Running ${checks.length} checks...`);
-  const results: CheckResult[] = await Promise.all(
-    checks.map(async (check) => {
-      const result = await check.run(pages, metadata, options);
-      return check.tracked ? { ...result, tracked: true } : result;
-    }),
-  );
-  const ownLogin = await sawOwnLogin(pages, metadata);
+  const runChecks = async () => {
+    const results: CheckResult[] = await Promise.all(
+      checks.map(async (check) => {
+        const result = await check.run(pages, metadata, options);
+        return check.tracked ? { ...result, tracked: true } : result;
+      }),
+    );
+    return { results, ownLogin: await sawOwnLogin(pages, metadata) };
+  };
+  const { results, ownLogin } = await before(options.deadline, runChecks(), () => {
+    throw auditError("timeout", url);
+  });
   applyNaCascade(results, metadata, detectedSiteType?.siteType, ownLogin);
   for (let i = 0; i < results.length; i++) results[i] = withGuide(results[i]);
 
@@ -147,7 +163,7 @@ export async function runAudit(
 
   // Top issues
   const topIssues = computeTopIssues(results, categories, overallScore);
-  const warnings = computeWarnings(results, metadata, pages);
+  const warnings = computeWarnings(results, metadata, pages, unreadPages);
 
   const duration = Date.now() - start;
 
@@ -213,7 +229,7 @@ async function reselectPrefetchedPages(
   metadata: SiteMetadata,
   options: AuditOptions,
   onProgress?: (status: string) => void,
-): Promise<FetchedPage[]> {
+): Promise<{ pages: FetchedPage[]; unreadPages: number }> {
   const byUrl = new Map<string, FetchedPage>();
   for (const page of prefetched) {
     const key = normalizePageUrl(page.url);
@@ -221,11 +237,10 @@ async function reselectPrefetchedPages(
   }
   const cached = (u: string) => byUrl.get(normalizePageUrl(u));
 
-  const homepage = cached(url) ?? (await fetchPage(url, options));
+  const homepage = cached(url) ?? (await fetchHomepage(url, options));
   throwIfUnscorable(homepage, url, metadata.edgeProbe);
 
-  const { pages } = await crawlPages(url, homepage, metadata, options, { cached, onProgress });
-  return pages;
+  return crawlPages(url, homepage, metadata, options, { cached, onProgress });
 }
 
 function isFailOrNa(r: CheckResult | undefined): boolean {
@@ -316,6 +331,7 @@ function computeWarnings(
   results: CheckResult[],
   metadata: SiteMetadata,
   pages: FetchedPage[],
+  unreadPages: number,
 ): AuditWarning[] {
   const warnings: AuditWarning[] = [];
   const scored = results.filter((r) => !r.tracked);
@@ -344,6 +360,14 @@ function computeWarnings(
       title: "Site returns 200 for non-existent paths",
       message:
         "This site answers 200 OK for URLs that do not exist (a catch-all route or soft-404 page). /.well-known/* files were only credited when served as JSON that differs from the response for a missing URL, and developer-portal paths on this domain (such as /developers) were not credited.",
+    });
+  }
+
+  if (unreadPages > 0) {
+    warnings.push({
+      id: "pages-not-read",
+      title: "Some pages were not read in time",
+      message: `This site answers slowly, so ${unreadPages} of the selected pages were not read and the score is based on ${pages.length}. A run at another time can give a different score.`,
     });
   }
 
