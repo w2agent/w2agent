@@ -4,7 +4,7 @@ import { isIP, type LookupFunction } from "node:net";
 // global one could drop the dispatcher, and the check would be lost without an error.
 // On Node 20, when `fetch` was not used before this import, the package's default agent also becomes
 // the dispatcher of Node's own `fetch`. That is harmless, so it is left as it is.
-import { Agent, buildConnector, type Dispatcher, EnvHttpProxyAgent, fetch } from "undici";
+import { Agent, buildConnector, type Dispatcher, EnvHttpProxyAgent, FormData, fetch } from "undici";
 import type { AddressRule, TargetGuard } from "../audit/types.js";
 import { canonicalHost, isPublicAddress } from "./url-policy.js";
 
@@ -63,9 +63,11 @@ function checkedLookup(rule: AddressRule | undefined, port: number): LookupFunct
  * NODE_USE_ENV_PROXY, but the engine still uses the proxy then: the user asked for it.
  */
 export function isEnvProxyOn(env: NodeJS.ProcessEnv = process.env): boolean {
-  const flags = [...process.execArgv, env.NODE_OPTIONS ?? ""].join(" ");
-  if (flags.includes("--no-use-env-proxy")) return false;
-  return env.NODE_USE_ENV_PROXY === "1" || flags.includes("--use-env-proxy");
+  // The command line comes after NODE_OPTIONS, and the last flag wins over the variable.
+  const last = [...(env.NODE_OPTIONS ?? "").split(/\s+/), ...process.execArgv]
+    .filter((flag) => /^--(no-)?use[-_]env[-_]proxy$/.test(flag))
+    .at(-1);
+  return last ? !last.startsWith("--no-") : env.NODE_USE_ENV_PROXY === "1";
 }
 
 const ATTEMPTS = {
@@ -151,8 +153,12 @@ export async function connectionFetch(
   init: RequestInit,
   guard?: TargetGuard,
 ): Promise<Response> {
-  // It would be sent as the text "[object FormData]".
-  if (init.body instanceof FormData) throw new TypeError("a FormData body is not supported");
+  const body: unknown = init.body;
+  // undici does not know the global FormData and would send this text as the body.
+  const isFormData = Object.prototype.toString.call(body) === "[object FormData]";
+  if (isFormData && !(body instanceof FormData)) {
+    throw new TypeError("a FormData body is not supported");
+  }
   try {
     // The casts are for TypeScript, which sees two declarations of these types. At run time the
     // Response is undici's: `instanceof Response` is false.

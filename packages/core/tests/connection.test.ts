@@ -184,7 +184,7 @@ describe("a name that changes its answer", () => {
       maxPages: 1,
       isAllowedTarget: strict,
     });
-    await expect(audit).rejects.toThrow(/127\.0\.0\.1:\d+: its address.* isAllowedAddress/);
+    await expect(audit).rejects.toThrow(/127\.0\.0\.1:\d+: its address.* isAllowedAddress\)/);
     expect(site.connections).toBe(0);
   });
 
@@ -551,6 +551,7 @@ describe("isEnvProxyOn", () => {
     [{ NODE_USE_ENV_PROXY: "1" }, true],
     [{ NODE_OPTIONS: "--max-old-space-size=100 --use-env-proxy" }, true],
     [{ NODE_USE_ENV_PROXY: "1", NODE_OPTIONS: "--no-use-env-proxy" }, false],
+    [{ NODE_OPTIONS: "--no-use_env_proxy --use-env-proxy" }, true],
   ])("reads %j as %s", (env, isOn) => {
     expect(isEnvProxyOn(env)).toBe(isOn);
   });

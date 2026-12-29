@@ -4,7 +4,7 @@ import { createRequire } from "node:module";
 
 const real = createRequire(import.meta.url)("undici") as typeof import("undici");
 
-export const { Agent, buildConnector, EnvHttpProxyAgent } = real;
+export const { Agent, buildConnector, EnvHttpProxyAgent, FormData } = real;
 
 export const fetch: typeof real.fetch = (input, init) => {
   const native = (globalThis as unknown as Record<symbol, unknown>)[

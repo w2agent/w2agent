@@ -103,7 +103,7 @@ Full suite on commit a923801: 16 of 16 packages, core 4159, CLI 524. Codex (`gpt
 
 **Fixed**
 - `runAudit` said "Check your network connection" when the guard refused the site. It now says that the address is not allowed and names `isAllowedAddress`. The core README explains guards.
-- `--no-use-env-proxy` turns the proxy off, as in Node.
+- `--no-use-env-proxy` turns the proxy off, as in Node. The last flag wins, and the command line comes after `NODE_OPTIONS`.
 - `TargetNotAllowedError.url` is the requested URL also for a refused address.
 - A `FormData` body is refused. Before, it was sent as the text "[object FormData]" without an error.
 - The rule gets port 0 for a URL with `:0` (before: the default port of the scheme).
@@ -113,13 +113,15 @@ Full suite on commit a923801: 16 of 16 packages, core 4159, CLI 524. Codex (`gpt
 - Remove `withoutHeaders`: measured on Node 20 and 24, the global fetch keeps the case of names in its own `Headers`, and undici's fetch does not keep it for that object. Without the function a redirected request has other bytes than before.
 - Remove the answer for `options.all === false` in `checkedLookup`: one line that keeps the function correct for each caller of a `lookup`.
 
+- Keep the query string of the requested URL out of the refusal message: a refusal by the URL check has always given the whole URL, and the caller has it.
+
 **Deferred**
 - One connector for each port of a rule, never removed: at most 65,535, measured 6 MB for 5,000.
 - A rule that returns a rejecting promise is refused, and the rejection is unhandled. The type does not allow such a rule.
 - `IsAllowedTarget` and `TargetGuard` are two exported names of one type.
 
 **Out of date in the entries above**
-- Task 1: "`isPublicAddress` ... not compared with the registries" (done), the four red tests (green since task 2), "nothing for the environment proxy" (task 2).
+- Task 1: "The refusal names `host:port`" (the requested URL since this gate; still not the address), "`isPublicAddress` ... not compared with the registries" (done), the four red tests (green since task 2), "nothing for the environment proxy" (task 2).
 - Task 2: "all calls share the agents" (only for private sites since the review), "No test of an HTTPS target through the proxy" (in the TLS test since the review), "Node 20 opens and closes a refused HTTPS connection" (guide corrected in task 3).
 - Assumption about Node 20.19: the Node documentation gives `order` of `dns.lookup` since v20.13.0. The real function on 20.20.2 follows it.
 

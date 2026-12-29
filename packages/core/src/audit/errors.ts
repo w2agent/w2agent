@@ -109,7 +109,7 @@ function messageFor(kind: AuditErrorKind, host: string, evidence: AuditErrorEvid
   switch (kind) {
     case "unreachable":
       if (evidence.cause === "TargetNotAllowedError") {
-        return `Could not reach ${host}: its address, or a redirect from it, is not allowed. Check the URL. A program that audits private addresses allows them with isAllowedAddress in its guard.`;
+        return `Could not reach ${host}: its address, or a redirect from it, is not allowed. Check the URL. A program that audits private addresses allows them in its guard (isAllowedTarget and isAllowedAddress).`;
       }
       return `Could not reach ${host}. Check the URL or your network connection.`;
     case "blocked": {
