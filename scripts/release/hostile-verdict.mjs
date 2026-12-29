@@ -15,6 +15,11 @@ export function missingPasses(job, run) {
   return passed ? (job.mustPass ?? []).filter((id) => !passed.includes(id)) : [];
 }
 
+/** True when `generate` wrote more than the case allows. */
+function wroteTooMuch(job, run) {
+  return job.maxKilobytes !== undefined && run.result?.kilobytes > job.maxKilobytes;
+}
+
 /** True when a run broke a limit, crashed, or did not end the way the case expects. */
 export function isBad(job, run) {
   if (job.expect === "error") {
@@ -22,7 +27,7 @@ export function isBad(job, run) {
     return run.outcome !== "exit 1" || CRASH.test(output) || !job.message.test(output);
   }
   if (run.outcome !== "exit 0" || !run.result) return true;
-  if (forbiddenPasses(job, run).length > 0) return true;
+  if (forbiddenPasses(job, run).length > 0 || wroteTooMuch(job, run)) return true;
   return job.minPages !== undefined && !(run.result.pages >= job.minPages);
 }
 
@@ -33,6 +38,9 @@ export function isBad(job, run) {
 export function compareRuns(job, { old, new: candidate }) {
   const forbidden = forbiddenPasses(job, candidate);
   if (forbidden.length > 0) return [`passed ${forbidden.join(", ")}`];
+  if (wroteTooMuch(job, candidate)) {
+    return [`${candidate.result.kilobytes} KB of files, the limit is ${job.maxKilobytes} KB`];
+  }
   if (isBad(job, candidate)) {
     const wanted = job.expect === "error" ? "an error message was expected" : "no usable result";
     const reason = candidate.outcome.startsWith("exit ") ? `, ${wanted}` : "";
@@ -59,6 +67,7 @@ export function compareRuns(job, { old, new: candidate }) {
     problems.push(`score ${before.score} to ${after.score}`);
   }
   if (after.pages < before.pages) problems.push(`${before.pages} pages to ${after.pages}`);
+  if (job.maxKilobytes !== undefined) return problems;
   if (after.files < before.files) problems.push(`${before.files} files to ${after.files}`);
   if (after.kilobytes < before.kilobytes * 0.8) {
     problems.push(`${before.kilobytes} KB to ${after.kilobytes} KB of files`);

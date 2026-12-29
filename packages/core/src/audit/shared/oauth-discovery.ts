@@ -1,5 +1,5 @@
 import { guardedFetch, type IsAllowedTarget, readBodyCapped } from "../../shared/fetcher.js";
-import { trimTrailingSlashes } from "../../shared/strings.js";
+import { excerpt, trimTrailingSlashes } from "../../shared/strings.js";
 import { isJsonContentType } from "./json.js";
 import {
   bearerResourceMetadata,
@@ -12,6 +12,8 @@ import {
 export const OAUTH_DISCOVERY_BUDGET_MS = 15000;
 const PER_FETCH_MS = 5000;
 const MAX_METADATA_BYTES = 256 * 1024;
+/** Authorization servers asked in one discovery. The website decides how many it lists, and where they are. */
+const MAX_AUTHORIZATION_SERVERS = 10;
 
 type Deadline = { end: number };
 /** Retrieved PRM bodies by URL, shared by the checks of one audit. */
@@ -124,7 +126,7 @@ export function validatePrm(
 ): string | undefined {
   if (!prm) return "is not a JSON object with a string resource";
   if (!resourceMatches(resourceUrl, prm.resource))
-    return `resource ${prm.resource} does not match ${resourceUrl}`;
+    return `resource ${excerpt(prm.resource)} does not match ${resourceUrl}`;
   if (!prm.authorizationServers?.length) return "lists no authorization_servers";
   return undefined;
 }
@@ -163,8 +165,8 @@ async function resolveAsWithin(
   isAllowedTarget?: IsAllowedTarget,
 ): Promise<AsResolution> {
   if (!isHttpUrl(issuer))
-    return { problem: `authorization server ${issuer} is not an http(s) URL` };
-  let problem = `no authorization server metadata found for ${issuer}`;
+    return { problem: `authorization server ${excerpt(issuer)} is not an http(s) URL` };
+  let problem = `no authorization server metadata found for ${excerpt(issuer)}`;
   let incomplete: AsResolution | undefined;
   for (const url of asMetadataUrls(issuer)) {
     const parsed = parseOAuthMetadata((await fetchMetadata(url, deadline, isAllowedTarget)) ?? "");
@@ -174,7 +176,7 @@ async function resolveAsWithin(
       incomplete ??= { url, as: parsed };
       continue;
     }
-    problem = `authorization server metadata at ${url} has issuer ${parsed.issuer}, expected ${issuer}`;
+    problem = `authorization server metadata at ${excerpt(url)} has issuer ${excerpt(parsed.issuer)}, expected ${excerpt(issuer)}`;
   }
   return incomplete ?? { problem };
 }
@@ -245,16 +247,24 @@ export function discoverOAuth(
 ): Promise<OAuthDiscovery> {
   const problems: string[] = [];
   let best: OAuthDiscovery | undefined;
+  let serversAsked = 0;
 
   const chainFrom = async (result: OAuthDiscovery, deadline: Deadline): Promise<OAuthDiscovery> => {
     for (const issuer of result.prm?.authorizationServers ?? []) {
+      if (serversAsked >= MAX_AUTHORIZATION_SERVERS) {
+        problems.push(
+          `only the first ${MAX_AUTHORIZATION_SERVERS} authorization servers were read`,
+        );
+        break;
+      }
+      serversAsked++;
       const resolved = await resolveAsWithin(issuer, deadline, isAllowedTarget);
       if (resolved.as && hasEndpoints(resolved.as)) {
         return { ...result, outcome: "full", as: resolved.as, asMetadataUrl: resolved.url };
       }
       if (resolved.as) {
         problems.push(
-          `authorization server ${issuer} metadata lacks authorization_endpoint or token_endpoint`,
+          `authorization server ${excerpt(issuer)} metadata lacks authorization_endpoint or token_endpoint`,
         );
       } else if (resolved.problem) {
         problems.push(resolved.problem);
@@ -324,7 +334,7 @@ export function discoverOAuth(
     if (rootAs) {
       if (!sameIssuer(rootAs.issuer, origin)) {
         problems.push(
-          `root authorization server metadata has issuer ${rootAs.issuer}, expected ${origin}`,
+          `root authorization server metadata has issuer ${excerpt(rootAs.issuer)}, expected ${origin}`,
         );
       } else if (!hasEndpoints(rootAs)) {
         problems.push(

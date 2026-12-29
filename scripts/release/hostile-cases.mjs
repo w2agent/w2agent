@@ -117,11 +117,13 @@ const LIMITS = { cpu: 20, wall: 90, rss: 1500, heap: 1024 };
 /** These runs end after the sum of the request time limits, up to 285 s for two crawls. */
 const WAITING = 300;
 const BOTH = ["audit", "generate"];
+const sizeLimited = { minPages: 100, maxKilobytes: 62_000, limits: { cpu: 60, wall: 180 } };
 const NO_ANSWER = /127\.0\.0\.1\S* did not respond in time|Could not reach 127\.0\.0\.1/;
 
 /**
  * `expect`: "report" when the command must give a result, "error" when it must end with an error
  * whose text matches `message`.
+ * `maxKilobytes`: the most that `generate` may write. Fewer files than before are then expected.
  * `limits` replaces values of LIMITS. `idle`: the run only waits, so all of them run at once.
  */
 export const CASES = [
@@ -595,6 +597,64 @@ export const CASES = [
       }),
     ),
     limits: { wall: 180 },
+  },
+
+  // Text that the generated files write in a longer form, or many times.
+  {
+    name: "100 pages, long form names",
+    ...sizeLimited,
+    site: hundred(
+      `${TEXT}<form action=/a><input required name="${repeat("<", PAGE_BYTES)}"></form>`,
+    ),
+  },
+  {
+    name: "100 pages, form names of <",
+    ...sizeLimited,
+    site: hundred((_origin, pathname) =>
+      doc(
+        "Guide",
+        `${TEXT}<form action=${pathname}/a>${sequence((i) => `<input name="${"<".repeat(900)}${i}">`, PAGE_BYTES)}</form>`,
+      ),
+    ),
+  },
+  {
+    name: "100 pages, many forms",
+    ...sizeLimited,
+    site: hundred((_origin, pathname) =>
+      doc(
+        "Guide",
+        TEXT +
+          sequence((i) => `<form action=${pathname}/${i}><input name=q></form>`, PAGE_BYTES / 4),
+      ),
+    ),
+  },
+  {
+    name: "100 pages, control characters",
+    ...sizeLimited,
+    site: hundred(`${TEXT}<pre>${repeat("a\u0001\u0001\u0001", PAGE_BYTES)}</pre>`),
+  },
+  {
+    name: "100 pages, long product values",
+    ...sizeLimited,
+    site: eachPage((i) => {
+      const text = "\ud800".repeat(10_000);
+      return product(i, {
+        name: `${i}${text}`,
+        description: text,
+        brand: { name: text },
+        sku: text,
+      });
+    }),
+  },
+  {
+    name: "100 pages, long answers",
+    ...sizeLimited,
+    site: hundred((_origin, pathname) =>
+      doc(
+        "Guide",
+        `${TEXT}<dl><dt>What is ${pathname}?<dd>${repeat('"\u0001 ', PAGE_BYTES / 2)}</dl>`,
+      ),
+    ),
   },
 ].map((entry) => ({
   commands: BOTH,

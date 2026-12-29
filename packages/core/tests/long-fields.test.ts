@@ -9,7 +9,7 @@ afterEach(() => {
 });
 
 const PAGES = 5;
-/** JSON writes each of the control characters as six. */
+/** Every second character is a control character, which JSON writes as six and the files leave out. */
 const LONG = "a\u0001".repeat(100_000);
 
 async function generate(head: (i: number) => string, count = PAGES) {
@@ -170,9 +170,9 @@ describe("a single value of a page", () => {
     expect(part.hours).toHaveLength(200);
     expect(part.hours?.[0].days).toHaveLength(20);
     expect(JSON.stringify(part.hours?.[0].days[0]).length).toBeLessThan(700);
-    expect(part.email).toHaveLength(MAX_FIELD_TEXT);
+    expect(part.email).toHaveLength(MAX_FIELD_TEXT / 2);
     for (const value of Object.values(part.address ?? {}))
-      expect(value).toHaveLength(MAX_FIELD_TEXT);
+      expect(value).toHaveLength(MAX_FIELD_TEXT / 2);
   });
 
   it("is not cut in the middle of a character", () => {

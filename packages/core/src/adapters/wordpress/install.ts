@@ -1,7 +1,8 @@
-import { existsSync, readFileSync, realpathSync } from "node:fs";
+import { existsSync, realpathSync } from "node:fs";
 import nodePath, { join, win32 } from "node:path";
 import type { GeneratedFile } from "../../generate/types.js";
 import { guardInstallActions } from "../../install/guard.js";
+import { readProjectFile } from "../../install/project-file.js";
 import type { InstallAction, InstallPlan } from "../../install/types.js";
 
 interface WordPressLayout {
@@ -222,11 +223,15 @@ export function detectWordPressLayout(projectDir: string): WordPressLayout {
   let pluginDirUnreadable = false;
   const pluginDirWarnings: string[] = [];
   const wpConfigPath = join(projectDir, "wp-config.php");
-  if (existsSync(wpConfigPath)) {
+  const wpConfig = readProjectFile(projectDir, "wp-config.php");
+  if (wpConfig === null && existsSync(wpConfigPath)) {
+    pluginDirWarnings.push(
+      `Could not read wp-config.php (only a regular file of at most 1 MB inside the project is read). Using ${DEFAULT_PLUGIN_DIR}.`,
+    );
+  }
+  if (wpConfig !== null) {
     try {
-      const { literal, found, unreliable } = readPluginDirLiteral(
-        readFileSync(wpConfigPath, "utf-8"),
-      );
+      const { literal, found, unreliable } = readPluginDirLiteral(wpConfig);
       if (unreliable) {
         pluginDirUnreadable = true;
         pluginDirWarnings.push(
@@ -257,13 +262,8 @@ export function detectWordPressLayout(projectDir: string): WordPressLayout {
 
   let hasLegacyGeneratedPlugin = false;
   if (!pluginDirOutside && !pluginDirUnreadable) {
-    try {
-      const legacy = readFileSync(
-        join(projectDir, pluginDir, "w2agent", "w2agent-plugin.php"),
-        "utf-8",
-      );
-      hasLegacyGeneratedPlugin = LEGACY_GENERATED_MARKERS.some((m) => legacy.includes(m));
-    } catch {}
+    const legacy = readProjectFile(projectDir, join(pluginDir, "w2agent", "w2agent-plugin.php"));
+    hasLegacyGeneratedPlugin = LEGACY_GENERATED_MARKERS.some((m) => legacy?.includes(m));
   }
 
   return {

@@ -3,6 +3,7 @@ import { before, silentAfter } from "../shared/deadline.js";
 import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
 import { limitKeptDoms, MAX_JSON_LD_VALUES, parsePage } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
+import { cutText, excerpt } from "../shared/strings.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
 import { sawOwnLogin } from "./checks/agent-auth.js";
@@ -43,6 +44,21 @@ export function getRegisteredChecks(): Check[] {
 
 export function clearChecks(): void {
   checkRegistry.length = 0;
+}
+
+const MAX_MESSAGE_CHARACTERS = 1_000;
+const MAX_DETAILS_CHARACTERS = 25_000;
+
+/** Checks quote websites. Whatever a check does, a website does not decide the size of a report. */
+function boundedText(result: CheckResult): CheckResult {
+  const { details } = result;
+  return {
+    ...result,
+    message: excerpt(result.message, MAX_MESSAGE_CHARACTERS),
+    ...(details !== undefined && details.length > MAX_DETAILS_CHARACTERS
+      ? { details: `${cutText(details, MAX_DETAILS_CHARACTERS)}…` }
+      : {}),
+  };
 }
 
 export async function runAudit(
@@ -146,7 +162,7 @@ async function audit(
   const runChecks = async () => {
     const results: CheckResult[] = await Promise.all(
       checks.map(async (check) => {
-        const result = await check.run(pages, metadata, options);
+        const result = boundedText(await check.run(pages, metadata, options));
         return check.tracked ? { ...result, tracked: true } : result;
       }),
     );

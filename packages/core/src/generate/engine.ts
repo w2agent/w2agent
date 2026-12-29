@@ -9,6 +9,7 @@ import { fetchPage } from "../shared/fetcher.js";
 import { parseHTML } from "../shared/html-parser.js";
 import { readPageFacts } from "../shared/page-facts.js";
 import { sortUrlsByScore } from "../shared/page-scoring.js";
+import { secretParameters, withoutParameters } from "../shared/secret-parameters.js";
 import { detectSiteType } from "../site-types/index.js";
 import { generateAgentCard } from "./agent-card.js";
 import { generateAgentsMd } from "./agents-md.js";
@@ -139,6 +140,17 @@ async function generate(
     }
   }
 
+  // The files are published, and the start URL can hold a login token for a preview.
+  const secrets = secretParameters(url);
+  if (secrets.length > 0) {
+    url = withoutParameters(url, secrets);
+    const known = new Set<string>();
+    pages = pages
+      .map((page) => ({ ...page, url: withoutParameters(page.url, secrets) }))
+      // A link without the token leads to a page that was also read with it.
+      .filter((page) => page.status !== 200 || (!known.has(page.url) && known.add(page.url)));
+  }
+
   // No time is left to convert more than one page, which would look like a site of one page.
   if (isPast(options.deadline)) throw auditError("timeout", url);
 
@@ -154,7 +166,7 @@ async function generate(
   });
   // Filter by sections if specified (homepage is always kept). These pages use the budget first.
   const isWanted = (page: { url: string }) => matchesSections(page.url, options.sections);
-  const budget = siteBudget();
+  const budget = siteBudget(uniquePages.length);
   const converted = new Map<FetchedPage, PageMarkdown>();
   const unique = new Set(uniquePages);
   const faq = faqReader();

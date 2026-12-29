@@ -39,7 +39,7 @@ const LINK_CANDIDATES_BUDGET_MS = 60_000;
 const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
 
 const MAX_ENDPOINTS = 200;
-/** Text characters of all endpoints. References let every endpoint repeat one large schema. */
+/** JSON bytes of the text of all endpoints. References let every endpoint repeat one large schema. */
 const MAX_ENDPOINT_DATA = 4_000_000;
 const MAX_REF_DEPTH = 5;
 /** JSON Schema has seven types. A longer list is read again for every reference to it. */
@@ -350,7 +350,7 @@ export function parseOpenAPISpec(
           obj,
         ),
       };
-      dataLeft -= textLength(endpoint);
+      dataLeft -= textLength(endpoint, dataLeft);
       if (dataLeft >= 0) endpoints.push(endpoint);
     }
     if (endpoints.length >= MAX_ENDPOINTS || dataLeft < 0) break;
@@ -368,12 +368,22 @@ export function parseOpenAPISpec(
   };
 }
 
-/** Adds up lengths without building the text, which can be gigabytes when references repeat it. */
-function textLength(value: unknown): number {
-  if (typeof value === "string") return value.length;
+/**
+ * Adds up JSON lengths, and stops at the first sum over `limit`. References can repeat one long text
+ * thousands of times, so a text is only measured when it can still fit: the work stays near `limit`.
+ */
+function textLength(value: unknown, limit: number): number {
+  if (typeof value === "string") {
+    return value.length > limit ? value.length : Buffer.byteLength(JSON.stringify(value)) - 2;
+  }
   if (typeof value !== "object" || value === null) return 0;
   let length = 0;
-  for (const [key, item] of Object.entries(value)) length += key.length + textLength(item);
+  for (const entry of Object.entries(value)) {
+    for (const part of entry) {
+      length += textLength(part, limit - length);
+      if (length > limit) return length;
+    }
+  }
   return length;
 }
 

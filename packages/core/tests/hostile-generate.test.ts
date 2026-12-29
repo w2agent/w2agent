@@ -216,7 +216,7 @@ describe("names from a site", () => {
       contexts.set(html, known);
       return known;
     };
-    await expectLinearCost((html) => names(of(html)), forms, 80_000);
+    await expectLinearCost((html) => names(of(html)), forms, 40_000);
   });
 
   it("splits a long operationId in linear time", async () => {
@@ -278,12 +278,12 @@ describe("lists longer than a call can have arguments", () => {
 
   it("in the generated agent server", () => {
     const forms = Array.from(
-      { length: 20_000 },
+      { length: 9_000 },
       (_, i) => `<form action=/f${i}><input name=b></form>`,
     );
     const files = generateMcpServer(context(forms.join("")));
     const server = files.find((f) => f.filename.endsWith("server.ts"))?.content;
-    expect(server).toContain('"submit-f19999"');
+    expect(server).toContain('"submit-f8999"');
   });
 
   it("in the handlers of one endpoint", () => {

@@ -279,8 +279,8 @@ describe("limits for a whole site", () => {
       nestedQuestions[name](`answer ${i} `.repeat(3_000)).replaceAll("the case", `case ${i}`),
     );
     const size = JSON.stringify(generateFaq(context(pages))).length;
-    expect(size).toBeGreaterThan(15_000_000);
-    expect(size).toBeLessThan(25_000_000);
+    expect(size).toBeGreaterThan(4_000_000);
+    expect(size).toBeLessThan(6_000_000);
   });
 });
 

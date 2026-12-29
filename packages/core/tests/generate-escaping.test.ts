@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { parse } from "yaml";
 import { runGenerate } from "../src/generate/engine.js";
+import { withoutControls } from "../src/generate/field-text.js";
 import { generateLlmsFullTxt } from "../src/generate/llms-full-txt.js";
 import { generateLlmsTxt } from "../src/generate/llms-txt.js";
 import { matchesSections } from "../src/generate/markdown-text.js";
@@ -152,6 +153,7 @@ describe("frontmatter control characters (GEN-7)", () => {
 describe("runGenerate with hostile crawled titles (GEN-7)", () => {
   afterEach(() => vi.restoreAllMocks());
 
+  const read = (s: string) => withoutControls(collapse(s));
   const esc = (s: string) => s.replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
   const ORIGIN = "https://example.com";
 
@@ -195,12 +197,12 @@ describe("runGenerate with hostile crawled titles (GEN-7)", () => {
     }
     expect(llms.split("\n")[0]).toBe("# Home ## Fake site");
     expect(links.filter((t) => t !== "Home ## Fake site").sort()).toEqual(
-      HOSTILE_TITLES.map(collapse).sort(),
+      HOSTILE_TITLES.map(read).sort(),
     );
 
     const mdFiles = result.files.filter((f) => f.filename.startsWith("markdown/"));
     expect(mdFiles).toHaveLength(entries.length);
-    const expected = new Map(entries.map((e) => [collapse(e.title), e.path]));
+    const expected = new Map(entries.map((e) => [read(e.title), e.path]));
     for (const f of mdFiles) {
       const [fm, ...rest] = frontmatterBlocks(f.content);
       expect(rest).toEqual([]);

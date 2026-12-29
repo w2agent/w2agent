@@ -1,7 +1,8 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { join } from "node:path";
 import type { GeneratedFile } from "../../generate/types.js";
 import { guardInstallActions, willWrite } from "../../install/guard.js";
+import { readProjectFile } from "../../install/project-file.js";
 import type { InstallAction, InstallPlan } from "../../install/types.js";
 
 interface DocusaurusLayout {
@@ -18,12 +19,7 @@ export function detectDocusaurusLayout(projectDir: string): DocusaurusLayout {
     const configPath = join(projectDir, name);
     if (existsSync(configPath)) {
       hasConfig = true;
-      try {
-        const content = readFileSync(configPath, "utf-8");
-        if (content.includes("w2agent")) {
-          hasW2agentInConfig = true;
-        }
-      } catch {}
+      hasW2agentInConfig = readProjectFile(projectDir, name)?.includes("w2agent") ?? false;
       break;
     }
   }

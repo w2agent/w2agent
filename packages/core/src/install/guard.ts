@@ -9,7 +9,7 @@ export interface GuardResult {
   warnings: string[];
 }
 
-function isInside(root: string, target: string): boolean {
+export function isInside(root: string, target: string): boolean {
   const rel = relative(root, target);
   return rel !== "" && rel !== ".." && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
@@ -111,7 +111,8 @@ export function guardInstallActions(actions: InstallAction[], projectDir: string
     if (stat) {
       if (stat.isFile()) {
         try {
-          if (readFileSync(target).equals(Buffer.from(action.content ?? "", "utf-8"))) {
+          const content = Buffer.from(action.content ?? "", "utf-8");
+          if (stat.size === content.length && readFileSync(target).equals(content)) {
             return { type: "skip", dest: action.dest, reason: "already up to date" };
           }
         } catch {}
