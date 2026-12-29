@@ -95,7 +95,8 @@ export function replaceFile(path: string, content: string): void {
  */
 function refuseDefaultFolderLink(folder: string, state: string): void {
   const entry = (path: string) => lstatSync(path, { bigint: true, throwIfNoEntry: false });
-  const planted = entry(resolve(DEFAULT_OUTPUT_DIR));
+  const defaultFolder = resolve(DEFAULT_OUTPUT_DIR);
+  const planted = entry(defaultFolder);
   if (!planted) return;
   for (let path = folder; path !== dirname(path); path = dirname(path)) {
     let stat: ReturnType<typeof entry>;
@@ -104,7 +105,9 @@ function refuseDefaultFolderLink(folder: string, state: string): void {
     } catch {
       continue;
     }
-    if (stat?.ino !== planted.ino || stat.dev !== planted.dev) continue;
+    // Some network file systems give no number, or a new one each time.
+    const isSame = stat?.ino === planted.ino && stat.dev === planted.dev && planted.ino !== 0n;
+    if (path !== defaultFolder && !isSame) continue;
     const project = dirname(path);
     // The name after the folder is only there because the check is about the parents of a path.
     const problem = checkDestination(project, join(relative(project, folder), "_"));
