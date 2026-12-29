@@ -63,3 +63,18 @@ Deferred
 The header names core 0.2.2. The entries for v1.1, v1.2 and v1.3 said that the measured change is pending; they now give what `docs/RUBRIC-CHANGELOG.md` says. A paragraph about time limits is new.
 
 Touches: `docs/spec/agent-readiness-spec-v1.0.md`.
+
+## Audit
+
+Reviewed by gpt-6.2-sol and a Claude reviewer; gpt-6.2-sol checked both fix commits again.
+
+- Full gate on `d59f67a`: build, lint, type checks and all tests pass (core 4,125, CLI 522, adapters 161), and the script tests. A first run had one failure in `agents-md-cost.test.ts`, which measures CPU time; it passes alone and in the second full run.
+- 14 mutations of the deadline branches: the tests fail for each of them.
+- Hostile release check against the published CLI, loopback only, 3 at a time: 126 cases, PASS.
+- The contract tests and the type check of a host application pass with the packed engine. The version is still 0.2.2: pnpm keeps an installed engine of the same version when only the tarball changes, so a host must refresh the hash in its lockfile.
+- 30 public websites, no time limits, base against this branch: 26 scored by both, 19 with the same score. Four others differ only in `response-time`. The other three are changes of the website between two audits: `mcp-discovery` was equal in a repeat, `developer-portal` had both results on this branch, and one website slows down or blocks the last audits of a series. For that one and for a website with a bot wall, the results swapped when the order of the builds was reversed. The comparison ran before the two fix commits; five websites were repeated after them.
+- With limits of 45 and 53 seconds: 25 scored by both, 20 with the same score. One score changed because of the limits (65 to 71, see above).
+
+Deferred after the last recheck
+- A selected page that answers 404 with a broken body, in a crawl of fewer than 3 pages that the page deadline ends, can be in `unansweredUrls`. A caller then keeps a stored copy too long.
+- The first entry in "Rejected" also means: metadata with inherited fields is not supported together with `deadline`.
