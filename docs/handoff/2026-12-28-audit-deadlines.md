@@ -78,3 +78,16 @@ Reviewed by gpt-6.2-sol and a Claude reviewer; gpt-6.2-sol checked both fix comm
 Deferred after the last recheck
 - A selected page that answers 404 with a broken body, in a crawl of fewer than 3 pages that the page deadline ends, can be in `unansweredUrls`. A caller then keeps a stored copy too long.
 - The first entry in "Rejected" also means: metadata with inherited fields is not supported together with `deadline`.
+
+## Audit, corrections
+
+These lines replace what is said above.
+
+- **"No request after `deadline`" has a small exception**, a review finding that was not listed. `guardedFetch` compares the time, waits for a resolved promise, and then calls `fetch`. When other code keeps the CPU busy in between, that one request starts late by the time of that work. A slow hook is not a cause: the time is compared again after it. Deferred: once connections are opened by the engine itself, the cutoff belongs there, after the DNS lookup and the wait for a free connection.
+- The first 9 of the 14 mutations ran before the fix commits, the other 5 after the first of them.
+- The slow website whose score went from 65 to 71 was audited with limits after the two other audits. In a repeat with the limits first it gave a timeout error, and 65 twice without limits. So a very slow website can give a score from fewer pages or no score. The tests with fake time are the proof of the behaviour; this is one example.
+- The type check and contract tests of the host passed only after the new hash was put into its lockfile. The first install kept the old engine, and 19 tests failed.
+
+Deferred, documentation
+- `docs/RUBRIC-CHANGELOG.md` still says "Pending" for the measured effect of 3.2, which was measured only together with 3.3.
+- The paragraph "Time limits" of the specification does not name the limit for the whole run.
