@@ -1,3 +1,5 @@
+import { BlockList, isIP } from "node:net";
+
 const PRIVATE_IPV4_PATTERNS: RegExp[] = [
   /^127\./, // loopback
   /^0\./, // "this" network
@@ -74,6 +76,47 @@ export function isPrivateHost(hostname: string): boolean {
 
   // IPv6 loopback, fc00::/7 (unique local) and fec0::/10 (site-local, no longer in use)
   return host === "::1" || host === "::" || /^(f[cd][0-9a-f]{0,2}|fe[c-f][0-9a-f]):/.test(host);
+}
+
+// Special-purpose blocks of the IANA registries that no public website is in. The IPv6 blocks are
+// only those inside 2000::/3: everything outside it is refused anyway.
+const SPECIAL = new BlockList();
+for (const block of [
+  "0.0.0.0/8",
+  "10.0.0.0/8",
+  "100.64.0.0/10",
+  "127.0.0.0/8",
+  "169.254.0.0/16",
+  "172.16.0.0/12",
+  "192.0.0.0/24",
+  "192.0.2.0/24",
+  "192.88.99.0/24",
+  "192.168.0.0/16",
+  "198.18.0.0/15",
+  "198.51.100.0/24",
+  "203.0.113.0/24",
+  "224.0.0.0/4",
+  "240.0.0.0/4",
+  "2001::/23", // Teredo, benchmarking and other protocol assignments
+  "2001:db8::/32",
+  "2002::/16", // 6to4 holds any IPv4 address
+  "3fff::/20",
+]) {
+  const [network, prefix] = block.split("/");
+  SPECIAL.addSubnet(network, Number(prefix), network.includes(":") ? "ipv6" : "ipv4");
+}
+
+const GLOBAL_UNICAST = new BlockList();
+GLOBAL_UNICAST.addSubnet("2000::", 3, "ipv6");
+
+/** True only for an IP address that is globally reachable unicast. A host name is not one. */
+export function isPublicAddress(address: string): boolean {
+  const host = canonicalHost(address);
+  const family = isIP(host);
+  // isPrivateHost also knows the metadata addresses that are in no special-purpose block.
+  if (family === 0 || isPrivateHost(host)) return false;
+  if (family === 4) return !SPECIAL.check(host, "ipv4");
+  return GLOBAL_UNICAST.check(host, "ipv6") && !SPECIAL.check(host, "ipv6");
 }
 
 export function stripWww(hostname: string): string {

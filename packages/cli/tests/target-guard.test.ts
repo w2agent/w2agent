@@ -1,7 +1,7 @@
 import { channel } from "node:diagnostics_channel";
 import dns from "node:dns";
 import http from "node:http";
-import type { AddressInfo } from "node:net";
+import net, { type AddressInfo } from "node:net";
 import { fetchPage } from "@w2agent/core";
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { classifyEmptyCrawl } from "../src/commands/integrate.js";
@@ -35,6 +35,8 @@ async function guardFor(
 let server: http.Server;
 let port: number;
 let requests: string[] = [];
+/** TCP connections, also those that send no request. */
+let connections = 0;
 beforeAll(async () => {
   server = http.createServer((request, response) => {
     requests.push(`${request.headers.host}${request.url}`);
@@ -43,10 +45,14 @@ beforeAll(async () => {
     if (request.url === "/hop") response.writeHead(302, { location: `http://10.0.0.9:${port}/` });
     response.end("<title>T</title>");
   });
+  server.on("connection", () => connections++);
   await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
   port = (server.address() as AddressInfo).port;
 });
 afterAll(() => server.close());
+
+/** A server can see a connection a moment after the client has given it up. */
+const settle = () => new Promise((done) => setTimeout(done, 50));
 
 /** What the operating system answers when fetch connects: every *.test name is this machine. */
 const original = dns.lookup;
@@ -63,6 +69,7 @@ const notices = vi.spyOn(console, "error").mockImplementation(() => {});
 afterEach(() => {
   for (const guard of guards.splice(0)) guard.stop();
   requests = [];
+  connections = 0;
   notices.mockClear();
   dns.lookup = original;
 });
@@ -176,13 +183,18 @@ describe("publicSiteGuard at connect time", () => {
     expect(requests).toHaveLength(1);
   });
 
-  it("sends nothing when the name changes to a private address after the check", async () => {
+  it("opens no connection when the name changes to a private address after the check", async () => {
     connectToLoopback();
     const guard = await guardFor("https://site.test/");
     expect(await guard?.(`http://other.test:${port}/`)).toBe(true);
     expect((await page("other.test", guard)).status).toBe(0);
     expect((await page("site.test", guard)).status).toBe(0);
     expect(requests).toEqual([]);
+    await settle();
+    expect(connections).toBe(0);
+    expect(notices).toHaveBeenCalledExactlyOnceWith(
+      expect.stringContaining("--allow-host other.test"),
+    );
   });
 
   it("sends nothing when the first lookup fails and the second gives a private address", async () => {
@@ -201,6 +213,65 @@ describe("publicSiteGuard at connect time", () => {
     answer = PUBLIC;
     expect((await page("site.test", guard)).status).toBe(0);
     expect(requests).toEqual([]);
+  });
+
+  it("connects to an intranet site only at its first address and the ports of a site", async () => {
+    connectToLoopback();
+    let others = 0;
+    const other = http.createServer((_, response) => response.end());
+    other.on("connection", () => others++);
+    await new Promise<void>((done) => other.listen(0, "127.0.0.1", done));
+    const otherPort = (other.address() as AddressInfo).port;
+    try {
+      const start = `http://intranet.test:${port}/`;
+      const guard = await guardFor(start, [], async () => [{ address: "127.0.0.1" }]);
+      expect((await page("intranet.test", guard)).status).toBe(200);
+      expect(connections).toBe(1);
+      const elsewhere = await fetchPage(`http://intranet.test:${otherPort}/`, {
+        timeout: 2_000,
+        userAgent: "test",
+        // The URL check refuses this port too. Without it, only the address rule stands before the
+        // connection.
+        isAllowedTarget: Object.assign(() => true, { isAllowedAddress: guard?.isAllowedAddress }),
+      });
+      expect(elsewhere.status).toBe(0);
+      await settle();
+      expect(others).toBe(0);
+
+      const moved = await guardFor(start, [], async () => [{ address: "10.0.0.1" }]);
+      expect((await page("intranet.test", moved)).status).toBe(0);
+      await settle();
+      expect(connections).toBe(1);
+    } finally {
+      other.close();
+    }
+  });
+
+  it("keeps a request through the proxy of the environment, also on this machine", async () => {
+    connectToLoopback();
+    let tunnels = 0;
+    const proxy = http.createServer().on("connect", (_request, socket) => {
+      tunnels++;
+      const upstream = net.connect(port, "127.0.0.1", () => {
+        socket.write("HTTP/1.1 200 Connection Established\r\n\r\n");
+        upstream.pipe(socket);
+        socket.pipe(upstream);
+      });
+    });
+    await new Promise<void>((done) => proxy.listen(0, "127.0.0.1", done));
+    // The engine reads these from the process, and undici reads the lower case names first.
+    vi.stubEnv("NODE_USE_ENV_PROXY", "1");
+    vi.stubEnv("http_proxy", `http://127.0.0.1:${(proxy.address() as AddressInfo).port}`);
+    vi.stubEnv("no_proxy", "");
+    try {
+      const guard = await guardFor("https://site.test/", [], resolve, process.env);
+      expect((await page("other.test", guard)).status).toBe(200);
+      expect(tunnels).toBe(1);
+      expect(notices).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+      proxy.close();
+    }
   });
 
   it("allows an IPv6 host with and without brackets", async () => {
@@ -361,10 +432,13 @@ describe("integrate after an empty crawl", () => {
   it("does not follow the site to a private host when it looks for the reason", async () => {
     connectToLoopback();
     const seen: string[] = [];
-    const isAllowedTarget = async (url: string) => {
-      seen.push(url);
-      return !url.includes("10.0.0.9");
-    };
+    const isAllowedTarget = Object.assign(
+      async (url: string) => {
+        seen.push(url);
+        return !url.includes("10.0.0.9");
+      },
+      { isAllowedAddress: (address: string) => address === "127.0.0.1" },
+    );
     await classifyEmptyCrawl(`http://site.test:${port}/hop`, 2_000, isAllowedTarget);
     expect(seen).toContain(`http://10.0.0.9:${port}/`);
   });

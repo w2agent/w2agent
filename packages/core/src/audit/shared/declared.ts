@@ -7,8 +7,19 @@ import { guardedFetch, MAX_TEXT_BYTES, readBodyCappedDetailed } from "../../shar
 import { parseOnce } from "../../shared/html-parser.js";
 import { parseLinkHeader } from "../../shared/link-header.js";
 import { readDeclaredOpenapi } from "../../shared/openapi.js";
-import { isMetadataHost, isPrivateHost } from "../../shared/url-policy.js";
-import type { AuditOptions, FetchedPage, SiteMetadata } from "../types.js";
+import {
+  canonicalHost,
+  isMetadataHost,
+  isPrivateHost,
+  isPublicAddress,
+} from "../../shared/url-policy.js";
+import type {
+  AddressRule,
+  AuditOptions,
+  FetchedPage,
+  SiteMetadata,
+  TargetGuard,
+} from "../types.js";
 import { parseJsonObject } from "./json.js";
 
 const MAX_OPENAPI_TARGETS = 5;
@@ -55,13 +66,29 @@ export function lazyBudget(ms = DECLARED_BUDGET_MS): () => AbortSignal {
   };
 }
 
+/** One function for all private sites, so that their guards share one connection pool. */
+const allButMetadata: AddressRule = (address) => !isMetadataHost(address);
+
 /**
  * The guard for declared addresses when the caller gives none. The addresses come from the
  * website. A user who audits a private site works on that network.
+ *
+ * A public-looking host name can resolve to a private address (split-horizon DNS). Without a guard
+ * the crawl already reaches the audited host name at any address, so its declared addresses may
+ * too, but not at a metadata address. Every other host name needs a public address. That rule
+ * depends on the site, so each such guard has its own connection pool.
  */
-export function defaultGuard(baseUrl: string): (url: string) => boolean {
-  const isRefused = isPrivateHost(new URL(baseUrl).hostname) ? isMetadataHost : isPrivateHost;
-  return (url) => !isRefused(new URL(url).hostname);
+export function defaultGuard(baseUrl: string): TargetGuard {
+  const { hostname } = new URL(baseUrl);
+  const isPrivateSite = isPrivateHost(hostname);
+  const isRefused = isPrivateSite ? isMetadataHost : isPrivateHost;
+  const siteHost = canonicalHost(hostname);
+  const publicOrSiteHost: AddressRule = (address, target) =>
+    isPublicAddress(address) ||
+    (canonicalHost(target.hostname) === siteHost && !isMetadataHost(address));
+  return Object.assign((url: string) => !isRefused(new URL(url).hostname), {
+    isAllowedAddress: isPrivateSite ? allButMetadata : publicOrSiteHost,
+  });
 }
 
 /** For the checks that a declared API file can satisfy. */

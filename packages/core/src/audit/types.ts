@@ -227,6 +227,27 @@ export interface Check {
   ) => CheckResult | Promise<CheckResult>;
 }
 
+/**
+ * Which IP addresses a connection may go to. `address` is in canonical form (`canonicalHost`): IPv4
+ * inside IPv6 is IPv4. `target` is the host name and port of the request. A rule must give the same
+ * answer for the same input while it lives: a connection that is kept alive is not asked again.
+ *
+ * With the environment proxy on (`isEnvProxyOn`), requests of a guard with a rule go through the
+ * proxy, and the rule is asked only for direct routes (NO_PROXY).
+ */
+export type AddressRule = (address: string, target: { hostname: string; port: number }) => boolean;
+
+/**
+ * Decides which URLs an audit may fetch, and through `isAllowedAddress` which addresses it may
+ * connect to. A guard without that property reaches public addresses only (`isPublicAddress`), and
+ * never uses a proxy. With the environment proxy on, a guard with the property does: see
+ * `AddressRule`.
+ */
+export interface TargetGuard {
+  (url: string): boolean | Promise<boolean>;
+  readonly isAllowedAddress?: AddressRule;
+}
+
 export interface AuditOptions {
   maxPages: number;
   timeout: number; // ms per request
@@ -246,9 +267,10 @@ export interface AuditOptions {
   allowedOffOriginHosts?: string[];
   /**
    * Gate applied to every audit fetch target and each redirect hop. Returning
-   * false (or throwing) refuses the fetch. Unset = native fetch behaviour.
+   * false (or throwing) refuses the fetch. It also limits the addresses of each connection, see
+   * `TargetGuard`. Unset = no check.
    */
-  isAllowedTarget?: (url: string) => boolean | Promise<boolean>;
+  isAllowedTarget?: TargetGuard;
 }
 
 export const DEFAULT_OPTIONS: AuditOptions = {

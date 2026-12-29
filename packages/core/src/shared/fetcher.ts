@@ -6,6 +6,9 @@ import {
 } from "../audit/errors.js";
 import { type ChallengeVendor, detectChallenge } from "../audit/shared/challenge.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
+import { connectionFetch, TargetNotAllowedError } from "./connection.js";
+
+export { TargetNotAllowedError };
 
 export const MAX_HTML_BYTES = 2 * 1024 * 1024; // 2 MB
 export const MAX_TEXT_BYTES = 1 * 1024 * 1024; // 1 MB
@@ -62,16 +65,6 @@ const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve,
 
 export type IsAllowedTarget = NonNullable<AuditOptions["isAllowedTarget"]>;
 
-export class TargetNotAllowedError extends Error {
-  constructor(
-    readonly url: string,
-    reason: string,
-  ) {
-    super(`Fetch target not allowed: ${url} (${reason})`);
-    this.name = "TargetNotAllowedError";
-  }
-}
-
 const MAX_REDIRECTS = 20;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 
@@ -83,6 +76,17 @@ const BODY_HEADERS = [
   "content-language",
   "content-location",
 ];
+
+/** Unlike `new Headers`, this keeps the case of the other names, as they are sent. */
+function withoutHeaders(
+  headers: NonNullable<RequestInit["headers"]>,
+  names: string[],
+): RequestInit["headers"] {
+  const isKept = ([name]: string[]) => !names.includes(name.toLowerCase());
+  return Symbol.iterator in headers
+    ? ([...headers].filter(isKept) as [string, string][])
+    : (Object.fromEntries(Object.entries(headers).filter(isKept)) as Record<string, string>);
+}
 
 function untilAborted<T>(promise: Promise<T>, signal: AbortSignal | null | undefined): Promise<T> {
   if (!signal) return promise;
@@ -119,15 +123,22 @@ async function assertAllowedTarget(
   if (!allowed) throw new TargetNotAllowedError(url, "refused by isAllowedTarget");
 }
 
+/**
+ * `fetch` with the checks of `isAllowedTarget`, on the engine's own connections. Give a body as a
+ * string or as bytes: a global `FormData` is not recognised, and the `Response` is not an instance
+ * of the global one.
+ */
 export async function guardedFetch(
   url: string,
   init: RequestInit = {},
   isAllowedTarget?: IsAllowedTarget,
 ): Promise<Response> {
-  if (!isAllowedTarget) return fetch(url, init);
+  if (!isAllowedTarget) return connectionFetch(url, init);
 
   await assertAllowedTarget(url, isAllowedTarget, init.signal);
-  if ((init.redirect ?? "follow") !== "follow") return fetch(url, init);
+  if ((init.redirect ?? "follow") !== "follow") {
+    return connectionFetch(url, init, isAllowedTarget);
+  }
 
   let current = url;
   let method = (init.method ?? "GET").toUpperCase();
@@ -136,13 +147,11 @@ export async function guardedFetch(
   let redirects = 0;
 
   while (true) {
-    const response = await fetch(current, {
-      ...init,
-      method,
-      body,
-      headers,
-      redirect: "manual",
-    });
+    const response = await connectionFetch(
+      current,
+      { ...init, method, body, headers, redirect: "manual" },
+      isAllowedTarget,
+    );
     const location = response.headers.get("location");
     if (!REDIRECT_STATUSES.has(response.status) || location === null) return response;
 
@@ -174,9 +183,7 @@ export async function guardedFetch(
       stripped.push(...BODY_HEADERS);
     }
     if (stripped.length > 0 && headers !== undefined) {
-      const kept = new Headers(headers);
-      for (const name of stripped) kept.delete(name);
-      headers = kept;
+      headers = withoutHeaders(headers, stripped);
     }
     current = next;
   }

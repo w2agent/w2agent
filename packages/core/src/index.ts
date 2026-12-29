@@ -23,6 +23,7 @@ export type { ChallengeVendor } from "./audit/shared/challenge.js";
 export { detectChallenge } from "./audit/shared/challenge.js";
 export { formatEdgeEvidenceLine, summarizeEdgeEvidence } from "./audit/shared/edge-evidence.js";
 export type {
+  AddressRule,
   AuditOptions,
   AuditReport,
   AuditWarning,
@@ -40,6 +41,7 @@ export type {
   ParsedOpenAPISpec,
   Severity,
   SiteMetadata,
+  TargetGuard,
   TopIssue,
 } from "./audit/types.js";
 export {
@@ -95,6 +97,7 @@ export { DEFAULT_GENERATE_OPTIONS } from "./generate/types.js";
 export { generateWebMcp } from "./generate/webmcp.js";
 export { COMMAND_URL_PLACEHOLDER, commandUrl } from "./shared/command-url.js";
 export { loadConfig, mergeConfigWithOptions } from "./shared/config.js";
+export { isEnvProxyOn } from "./shared/connection.js";
 export type { IsAllowedTarget } from "./shared/fetcher.js";
 export { fetchPage, fetchText, guardedFetch, TargetNotAllowedError } from "./shared/fetcher.js";
 export { parseHTML } from "./shared/html-parser.js";
@@ -134,7 +137,12 @@ export {
 export { executeInstallPlan, formatInstallSummary } from "./install/executor.js";
 export { planInstall } from "./install/planner.js";
 export type { InstallAction, InstallActionType, InstallPlan } from "./install/types.js";
-export { canonicalHost, isMetadataHost, isPrivateHost } from "./shared/url-policy.js";
+export {
+  canonicalHost,
+  isMetadataHost,
+  isPrivateHost,
+  isPublicAddress,
+} from "./shared/url-policy.js";
 export type { SiteTypeCheckAdapter } from "./site-types/checks.js";
 export { getSiteTypeChecks, registerSiteTypeChecks } from "./site-types/checks.js";
 export { ecommerceDetector } from "./site-types/ecommerce.js";

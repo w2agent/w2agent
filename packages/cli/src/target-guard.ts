@@ -1,7 +1,14 @@
 import { subscribe, unsubscribe } from "node:diagnostics_channel";
 import { lookup } from "node:dns/promises";
 import type { Socket } from "node:net";
-import { type AuditOptions, canonicalHost, isMetadataHost, isPrivateHost } from "@w2agent/core";
+import {
+  type AddressRule,
+  type AuditOptions,
+  canonicalHost,
+  isEnvProxyOn,
+  isMetadataHost,
+  isPrivateHost,
+} from "@w2agent/core";
 
 export type TargetGuard = NonNullable<AuditOptions["isAllowedTarget"]> & { stop(): void };
 
@@ -15,12 +22,9 @@ interface Connected {
 /** Connections to a proxy. fetch sends each request for a site through one of them. */
 const proxySockets = new WeakSet<object>();
 
-/** The proxies that Node's fetch uses. Node reads these variables only when it is told to. */
+/** The proxies that the engine uses, and Node's fetch where it supports this. */
 function activeProxies(env: NodeJS.ProcessEnv): string[] {
-  const enabled =
-    env.NODE_USE_ENV_PROXY === "1" ||
-    [...process.execArgv, env.NODE_OPTIONS ?? ""].some((arg) => arg.includes("--use-env-proxy"));
-  if (!enabled) return [];
+  if (!isEnvProxyOn(env)) return [];
   return [env.http_proxy ?? env.HTTP_PROXY, env.https_proxy ?? env.HTTPS_PROXY].flatMap((value) => {
     try {
       return value ? [endpoint(new URL(value))] : [];
@@ -41,8 +45,9 @@ function endpoint({ hostname, port, protocol }: Connected["connectParams"]): str
  * these addresses are allowed too, for that name and the ports of a site only: the owner of any name
  * can make it private. Never an address where cloud machines keep credentials, unless the user
  * allowed the host.
- * Each request is checked by name, and each connection by the address that it really has, because a
- * name can change its answer in between.
+ * Each request is checked by name. A name can change its answer after that, so the engine asks
+ * `isAllowedAddress` about each address before it connects, and each connection is checked once more
+ * by the address that it really has. That second check also covers other fetches of the process.
  *
  * No guard when the start is a private address or localhost: the user works on that network. With a
  * metadata address as start, only that address is allowed. A DNS
@@ -119,5 +124,13 @@ export async function publicSiteGuard(
     if (!isAllowed) refuse(hostname);
     return isAllowed;
   };
-  return Object.assign(guard, { stop: () => void unsubscribe(CONNECTED, onConnected) });
+  const isAllowedAddress: AddressRule = (address, { hostname, port }) => {
+    const isAllowed = mayReach(hostname, String(port), address);
+    if (!isAllowed) refuse(hostname);
+    return isAllowed;
+  };
+  return Object.assign(guard, {
+    isAllowedAddress,
+    stop: () => void unsubscribe(CONNECTED, onConnected),
+  });
 }

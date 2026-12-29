@@ -91,12 +91,15 @@ async function crawlWithPointer(target: string) {
     maxPages: 1,
     timeout: 2_000,
     requestDelay: 0,
-    isAllowedTarget: async (url) => {
-      asked.push(url);
-      const isAllowed = await guard(url);
-      allowed.set(url, isAllowed);
-      return isAllowed;
-    },
+    isAllowedTarget: Object.assign(
+      async (url: string) => {
+        asked.push(url);
+        const isAllowed = await guard(url);
+        allowed.set(url, isAllowed);
+        return isAllowed;
+      },
+      { isAllowedAddress: guard.isAllowedAddress },
+    ),
   });
   expect(requests).toContain(`site.test:${port}/`);
   expect(asked).toContain(target);

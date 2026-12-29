@@ -55,6 +55,7 @@
     "parse5": "^8.1.1",
     "parse5-htmlparser2-tree-adapter": "^8.0.2",
     "robots-parser": "^3.0.1",
+    "undici": "^7.30.5",
     "yaml": "^2.7.0"
   },
   "devDependencies": {
