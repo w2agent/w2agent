@@ -339,7 +339,10 @@ export interface CrawlResult {
   totalUrlsFound: number;
   /** Pages that were selected but not read, because the site answers too slowly. */
   unreadPages?: number;
-  /** Unread pages, and those with no answer or a temporary error. A stored copy can still be right. */
+  /**
+   * Unread pages, those of the sitemap fallback too, and pages with no answer or a temporary error.
+   * A stored copy of them can still be right.
+   */
   unansweredUrls?: string[];
 }
 
@@ -804,10 +807,8 @@ async function fillFromSitemap(
       pages.push(page);
     }
   }
+  if (!isPast(end)) return;
+  for (const u of left) unanswered.add(u);
   // These pages stand in for selected ones, so they count only when no selected page is unread.
-  if (!isPast(end) || unread.size > 0) return;
-  for (const u of left) {
-    unread.add(u);
-    unanswered.add(u);
-  }
+  if (unread.size === 0) for (const u of left) unread.add(u);
 }

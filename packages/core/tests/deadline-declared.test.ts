@@ -244,7 +244,8 @@ describe("the limits of a run", () => {
         crawlSite(SITE, { ...DEFAULT_OPTIONS, maxPages: 10, pageDeadline: start + 40_000 }),
     );
     expect(value?.unreadPages).toBe(9);
-    expect(value?.unansweredUrls).toHaveLength(9);
+    // A caller with stored pages must still learn about those of the fallback.
+    expect(value?.unansweredUrls).toHaveLength(9 + 5);
   });
 
   it("do not count a page that the fallback reads after the 120 s", async () => {
