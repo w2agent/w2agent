@@ -28,7 +28,7 @@ A review before the release found places where a cloned repository, an audited w
 - `plainText` removes control and bidirectional characters. JSON keeps the value and writes them as `\uXXXX`.
 - The GitHub Action updates a comment only when its text starts with the marker and a bot or the owner of the token wrote it.
 - A config file sets only the five documented keys of `audit`. Other keys are named on stderr. A warning is not part of the JSON report.
-- `runAudit`, `crawlSite`, `probeSiteMetadata` and `runGenerate` use `defaultGuard` for the start address when the caller gives no guard. A guard that allows everything switches it off. A local start site keeps its access to the network, except to metadata addresses. In the CLI, `--allow-host` with such an address allows them.
+- `runAudit`, `crawlSite`, `probeSiteMetadata` and `runGenerate` use `defaultGuard` for the start address when the caller gives no guard. A guard that allows everything switches it off. A local start site keeps its access to the network, except to metadata addresses. In the CLI, `--allow-host` opens only the host that it names; the other metadata addresses stay closed (corrected in cd10678, the first version opened all).
 
 ## Tests
 

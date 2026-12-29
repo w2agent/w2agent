@@ -50,7 +50,7 @@ Without a guard, `runAudit`, `crawlSite`, `probeSiteMetadata` and `runGenerate` 
 const everything = Object.assign(() => true, { isAllowedAddress: () => true });
 ```
 
- A proxy from the environment (`NODE_USE_ENV_PROXY=1`) looks up names itself: a guard without a rule never uses it, and a guard with a rule uses it without the address check.
+A proxy from the environment (`NODE_USE_ENV_PROXY=1`) looks up names itself: a guard without a rule never uses it, and a guard with a rule uses it without the address check.
 
 Source: https://github.com/w2agent/w2agent
 
