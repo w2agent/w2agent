@@ -1,0 +1,274 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { generateFaq } from "../src/generate/faq.js";
+import { fieldText, jsonLength } from "../src/generate/field-text.js";
+import { htmlToMarkdown, siteBudget } from "../src/generate/html-to-markdown.js";
+import { generateMcpServer } from "../src/generate/mcp-server.js";
+import type { GenerateContext, GeneratedFile } from "../src/generate/types.js";
+import { generateWebMcp } from "../src/generate/webmcp.js";
+import { runGenerate } from "../src/index.js";
+import { parseOpenAPISpec } from "../src/shared/openapi.js";
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+  vi.restoreAllMocks();
+});
+
+const URL = "https://a.test/";
+const SIZE = 200_000;
+/** Every C0 control except tab and newline, DEL, and the C1 controls. */
+const isControl = (code: number) => (code < 32 && code !== 9 && code !== 10) || code >= 127;
+const CONTROLS = String.fromCharCode(...[...Array(160).keys()].filter(isControl));
+const fill = (text: string, size = SIZE) => text.repeat(Math.ceil(size / text.length));
+const numbered = (make: (i: number) => string, count: number) =>
+  Array.from({ length: count }, (_, i) => make(i)).join("");
+
+const total = (files: GeneratedFile[]) => files.reduce((sum, { size }) => sum + size, 0);
+const context = (html: string, pages = 1) => {
+  const budget = siteBudget();
+  return {
+    baseUrl: "https://a.test",
+    pages: Array.from({ length: pages }, (_, i) =>
+      htmlToMarkdown(html.replaceAll("PAGE", String(i)), `${URL}p${i}`, {}, budget),
+    ),
+    rawPages: [],
+    metadata: {},
+  } as unknown as GenerateContext;
+};
+
+async function generate(body: string) {
+  vi.stubGlobal("fetch", async (input: string) => {
+    if (new globalThis.URL(input).pathname !== "/") return new Response("", { status: 404 });
+    return new Response(`<title>Home</title><p>Some words.</p>${body}`, {
+      headers: { "content-type": "text/html" },
+    });
+  });
+  const { files } = await runGenerate(URL, {
+    formats: ["llms-txt", "full", "markdown", "faq", "schema-org", "mcp-server", "webmcp"],
+  });
+  return files;
+}
+
+describe("form text that a site makes long", () => {
+  const long = fill("<");
+  it.each([
+    ["name", `<input required name="${long}">`],
+    ["label", `<input name=q aria-label="${long}">`],
+    ["label element", `<input name=q id=x><label for=x>${fill("&lt;")}</label>`],
+    ["type", `<input name=q type="${long}">`],
+    ["option", `<select name=q><option value="${long}"><option value=a></select>`],
+    ["pattern", `<input name=q pattern="${long}" min="${long}" max="${long}">`],
+  ])("%s: the files stay small", async (_name, control) => {
+    const files = await generate(`<form action=/s method=post>${control}</form>`);
+    expect(total(files)).toBeLessThan(250_000);
+  });
+
+  it.each([
+    ["action", `<form action="/s${long}"><input name=q></form>`],
+    ["form name and id", `<form action=/s name="${long}" id="${long}"><input name=q></form>`],
+  ])("%s: the files stay small", async (_name, form) => {
+    expect(total(await generate(form))).toBeLessThan(250_000);
+  });
+
+  it("offers a form without its long options, and cuts its labels", () => {
+    const [form] =
+      htmlToMarkdown(
+        `<form action=/s><select name=q aria-label="${long}"><option value="${long}"><option value=a></select></form>`,
+        URL,
+      ).forms ?? [];
+    expect(form.fields[0].options).toEqual(["a"]);
+    expect(form.fields[0].label).toBe("<".repeat(1_000));
+  });
+
+  it("does not offer a form when it cannot name one of its controls", () => {
+    const html = `<form action=/s><input name=q><input name="${"n".repeat(1_001)}"></form><form action=/t><input name="${"n".repeat(1_000)}"></form>`;
+    expect(htmlToMarkdown(html, URL).forms?.map((form) => form.action)).toEqual(["/t"]);
+  });
+});
+
+describe("many forms", () => {
+  const named = (text: string) => (i: number) =>
+    `<form method=post action="/PAGE/${i}"><input required name="${i}${text.repeat(900)}"></form>`;
+  it.each([
+    ["names of <", named("<")],
+    ["names of quotes", named("&quot;")],
+    ["short names", (i: number) => `<form method=post action=/PAGE/${i}><input name=b></form>`],
+    [
+      "long actions",
+      (i: number) => `<form method=post action="/PAGE/${i}${"'".repeat(1_900)}"><input name=b>`,
+    ],
+  ])("%s: the tools stay within their limits", (_name, form) => {
+    const ctx = context(
+      `${numbered(form, 400).replaceAll("<input name=b>", "<input name=b></form>")}`,
+      12,
+    );
+    const webmcp = generateWebMcp(ctx);
+    expect(webmcp).toHaveLength(2);
+    expect(total(webmcp)).toBeLessThan(8_100_000);
+    for (const target of [undefined, "vercel", "cf"] as const) {
+      const code = generateMcpServer(ctx, target as never).filter(
+        ({ filename }) => !filename.includes("/data/"),
+      );
+      expect(total(code), String(target)).toBeLessThan(15_100_000);
+    }
+  });
+
+  it("leaves out only the forms that do not fit", () => {
+    const wide = `<form action=/wide method=post>${numbered((i) => `<input name="${i}${"<".repeat(900)}">`, 900)}</form>`;
+    const ctx = context(`${wide}<form action=/small method=post><input name=q></form>`);
+    expect(ctx.pages[0].forms).toHaveLength(2);
+    const [html, script] = generateWebMcp(ctx);
+    expect(html.content).toContain('action="/small"');
+    expect(script.content).toContain("/small");
+    expect(html.content).not.toContain('action="/wide"');
+  });
+});
+
+describe("control characters in page text", () => {
+  const text = fill(CONTROLS);
+  it.each([
+    ["code", `<pre>x${text}</pre>`],
+    ["heading", `<h1>x${text}</h1>`],
+    ["table", `<table><tr><td>x${text}</table>`],
+    ["title", `<title>x${text}</title>`],
+    [
+      "answer",
+      `<p>frequently asked</p><dl><dt>What is this page?<dd>It is a page of words.${text}`,
+    ],
+    [
+      "answer in JSON-LD",
+      `<p>frequently asked</p><script type="application/ld+json">${JSON.stringify({
+        "@type": "FAQPage",
+        mainEntity: [
+          {
+            "@type": "Question",
+            name: "What is this page?",
+            acceptedAnswer: { text: `It is a page of words.${text}` },
+          },
+        ],
+      })}</script>`,
+    ],
+  ])("%s: the files do not hold them", async (_name, body) => {
+    const files = await generate(body);
+    expect(total(files)).toBeLessThan(250_000);
+    for (const { filename, content } of files) {
+      expect(
+        [...content].some((c) => isControl(c.charCodeAt(0)) && c < "\u00a0"),
+        filename,
+      ).toBe(false);
+    }
+  });
+
+  it("are the only characters that text loses", () => {
+    const kept = 'a\tb\nc é \u00a0 一段 🚀 \u200b\u2028 \\ "';
+    expect(fieldText(kept)).toBe(kept);
+    expect(fieldText(`${CONTROLS}a${CONTROLS}`)).toBe("a");
+    expect(fieldText("🚀".repeat(3), 3)).toBe("🚀");
+    const { markdown } = htmlToMarkdown(`<pre><code>\tif (a) {\n\t}\n</code></pre>`, URL);
+    expect(markdown).toContain("\tif (a) {\n\t}");
+  });
+});
+
+describe("limits count what JSON writes", () => {
+  it("for the text of a site", () => {
+    const budget = { ...siteBudget(), markdown: 100_000 };
+    const pages = ['"', "\\", "一", "a"].map(
+      (c) =>
+        htmlToMarkdown(`<main><p>${c.repeat(30_000)}</p></main>`, URL, {}, { ...budget }).markdown,
+    );
+    expect(pages.map(jsonLength)).toEqual([60_000, 60_000, 90_000, 30_000]);
+    const shared = { ...budget };
+    const both = ['"', "a", "a", "a"].map(
+      (c) => htmlToMarkdown(`<main><p>${c.repeat(30_000)}</p></main>`, URL, {}, shared).markdown,
+    );
+    expect(both.map(jsonLength)).toEqual([60_000, 30_000, 0, 0]);
+  });
+
+  it("for the text of an API file", () => {
+    const get = { description: fill("\u0001", 300_000), parameters: [] };
+    const paths = Object.fromEntries([...Array(20).keys()].map((i) => [`/p${i}`, { get }]));
+    const spec = parseOpenAPISpec({ openapi: "3.0.0", paths }, `${URL}openapi.json`);
+    expect(JSON.stringify(spec).length).toBeLessThan(4_100_000);
+  });
+});
+
+describe("measuring costs no more than the limit", () => {
+  /** Characters that a call to `run` gives to JSON.stringify and to the control character filter. */
+  const measured = (run: () => unknown) => {
+    let characters = 0;
+    const stringify = JSON.stringify;
+    const replace = String.prototype.replace;
+    vi.spyOn(JSON, "stringify").mockImplementation((...args: unknown[]) => {
+      const text = stringify(...(args as Parameters<typeof stringify>));
+      characters += text?.length ?? 0;
+      return text;
+    });
+    vi.spyOn(String.prototype, "replace").mockImplementation(function (
+      this: string,
+      ...args: unknown[]
+    ) {
+      if (String(args[0]).includes("\\u007f-\\u009f")) characters += this.length;
+      return Reflect.apply(replace, this, args);
+    });
+    run();
+    vi.restoreAllMocks();
+    return characters;
+  };
+
+  it.each(["d", "\u0001"])("parameters that share one long description of %j", (char) => {
+    const parameters = Array.from({ length: 5_000 }, () => ({ $ref: "#/components/parameters/p" }));
+    const components = {
+      parameters: { p: { name: "p", in: "query", description: char.repeat(80_000) } },
+    };
+    const spec = {
+      openapi: "3.0.0",
+      paths: { "/small": { get: {} }, "/a": { get: { parameters } } },
+      components,
+    };
+    let result: ReturnType<typeof parseOpenAPISpec> = null;
+    const work = measured(() => {
+      result = parseOpenAPISpec(spec, `${URL}openapi.json`);
+    });
+    expect(work).toBeGreaterThan(1_000);
+    expect(work).toBeLessThan(5_000_000);
+    expect(JSON.stringify(result)).toContain('"path":"/small"');
+  });
+
+  it.each([
+    [
+      "a label in nested forms",
+      `${"<form action=/a><div></form>".repeat(200)}<input name=q aria-label="${fill("\u0001")}">`,
+    ],
+    [
+      "a line of control characters in nested lists",
+      `<main>${"<ul><li>".repeat(200)}${fill("\u0001")}</main>`,
+    ],
+  ])("%s", (_name, html) => {
+    expect(measured(() => htmlToMarkdown(html, URL))).toBeLessThan(10_000_000);
+  });
+
+  it("the FAQ of pages after the limit", () => {
+    const answer = fill("answer ", 3_000_000);
+    const html = `<dl><dt>What is this page?<dd>${answer}<dt>x<dd>y</dl>`;
+    const rawPages = Array.from({ length: 12 }, () => ({
+      url: URL,
+      status: 200,
+      html,
+      headers: {},
+    }));
+    const ctx = { rawPages } as unknown as GenerateContext;
+    expect(measured(() => generateFaq(ctx))).toBeLessThan(13_000_000);
+  });
+});
+
+it("tables inside tables: the text of the inner cells is not read again without a limit", () => {
+  const trim = String.prototype.trim;
+  let read = 0;
+  vi.spyOn(String.prototype, "trim").mockImplementation(function (this: string) {
+    read += this.length;
+    return Reflect.apply(trim, this, []);
+  });
+  htmlToMarkdown(`${"<table><tr><td>".repeat(120)}${" ".repeat(1_000_000)}`, URL);
+  vi.restoreAllMocks();
+  expect(read).toBeGreaterThan(1_000_000);
+  expect(read).toBeLessThan(60_000_000);
+});

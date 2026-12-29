@@ -1,15 +1,17 @@
 import { type HtmlNode, type HtmlQuery, type HtmlSelection, loadHtml } from "../shared/dom.js";
-import { fieldText } from "./field-text.js";
+import { fieldText, jsonLength, withoutControls } from "./field-text.js";
 import { normalizeFormMethod } from "./form-tools.js";
 import { oneLine } from "./markdown-text.js";
 import type { ExtractedForm, ExtractedFormField, PageMarkdown } from "./types.js";
 
 /**
- * Markdown lines up to a total length. Nested lists, tables and articles repeat the text inside
+ * Markdown lines up to a total length in JSON. Nested lists, tables and articles repeat the text inside
  * them, so without a limit a small page can produce more text than fits in memory.
  */
 class MarkdownLines {
   private readonly lines: string[] = [];
+  /** Characters of table cells that may still be read. Each table reads those of the tables inside it. */
+  cellTextLeft = 50_000_000;
   constructor(public left: number) {}
 
   get full(): boolean {
@@ -17,8 +19,14 @@ class MarkdownLines {
   }
 
   push(line: string): void {
-    this.left -= line.length + 1;
-    if (!this.full) this.lines.push(line);
+    if (line.length > this.left) {
+      this.left = -1;
+      return;
+    }
+    const text = withoutControls(line);
+    // Removed characters count too: nested elements can repeat a line that holds nothing else.
+    this.left -= jsonLength(text) + line.length - text.length + 2;
+    if (!this.full) this.lines.push(text);
   }
 
   toString(): string {
@@ -30,7 +38,7 @@ class MarkdownLines {
 const MIN_MARKDOWN_LIMIT = 4_000_000;
 
 /**
- * Characters that all pages of a site may still add. Every generator keeps the pages in memory and
+ * JSON bytes that all pages of a site may still add. Every generator keeps the pages in memory and
  * writes their text more than once, so a limit per page is not enough.
  */
 export interface SiteBudget {
@@ -39,7 +47,7 @@ export interface SiteBudget {
 }
 
 export function siteBudget(): SiteBudget {
-  return { markdown: 60_000_000, forms: 20_000_000 };
+  return { markdown: 15_000_000, forms: 5_000_000 };
 }
 
 export function htmlToMarkdown(
@@ -63,7 +71,7 @@ export function htmlToMarkdown(
   const mainContent = extractMainContent($);
   const limit = Math.min(Math.max(MIN_MARKDOWN_LIMIT, html.length * 2), budget.markdown);
   const markdown = convertToMarkdown($, mainContent, limit);
-  budget.markdown -= markdown.length;
+  budget.markdown -= jsonLength(markdown);
 
   return { url, title, description, markdown, forms };
 }
@@ -89,15 +97,23 @@ function groupByAttribute(
  * nested forms, otherwise multiply: every field repeats the label, every form the controls.
  * A page over the limit gets no forms, because a form that was not read to its end may be a login.
  */
-const MAX_FORM_DATA = 4_000_000;
+const MAX_FORM_DATA = 1_000_000;
 /** Reading a control costs something even when it adds no field. */
 const CONTROL_COST = 20;
+/** Longest name, label, option or other value of a control. The tools repeat each up to ten times. */
+const MAX_CONTROL_TEXT = 1_000;
+const MAX_ACTION = 2_000;
+
+/** A value that is cut would name something else, so one over the limit is left out. */
+function wholeValue(value: string | undefined): string | undefined {
+  return value && value.length > MAX_CONTROL_TEXT ? undefined : value;
+}
 
 function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undefined {
   const limit = Math.min(MAX_FORM_DATA, budget.forms);
   let dataLeft = limit;
   const charge = (value: unknown) => {
-    dataLeft -= JSON.stringify(value).length;
+    dataLeft -= Buffer.byteLength(JSON.stringify(value));
   };
   const forms: ExtractedForm[] = [];
   const controls = "input, select, textarea";
@@ -108,7 +124,7 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
   const labelText = (id: string): string => {
     let text = labelTexts.get(id);
     if (text === undefined) {
-      text = $(labelsById.get(id)).text().trim();
+      text = fieldText($(labelsById.get(id)).text().trim(), MAX_CONTROL_TEXT);
       labelTexts.set(id, text);
     }
     return text;
@@ -118,7 +134,7 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
     if (dataLeft < 0) return false;
     const $form = $(el);
     const action = $form.attr("action");
-    if (!action) return;
+    if (!action || action.length > MAX_ACTION) return;
     const method = normalizeFormMethod($form.attr("method"));
     if (!method) return;
 
@@ -143,6 +159,7 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
       charge(value);
       field.options.push(value);
     };
+    let isWhole = true;
     let hasPassword = false;
     let hasRequiredFile = false;
     const formId = $form.attr("id");
@@ -155,17 +172,27 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
         const $input = $(input);
         const name = $input.attr("name");
         const type = (
-          $input.attr("type") ||
+          wholeValue($input.attr("type")) ||
           ($input.is("textarea") ? "textarea" : $input.is("select") ? "select" : "text")
         ).toLowerCase();
         if (type === "password") hasPassword = true;
         if (type === "file" && $input.attr("required") !== undefined) hasRequiredFile = true;
         if (!name || type === "hidden" || type === "submit") return;
+        // The form does not work without this control, and its name cannot be cut.
+        if (wholeValue(name) === undefined) {
+          isWhole = false;
+          return false;
+        }
 
         const required = $input.attr("required") !== undefined;
+        const value = wholeValue($input.attr("value") ?? "on");
+        if (value === undefined && (type === "radio" || type === "checkbox")) {
+          if (required) isWhole = false;
+          return;
+        }
         const existing = byName.get(name);
         if (existing) {
-          const value = $input.attr("value") ?? "on";
+          if (value === undefined) return;
           if (existing.type === type && type === "radio") {
             addOption(existing, value);
             if (required) existing.required = true;
@@ -184,11 +211,11 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
         const field: ExtractedFormField = { name, type, required };
 
         if (type === "radio") {
-          field.options = [$input.attr("value") ?? "on"];
+          field.options = [value ?? "on"];
           addField(field);
           return;
         }
-        if (type === "checkbox") field.value = $input.attr("value") ?? "on";
+        if (type === "checkbox") field.value = value;
 
         const id = $input.attr("id");
         if (id) {
@@ -197,23 +224,23 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
         }
         if (!field.label) {
           const ariaLabel = $input.attr("aria-label");
-          if (ariaLabel) field.label = ariaLabel;
+          if (ariaLabel) field.label = fieldText(ariaLabel, MAX_CONTROL_TEXT);
         }
 
         if ($input.is("select")) {
           const options: string[] = [];
           $input.find("option").each((_, opt) => {
-            const val = $(opt).attr("value");
+            const val = wholeValue($(opt).attr("value"));
             if (val) options.push(val);
           });
           if (options.length > 0) field.options = options;
         }
 
-        const pattern = $input.attr("pattern");
+        const pattern = wholeValue($input.attr("pattern"));
         if (pattern) field.pattern = pattern;
-        const min = $input.attr("min");
+        const min = wholeValue($input.attr("min"));
         if (min) field.min = min;
-        const max = $input.attr("max");
+        const max = wholeValue($input.attr("max"));
         if (max) field.max = max;
         const maxlength = $input.attr("maxlength");
         if (maxlength) field.maxlength = parseInt(maxlength, 10);
@@ -226,14 +253,15 @@ function extractForms($: HtmlQuery, budget: SiteBudget): ExtractedForm[] | undef
       fields.push({ name: "", type: "file", required: true });
     }
 
-    if (fields.length > 0 && !hasPassword) {
-      const formName = $form.attr("name");
-      charge([action, formId, formName]);
+    if (isWhole && fields.length > 0 && !hasPassword) {
+      const formName = wholeValue($form.attr("name"));
+      const ownId = wholeValue(formId);
+      charge([action, ownId, formName]);
       forms.push({
         action,
         method,
         fields,
-        ...(formId ? { id: formId } : {}),
+        ...(ownId ? { id: ownId } : {}),
         ...(formName ? { name: formName } : {}),
       });
     }
@@ -412,12 +440,15 @@ function processNode(
         const rows: string[][] = [];
         let left = lines.left;
         $el.find("tr").each((_, tr: any) => {
-          if (left < 0) return false;
+          if (left < 0 || lines.cellTextLeft < 0) return false;
           const cells: string[] = [];
           $(tr)
             .find("th, td")
             .each((_, cell: any) => {
-              const text = $(cell).text().trim();
+              const raw = $(cell).text();
+              lines.cellTextLeft -= raw.length;
+              if (lines.cellTextLeft < 0) return false;
+              const text = raw.trim();
               left -= text.length + 3;
               if (left < 0) return false;
               cells.push(text);

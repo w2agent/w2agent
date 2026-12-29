@@ -5,6 +5,7 @@ import { isOriginAllowed } from "../shared/url-policy.js";
 import type { EcommerceArtifacts } from "./ecommerce.js";
 import { generateCommerceToolHandlers } from "./ecommerce.js";
 import { generateFaq } from "./faq.js";
+import { jsonLength } from "./field-text.js";
 import type { FormFieldSpec, FormToolSpec } from "./form-tools.js";
 import { formContractKey, formRequestUrl, formToolSpec } from "./form-tools.js";
 import { extractSiteInfo } from "./llms-txt.js";
@@ -86,6 +87,20 @@ export function generateMcpServer(
 }
 
 // --- Tool Detection ---
+
+/** Bytes that the form tools of a server may add. A form that does not fit is left out. */
+const MAX_FORM_TOOL_BYTES = 10_000_000;
+
+/** At least the bytes that a server template writes for a form: its schema, and its fields as JSON inside a string. */
+function formToolSize(action: string, requestUrl: string, spec: FormToolSpec): number {
+  let size = 900 + 2 * jsonLength(action) + jsonLength(requestUrl);
+  size += jsonLength(JSON.stringify(spec.fields));
+  for (const { name, label, options } of spec.fields) {
+    size += 80 + 2 * jsonLength(name) + jsonLength(label);
+    size += Buffer.byteLength(JSON.stringify(options ?? []));
+  }
+  return size;
+}
 
 const BUILTIN_TOOL_NAMES = [
   "list-pages",
@@ -244,6 +259,7 @@ export function detectTools(
   // attacker turn the generated MCP server into an SSRF / proxy surface.
   // Identical forms repeated across pages (a site-wide search box) become one tool.
   const seenForms = new Set<string>();
+  let formBytesLeft = MAX_FORM_TOOL_BYTES;
   for (const page of ctx.pages) {
     if (page.forms) {
       for (const form of page.forms) {
@@ -261,6 +277,9 @@ export function detectTools(
         const key = formContractKey(requestUrl, toolSpec);
         if (seenForms.has(key)) continue;
         seenForms.add(key);
+        const size = formToolSize(form.action, requestUrl, toolSpec);
+        if (size > formBytesLeft) continue;
+        formBytesLeft -= size;
         forms.push({
           ...form,
           method: toolSpec.method,

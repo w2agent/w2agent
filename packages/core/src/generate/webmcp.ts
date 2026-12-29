@@ -9,6 +9,12 @@ import {
 } from "./form-tools.js";
 import type { ExtractedFormField, GenerateContext, GeneratedFile } from "./types.js";
 
+/**
+ * Bytes of the two files. The escapes of HTML and scripts write one character as up to six, and an
+ * adapter writes the script once more. A form that does not fit is left out.
+ */
+const MAX_WEBMCP_BYTES = 8_000_000;
+
 interface FormWithPage {
   action: string;
   pageUrl: string;
@@ -411,6 +417,13 @@ function generateImperativeJs(forms: FormWithPage[], names: string[], baseUrl: s
   return lines.join("\n");
 }
 
+function writeFiles(forms: FormWithPage[], names: string[], baseUrl: string): GeneratedFile[] {
+  return [
+    makeFile("webmcp/declarative.html", generateDeclarativeHtml(forms, names)),
+    makeFile("webmcp/webmcp.js", generateImperativeJs(forms, names, baseUrl)),
+  ];
+}
+
 export function generateWebMcp(ctx: GenerateContext): GeneratedFile[] {
   // One tool per distinct form: a header search form repeated on every page is one tool.
   const forms: FormWithPage[] = [];
@@ -446,13 +459,22 @@ export function generateWebMcp(ctx: GenerateContext): GeneratedFile[] {
   const usedNames = new Set<string>();
   const names = forms.map((form, i) => inferToolName(form, i, usedNames));
 
-  const declarativeHtml = generateDeclarativeHtml(forms, names);
-  const imperativeJs = generateImperativeJs(forms, names, ctx.baseUrl);
+  const sizeOf = (files: GeneratedFile[]) => files.reduce((sum, { size }) => sum + size, 0);
+  const frame = sizeOf(writeFiles([], [], ctx.baseUrl));
+  let left = MAX_WEBMCP_BYTES;
+  const fits = forms.map((form, i) => {
+    const size = sizeOf(writeFiles([form], [names[i]], ctx.baseUrl)) - frame;
+    if (size > left) return false;
+    left -= size;
+    return true;
+  });
+  if (!fits.includes(true)) return [];
 
-  return [
-    makeFile("webmcp/declarative.html", declarativeHtml),
-    makeFile("webmcp/webmcp.js", imperativeJs),
-  ];
+  return writeFiles(
+    forms.filter((_, i) => fits[i]),
+    names.filter((_, i) => fits[i]),
+    ctx.baseUrl,
+  );
 }
 
 function makeFile(filename: string, content: string): GeneratedFile {

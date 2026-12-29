@@ -5,6 +5,7 @@ import {
   parseHTML,
   type TextWalkNode,
 } from "../shared/html-parser.js";
+import { jsonLength, withoutControls } from "./field-text.js";
 import type { GenerateContext } from "./types.js";
 
 export interface FaqEntry {
@@ -14,8 +15,8 @@ export interface FaqEntry {
 
 /** Nested elements each repeat the text inside them: this bounds the total for one page. */
 const MAX_PAGE_TEXT = 4_000_000;
-/** Characters of all entries of a site. */
-const MAX_SITE_TEXT = 20_000_000;
+/** JSON bytes of all entries of a site. Three files hold them. */
+const MAX_SITE_TEXT = 5_000_000;
 
 interface FaqPageSchema {
   "@context": "https://schema.org";
@@ -39,14 +40,20 @@ export function faqReader(): {
   return {
     entries,
     add(page, parsed) {
-      if (page.status !== 200 || !page.html) return;
+      if (page.status !== 200 || !page.html || siteTextLeft < 0) return;
       const kept: FaqEntry[] = [];
       for (const entry of deduplicateByQuestion(
         filterLowQualityEntries(extractFaqEntries(parsed)),
       )) {
-        siteTextLeft -= entry.question.length + entry.answer.length;
+        if (entry.question.length + entry.answer.length > siteTextLeft) {
+          siteTextLeft = -1;
+          break;
+        }
+        const question = withoutControls(entry.question);
+        const answer = withoutControls(entry.answer);
+        siteTextLeft -= jsonLength(question) + jsonLength(answer);
         if (siteTextLeft < 0) break;
-        kept.push(entry);
+        kept.push({ question, answer });
       }
       if (kept.length > 0) entries.set(page, kept);
     },
