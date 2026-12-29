@@ -547,6 +547,24 @@ describe("a run without a guard of the caller", () => {
     expect(escaped).toEqual([]);
   });
 
+  it("runGenerate does not follow a link of the homepage to a private address", async () => {
+    const inside = await serve();
+    names["inside.test"] = [["127.0.0.1"]];
+    names["site.test"] = [["127.0.0.1"]];
+    const site = await serve((req, res) => {
+      if (req.url === "/next") {
+        res.writeHead(302, { location: `http://inside.test:${inside.port}/` }).end();
+        return;
+      }
+      if (req.url !== "/") res.statusCode = 404;
+      res.setHeader("content-type", "text/html");
+      res.end(req.url === "/" ? '<h1>Site</h1><p>Some words.</p><a href="/next">Next</a>' : "");
+    });
+    await runGenerate(`http://site.test:${site.port}/`, { maxPages: 3 });
+    expect(site.requests.map(({ url }) => url)).toContain("/next");
+    expect(inside.connections).toBe(0);
+  });
+
   it.each(RUNS)("%s reaches the network from a local site", async (_, run) => {
     const { site, paths } = await leading();
     await run(`http://localhost:${site.port}/`, {});

@@ -30,7 +30,8 @@ A review before the release found places where a cloned repository, an audited w
 - A config file sets only the five documented keys of `audit`. Other keys are named on stderr. A warning is not part of the JSON report.
 - `runAudit`, `crawlSite`, `probeSiteMetadata` and `runGenerate` use `defaultGuard` for the start address when the caller gives no guard. A guard that allows everything switches it off. A local start site keeps its access to the network, except to metadata addresses. In the CLI, `--allow-host` opens only the host that it names; the other metadata addresses stay closed (corrected in cd10678, the first version opened all).
 
-- An existing file in a folder that takes no new file is written in place with `O_NOFOLLOW`. Windows has no such flag and reports the error.
+- An existing file in a folder that takes no new file is written in place with `O_NOFOLLOW`. Windows has no such flag and reports the error. Only the checked file is changed, and only if it has no second name (725389b).
+- For the default folder, the check covers the whole path to the output folder, so a link `w2agent-output/site` that leads outside is refused too (725389b).
 
 ## Review
 
