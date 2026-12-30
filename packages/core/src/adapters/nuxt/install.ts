@@ -1,7 +1,8 @@
-import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { join, relative, resolve, sep } from "node:path";
 import type { GeneratedFile } from "../../generate/types.js";
 import { guardInstallActions, hasWrittenCopy, willWrite } from "../../install/guard.js";
+import { readProjectFile } from "../../install/project-file.js";
 import type { InstallAction, InstallPlan } from "../../install/types.js";
 
 interface NuxtLayout {
@@ -18,7 +19,7 @@ interface NuxtLayout {
 function installedNuxtVersion(projectDir: string): { major: number; minor: number } | null {
   try {
     const pkg = JSON.parse(
-      readFileSync(join(projectDir, "node_modules", "nuxt", "package.json"), "utf-8"),
+      readProjectFile(projectDir, "node_modules/nuxt/package.json", { linkedOutside: true }) ?? "",
     );
     const match = String(pkg.version).match(/^(\d+)\.(\d+)/);
     return match ? { major: parseInt(match[1], 10), minor: parseInt(match[2], 10) } : null;
@@ -42,13 +43,12 @@ export function detectNuxtLayout(projectDir: string): NuxtLayout {
   const installed = installedNuxtVersion(projectDir);
   let version: number | null = installed?.major ?? null;
   const minor: number | null = installed?.minor ?? null;
-  const pkgPath = join(projectDir, "package.json");
-  if (version === null && existsSync(pkgPath)) {
+  if (version === null) {
     try {
-      const pkg = JSON.parse(readFileSync(pkgPath, "utf-8"));
+      const pkg = JSON.parse(readProjectFile(projectDir, "package.json") ?? "");
       const deps = { ...pkg.dependencies, ...pkg.devDependencies };
       const nuxtVer = deps.nuxt || deps.nuxt3;
-      if (nuxtVer) version = rangeMajor(String(nuxtVer));
+      if (nuxtVer) version = rangeMajor(String(nuxtVer).slice(0, 1_000));
     } catch {}
   }
 
@@ -57,13 +57,10 @@ export function detectNuxtLayout(projectDir: string): NuxtLayout {
     existsSync(join(projectDir, "server", "routes", "llms.txt.ts")) ||
     existsSync(join(projectDir, "server", "routes", "llms.txt.js"));
 
-  const middlewarePath = join(projectDir, "server", "middleware", "content-negotiation.ts");
-  const hasExistingMiddleware = existsSync(middlewarePath);
-  let hasW2agentMiddleware = false;
-  if (hasExistingMiddleware) {
-    const content = readFileSync(middlewarePath, "utf-8");
-    hasW2agentMiddleware = content.includes("w2agent") || content.includes("llms.txt");
-  }
+  const middlewarePath = "server/middleware/content-negotiation.ts";
+  const hasExistingMiddleware = existsSync(join(projectDir, middlewarePath));
+  const middleware = readProjectFile(projectDir, middlewarePath) ?? "";
+  const hasW2agentMiddleware = middleware.includes("w2agent") || middleware.includes("llms.txt");
 
   const hasExistingPublicLlms = existsSync(join(projectDir, "public", "llms.txt"));
   const hasExistingBuildScript = existsSync(join(projectDir, "w2agent-build.mjs"));
@@ -87,17 +84,58 @@ const NUXT_CONFIG_NAMES = [
   "nuxt.config.mts",
 ];
 const SRC_DIR_LITERAL =
-  /\bsrcDir\s*:\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`$\\\n]*)`)(?=(?:\s|\/\/[^\n]*(?=\n|$))*(?:[,}]|$))/;
+  /srcDir\s*:\s*(?:"([^"\\\n]*)"|'([^'\\\n]*)'|`([^`$\\\n]*)`)(?=(?:\s|\/\/[^\n]*(?=\n|$))*(?:[,}]|$))/y;
+/** Each mention of a name can read the rest of the file, so only the first ones are looked at. */
+const MAX_MENTIONS = 50;
+
+/** The positions of the first matches of a global pattern. */
+function mentions(text: string, pattern: RegExp): number[] {
+  const found: number[] = [];
+  for (const { index } of text.matchAll(pattern)) {
+    found.push(index);
+    if (found.length === MAX_MENTIONS) break;
+  }
+  return found;
+}
+
+function matchSrcDir(config: string): RegExpExecArray | null {
+  for (const index of mentions(config, /\bsrcDir\b/g)) {
+    SRC_DIR_LITERAL.lastIndex = index;
+    const match = SRC_DIR_LITERAL.exec(config);
+    if (match) return match;
+  }
+  return null;
+}
+
+function setsDirNames(config: string): boolean {
+  return mentions(config, /\bdir\s*:\s*\{/g).some((index) => {
+    const end = config.indexOf("}", index);
+    const body = config.slice(index, end === -1 ? undefined : end);
+    return /[^\w]["']?(?:assets|layouts|middleware|pages|plugins)["']?\s*:/.test(body);
+  });
+}
+
+/** Without block comments, and without lines that are only a comment. An open comment stays. */
+function stripComments(text: string): string {
+  let code = "";
+  let position = 0;
+  for (;;) {
+    const start = text.indexOf("/*", position);
+    const end = start === -1 ? -1 : text.indexOf("*/", start + 2);
+    if (end === -1) break;
+    code += text.slice(position, start);
+    position = end + 2;
+  }
+  return (code + text.slice(position))
+    .split("\n")
+    .filter((line) => !/^\s*\/\//.test(line))
+    .join("\n");
+}
 
 function readNuxtConfigText(projectDir: string): string {
   for (const name of NUXT_CONFIG_NAMES) {
-    const path = join(projectDir, name);
-    if (!existsSync(path)) continue;
-    try {
-      return readFileSync(path, "utf-8")
-        .replace(/\/\*[\s\S]*?\*\//g, "")
-        .replace(/^\s*\/\/.*$/gm, "");
-    } catch {}
+    const text = readProjectFile(projectDir, name);
+    if (text !== null) return stripComments(text);
   }
   return "";
 }
@@ -109,7 +147,7 @@ export function resolveNuxtSrcDir(
   version: number | null,
 ): { dir: string; warning?: string } {
   const config = readNuxtConfigText(projectDir);
-  const literal = config.match(SRC_DIR_LITERAL);
+  const literal = matchSrcDir(config);
   const explicit = literal ? (literal[1] ?? literal[2] ?? literal[3]) : "";
   if (explicit) {
     const rel = relative(resolve(projectDir), resolve(projectDir, explicit));
@@ -137,9 +175,7 @@ export function resolveNuxtSrcDir(
   if (hasContent) return { dir: "app", warning };
   const rootMarkers = ["app.vue", "App.vue", "assets", "layouts", "middleware", "pages", "plugins"];
   if (rootMarkers.some((name) => existsSync(join(projectDir, name)))) return { dir: "", warning };
-  if (
-    /\bdir\s*:\s*\{[^}]*\b["']?(?:assets|layouts|middleware|pages|plugins)["']?\s*:/.test(config)
-  ) {
+  if (setsDirNames(config)) {
     const note =
       "app/ is empty and nuxt.config sets dir names, so Nuxt may be using the project root as srcDir; placing the WebMCP plugin in plugins/w2agent-webmcp.client.ts. Move it to app/plugins/ if your srcDir is app/.";
     return { dir: "", warning: warning ? `${warning} ${note}` : note };

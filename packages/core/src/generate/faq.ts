@@ -1,4 +1,11 @@
-import { collectText, parseHTML, type TextWalkNode } from "../shared/html-parser.js";
+import type { FetchedPage } from "../audit/types.js";
+import {
+  collectText,
+  type ParsedPage,
+  parseHTML,
+  type TextWalkNode,
+} from "../shared/html-parser.js";
+import { jsonLength, withoutControls } from "./field-text.js";
 import type { GenerateContext } from "./types.js";
 
 export interface FaqEntry {
@@ -6,8 +13,10 @@ export interface FaqEntry {
   answer: string;
 }
 
-/** Nested <details> each repeat the text inside them: this bounds the total for one page. */
-const MAX_DETAILS_TEXT = 4_000_000;
+/** Nested elements each repeat the text inside them: this bounds the total for one page. */
+const MAX_PAGE_TEXT = 4_000_000;
+/** JSON bytes of all entries of a site. Three files hold them. */
+const MAX_SITE_TEXT = 5_000_000;
 
 interface FaqPageSchema {
   "@context": "https://schema.org";
@@ -19,17 +28,52 @@ interface FaqPageSchema {
   }[];
 }
 
-export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
-  const allEntries: FaqEntry[] = [];
+export type FaqEntries = ReadonlyMap<FetchedPage, FaqEntry[]>;
 
+/** Collects the question/answer entries of a site while another reader has each page parsed. */
+export function faqReader(): {
+  add(page: FetchedPage, parsed: ParsedPage): void;
+  entries: FaqEntries;
+} {
+  const entries = new Map<FetchedPage, FaqEntry[]>();
+  let siteTextLeft = MAX_SITE_TEXT;
+  return {
+    entries,
+    add(page, parsed) {
+      if (page.status !== 200 || !page.html || siteTextLeft < 0) return;
+      const kept: FaqEntry[] = [];
+      for (const entry of deduplicateByQuestion(
+        filterLowQualityEntries(extractFaqEntries(parsed)),
+      )) {
+        if (entry.question.length + entry.answer.length > siteTextLeft) {
+          siteTextLeft = -1;
+          break;
+        }
+        const question = withoutControls(entry.question);
+        const answer = withoutControls(entry.answer);
+        siteTextLeft -= jsonLength(question) + jsonLength(answer);
+        if (siteTextLeft < 0) break;
+        kept.push({ question, answer });
+      }
+      if (kept.length > 0) entries.set(page, kept);
+    },
+  };
+}
+
+function siteFaqEntries(ctx: GenerateContext): FaqEntries {
+  if (ctx.faqEntries) return ctx.faqEntries;
+  const reader = faqReader();
   for (const page of ctx.rawPages) {
-    if (page.status !== 200 || !page.html) continue;
-
-    const parsed = parseHTML(page.html);
-    allEntries.push(...extractFaqEntries(parsed));
+    if (page.status === 200 && page.html) reader.add(page, parseHTML(page.html));
   }
+  return reader.entries;
+}
 
-  const deduped = deduplicateByQuestion(filterLowQualityEntries(allEntries));
+export function generateFaq(ctx: GenerateContext): FaqPageSchema | null {
+  const entries = siteFaqEntries(ctx);
+  const allEntries = ctx.rawPages.flatMap((page) => entries.get(page) ?? []);
+
+  const deduped = deduplicateByQuestion(allEntries);
 
   if (deduped.length === 0) return null;
 
@@ -51,9 +95,10 @@ export function faqMainEntity(entries: FaqEntry[]): FaqPageSchema["mainEntity"] 
   }));
 }
 
-// One page's question/answer entries, filtered and deduped like the site-wide FAQ.
-export function extractPageFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
-  return deduplicateByQuestion(filterLowQualityEntries(extractFaqEntries(parsed)));
+/** The question/answer entries of each page. */
+export function pageFaqEntries(ctx: GenerateContext): (page: FetchedPage) => FaqEntry[] {
+  const entries = siteFaqEntries(ctx);
+  return (page) => entries.get(page) ?? [];
 }
 
 function collapse(text: string): string {
@@ -71,7 +116,7 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 2: <details>/<summary> elements
   const fromDetails: FaqEntry[] = [];
-  let textLeft = MAX_DETAILS_TEXT;
+  let textLeft = MAX_PAGE_TEXT;
   $("details").each((_, el) => {
     textLeft -= $(el).text().length;
     if (textLeft < 0) return false;
@@ -92,7 +137,10 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 3: <dt>/<dd> elements whose term is a question
   const fromDl: FaqEntry[] = [];
+  textLeft = MAX_PAGE_TEXT;
   $("dt").each((_, el) => {
+    textLeft -= $(el).text().length + $(el).next("dd").text().length;
+    if (textLeft < 0) return false;
     const question = collapse($(el).text());
     if (!question.endsWith("?")) return;
     const answer = collapse($(el).next("dd").text());
@@ -104,7 +152,10 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
 
   // Strategy 4: Headings ending with "?" (one is an article title, not an FAQ)
   const fromHeadings: FaqEntry[] = [];
+  textLeft = MAX_PAGE_TEXT;
   $("h1, h2, h3, h4, h5, h6").each((_, el) => {
+    textLeft -= $(el).text().length;
+    if (textLeft < 0) return false;
     const text = collapse($(el).text());
     if (!text.endsWith("?")) return;
 
@@ -112,6 +163,8 @@ function extractFaqEntries(parsed: ReturnType<typeof parseHTML>): FaqEntry[] {
     let next = $(el).next();
     while (next.length > 0 && !next.is("h1, h2, h3, h4, h5, h6")) {
       if (next.is("p")) {
+        textLeft -= next.text().length;
+        if (textLeft < 0) return false;
         const pText = collapse(next.text());
         if (pText) paragraphs.push(pText);
       }

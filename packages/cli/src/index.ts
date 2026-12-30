@@ -23,6 +23,8 @@ import {
 } from "./commands/login.js";
 import { registerMcpCommand } from "./commands/mcp.js";
 import { registerSchemaCommand } from "./commands/schema.js";
+import { toJson } from "./output/json.js";
+import { plainText } from "./output/terminal.js";
 
 const { version } = JSON.parse(
   readFileSync(new URL("../package.json", import.meta.url), "utf-8"),
@@ -87,7 +89,7 @@ registerSchemaCommand(program);
 
 function finish(code: number, document?: unknown): void {
   process.exitCode = code;
-  if (document !== undefined) process.stdout.write(`${JSON.stringify(document, null, 2)}\n`);
+  if (document !== undefined) process.stdout.write(`${toJson(document)}\n`);
 }
 
 try {
@@ -117,7 +119,7 @@ try {
         buildErrorEnvelope({ reason: "unknown_failure", message }, currentArgv()),
       );
     } else {
-      console.error(message);
+      console.error(plainText(message, true));
       finish(EXIT.operational);
     }
   }

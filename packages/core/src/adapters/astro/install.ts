@@ -2,6 +2,7 @@ import { existsSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import type { GeneratedFile } from "../../generate/types.js";
 import { guardInstallActions, willWrite } from "../../install/guard.js";
+import { readProjectFile } from "../../install/project-file.js";
 import type { InstallAction, InstallPlan } from "../../install/types.js";
 
 type AstroOutputMode = "static" | "server" | "hybrid" | "unknown";
@@ -25,15 +26,13 @@ export function detectAstroLayout(projectDir: string): AstroLayout {
 
   let outputMode: AstroOutputMode = "static";
   if (configFile) {
-    try {
-      const content = readFileSync(join(projectDir, configFile), "utf-8");
-      if (/output\s*:\s*["']server["']/.test(content)) {
-        outputMode = "server";
-      } else if (/output\s*:\s*["']hybrid["']/.test(content)) {
-        outputMode = "hybrid";
-      }
-    } catch {
+    const content = readProjectFile(projectDir, configFile);
+    if (content === null) {
       outputMode = "unknown";
+    } else if (/output\s*:\s*["']server["']/.test(content)) {
+      outputMode = "server";
+    } else if (/output\s*:\s*["']hybrid["']/.test(content)) {
+      outputMode = "hybrid";
     }
   } else {
     outputMode = "unknown";
@@ -123,9 +122,11 @@ export function resolveAstroInstall(files: GeneratedFile[], projectDir: string):
     const seed = platformFiles.find((f) => f.filename === `${prefix}public/${name}`);
     const current = join(projectDir, "public", name);
     try {
+      const stat = statSync(current);
       return (
         seed !== undefined &&
-        statSync(current).isFile() &&
+        stat.isFile() &&
+        stat.size === Buffer.byteLength(seed.content) &&
         readFileSync(current, "utf-8") === seed.content
       );
     } catch {

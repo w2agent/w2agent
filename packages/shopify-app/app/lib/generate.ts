@@ -5,9 +5,21 @@ interface AdminClient {
   ): Promise<Response>;
 }
 
+/** Same as `/<[^>]*>/g`, which reads the rest of the text again at every "<" without a ">". */
+function stripTags(html: string): string {
+  let text = "";
+  let from = 0;
+  while (true) {
+    const open = html.indexOf("<", from);
+    const close = open === -1 ? -1 : html.indexOf(">", open);
+    if (close === -1) return text + html.slice(from);
+    text += html.slice(from, open);
+    from = close + 1;
+  }
+}
+
 function stripHtml(html: string): string {
-  return html
-    .replace(/<[^>]*>/g, "")
+  return stripTags(html)
     .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
@@ -22,6 +34,38 @@ function truncate(text: string, words: number): string {
   const split = text.split(/\s+/);
   if (split.length <= words) return text;
   return `${split.slice(0, words).join(" ")}...`;
+}
+
+// Markdown escaping, same rules as the w2agent core generator (markdown-text.ts), so that a title,
+// description or shop name cannot add a heading, link or HTML tag to llms.txt.
+function oneLine(value: string): string {
+  return value.replace(/\s+/g, " ").trim();
+}
+
+function mdText(value: string): string {
+  return oneLine(value).replace(/[\\`*_[\]<>|&]/g, "\\$&");
+}
+
+function mdDescription(value: string): string {
+  return oneLine(value).replace(/[\\[\]<>]/g, "\\$&");
+}
+
+/** Text at the start of a line: also no heading, quote, list, rule or fence. */
+function mdLine(value: string): string {
+  return mdDescription(value)
+    .replace(/^[#>+*=_`~|-]/, "\\$&")
+    .replace(/^(\d{1,9})([.)])/, "$1\\$2");
+}
+
+function mdUrl(value: string): string {
+  return value.replace(/[\s()<>]/g, (c) =>
+    encodeURIComponent(c).replace("(", "%28").replace(")", "%29"),
+  );
+}
+
+function listItem(title: string, url: string, html: string): string {
+  const description = html ? mdDescription(truncate(stripHtml(html), 25)) : "";
+  return `- [${mdText(title)}](${mdUrl(url)})${description ? `: ${description}` : ""}\n`;
 }
 
 const SHOP_QUERY = `#graphql
@@ -170,17 +214,15 @@ export async function generateLlmsTxt(admin: AdminClient): Promise<string> {
   }
   const baseUrl = shop.primaryDomain.url;
 
-  let output = `# ${shop.name}\n\n`;
+  let output = `# ${mdDescription(shop.name)}\n\n`;
   if (shop.description) {
-    output += `> ${shop.description}\n\n`;
+    output += `> ${mdLine(shop.description)}\n\n`;
   }
 
   if (products.length > 0) {
     output += "## Products\n\n";
     for (const node of products) {
-      const desc = node.descriptionHtml ? truncate(stripHtml(node.descriptionHtml), 25) : "";
-      const url = `${baseUrl}/products/${node.handle}`;
-      output += desc ? `- [${node.title}](${url}): ${desc}\n` : `- [${node.title}](${url})\n`;
+      output += listItem(node.title, `${baseUrl}/products/${node.handle}`, node.descriptionHtml);
     }
     output += "\n";
   }
@@ -188,9 +230,7 @@ export async function generateLlmsTxt(admin: AdminClient): Promise<string> {
   if (pages.length > 0) {
     output += "## Pages\n\n";
     for (const node of pages) {
-      const desc = node.body ? truncate(stripHtml(node.body), 25) : "";
-      const url = `${baseUrl}/pages/${node.handle}`;
-      output += desc ? `- [${node.title}](${url}): ${desc}\n` : `- [${node.title}](${url})\n`;
+      output += listItem(node.title, `${baseUrl}/pages/${node.handle}`, node.body);
     }
     output += "\n";
   }

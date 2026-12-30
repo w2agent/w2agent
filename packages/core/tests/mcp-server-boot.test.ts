@@ -32,6 +32,18 @@ function buildCtx(): GenerateContext {
       },
       { url: PAGE_URL, title: "About", description: "About us", markdown: "We sell widgets" },
       {
+        url: "https://example.com/code",
+        title: "Code",
+        description: "",
+        markdown: "````js\n```\n" + "sprocket();\n".repeat(400) + "````\n\nafter",
+      },
+      {
+        url: "https://example.com/short",
+        title: "Short",
+        description: "",
+        markdown: "Gears\n\n```\nsprocket()\n```",
+      },
+      {
         url: "https://example.com/hold",
         title: "Hold",
         description: "",
@@ -168,6 +180,19 @@ describe("generated standalone MCP server (boot and drive)", () => {
       params: { name: "get-page", arguments: { url: "about" } },
     });
     expect(call.json?.result?.content?.[0]?.text).toContain("We sell widgets");
+  });
+
+  it("search-site closes a code block that it cuts", async () => {
+    const call = await rpc({
+      jsonrpc: "2.0",
+      id: 6,
+      method: "tools/call",
+      params: { name: "search-site", arguments: { query: "sprocket" } },
+    });
+    const text = call.json?.result?.content?.[0]?.text;
+    expect(text.match(/^`{3,}/gm)).toEqual(["````", "```", "````", "```", "```"]);
+    expect(text).toContain("\n````\n...\n\n**Short**");
+    expect(text).toMatch(/\n```\n\.\.\.$/);
   });
 
   it("resources/list includes a page URL and resources/read returns markdown", async () => {

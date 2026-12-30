@@ -46,7 +46,9 @@ URL
 
 ### Step-by-step
 
-1. **Crawl** (`packages/core/src/audit/crawler.ts`): Fetches homepage, robots.txt, sitemap.xml, llms.txt, .well-known files, and OpenAPI probes in parallel. Then discovers and selects additional pages using smart scoring (`discoverPages()` + `selectPages()`). Respects `Crawl-delay` from robots.txt (capped at 10s).
+1. **Crawl** (`packages/core/src/audit/crawler.ts`): Fetches homepage, robots.txt, sitemap.xml, llms.txt, .well-known files, and OpenAPI probes in parallel. It then reads the OpenAPI file that the website declares (`service-desc` links and API catalogs, `audit/shared/declared.ts`). When no guessed address is an MCP endpoint, it probes the servers that the server cards of the AI Catalog declare (`audit/shared/server-card.ts`); both share one 15 s budget. Then discovers and selects additional pages using smart scoring (`discoverPages()` + `selectPages()`). Respects `Crawl-delay` from robots.txt (capped at 10s).
+
+   `pageDeadline` and `deadline` (`AuditOptions`, epoch ms) limit a run. After `pageDeadline` no more pages are read (the other files and the probes go on), and the report gets the warning `pages-not-read`. After `deadline` a run that still waits for the site ends with an `AuditError` of kind `timeout`. Use `before()` (`packages/core/src/shared/deadline.ts`) around each new wait for the site. All requests go through `guardedFetch`, which refuses them after `deadline`, also in work that nothing waits for any more. Do not put the time into `isAllowedTarget`: a run without that option gets `defaultGuard` for its start address (`withGuard` in `shared/declared.ts`).
 
    Checks read a page through `parsePage(page)` (`packages/core/src/shared/html-parser.ts`), which parses it once per audit. All HTML goes through `loadHtml()` in `packages/core/src/shared/dom.ts`: it enforces the limits on depth, elements and attributes. Read `robots.txt` rules through `parseRobots()` in `packages/core/src/shared/robots.ts`, not robots-parser directly. Do not import an HTML parser elsewhere, and do not scan page source with a regular expression that can restart at every `<`; use `packages/core/src/shared/html-scan.ts`.
 
@@ -119,14 +121,14 @@ interface CheckResult {
 
 ## Check Inventory
 
-57 core checks (`allChecks`) across 10 files in `packages/core/src/audit/checks/`:
+58 core checks (`allChecks`) across 10 files in `packages/core/src/audit/checks/`:
 
 | File | Category | Example Checks |
 |------|----------|---------------|
 | `bot-accessibility.ts` | Bot Accessibility | robots.txt exists, sitemap exists, response time, content negotiation |
 | `structured-data.ts` | Structured Data | Schema.org, JSON-LD, OpenGraph, semantic HTML |
 | `content-quality.ts` | Content Quality | Token efficiency, answer-first structure, FAQ format, freshness |
-| `discovery.ts` | Agent Discovery | llms.txt exists/valid, agent-card.json, Agent Skills index, .well-known endpoints |
+| `discovery.ts` | Agent Discovery | llms.txt exists/valid, agent-card.json, Agent Skills index, AI Catalog, .well-known endpoints |
 | `protocols.ts` | Agent Protocols | MCP server, OpenAPI spec, forms, action schemas |
 | `technical.ts` | Technical | HTTPS, security headers, canonical URLs, JavaScript-free content |
 | `agent-auth.ts` | Auth & Access | Public API, OpenAPI spec, OAuth discovery, PKCE, MCP authorization |
@@ -141,7 +143,7 @@ Plus 2–4 platform-specific checks per adapter (e.g., WordPress PHP syntax, Nex
 When a platform is detected, its adapter's `checks` array is appended to the core check list:
 
 ```
-core checks (57) + adapter.checks (2-4) = all checks (59-61, plus up to 3 site-type checks when a site type is detected)
+core checks (58) + adapter.checks (2-4) = all checks (60-62, plus up to 3 site-type checks when a site type is detected)
 ```
 
 Platform checks run in the same `Promise.all()` pass — no separate phase. They have the same `CheckResult` interface and participate in category scoring identically.
@@ -172,6 +174,6 @@ The `checksOverride` parameter (used by the platform for testing) bypasses both 
 ## Known Limitations
 
 - **No JavaScript rendering** — the legacy HTML crawler can't execute JS. SPA sites get minimal page content. Spider.cloud (platform-only) mitigates this but isn't available in OSS.
-- **Sitemap index files not supported** — only flat `<urlset>` sitemaps parsed. Large sites using `<sitemapindex>` get only homepage links + URL pattern scoring.
+- **Sitemap index files not supported** — only flat `<urlset>` sitemaps parsed. Large sites using `<sitemapindex>` get only homepage links + URL pattern scoring. Exception: when a crawl has fewer than 3 pages, `fillFromSitemap` in `audit/crawler.ts` reads up to 5 child sitemaps, one level deep.
 - **Homepage-only link counting** — internal link counts are from homepage only (the only page fetched before scoring). Sites with thin homepages get less link signal.
-- **Check parallelism** — all checks run in a single `Promise.all()`. A slow check blocks the entire audit. No individual check timeout.
+- **Check parallelism** — all checks run in a single `Promise.all()`. A slow check blocks the entire audit until `deadline`, when the caller sets one. No individual check timeout.

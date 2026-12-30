@@ -1,16 +1,20 @@
 import { randomUUID } from "node:crypto";
 import { discoverPages } from "../crawl/discovery.js";
 import { selectPages } from "../crawl/strategy.js";
-import { fetchPage, fetchText, guardedFetch } from "../shared/fetcher.js";
-import { elementRanges } from "../shared/html-scan.js";
+import { before, isPast, pagesEnd, silentAfter } from "../shared/deadline.js";
+import { fetchPage, fetchText, guardedFetch, isUnanswered } from "../shared/fetcher.js";
+import { elementRanges, rootElementName } from "../shared/html-scan.js";
 import { probeOpenAPIPaths } from "../shared/openapi.js";
 import { parseRobots } from "../shared/robots.js";
-import { CHALLENGE_BODY_PREFIX_BYTES } from "./errors.js";
+import { stripWww } from "../shared/url-policy.js";
+import { auditError, CHALLENGE_BODY_PREFIX_BYTES, classifyHomepage } from "./errors.js";
 import { BOT_TOKENS } from "./shared/bot-tokens.js";
 import { detectChallenge } from "./shared/challenge.js";
+import { findDeclaredOpenapi, lazyBudget, withGuard } from "./shared/declared.js";
 import { isComparableControl } from "./shared/edge-evidence.js";
 import { isJsonContentType, mediaTypeEssence } from "./shared/json.js";
-import { probeMcpEndpoint } from "./shared/mcp-probe.js";
+import { type McpMissed, probeMcpEndpoint } from "./shared/mcp-probe.js";
+import { findDeclaredMcp } from "./shared/server-card.js";
 import type {
   AuditOptions,
   EdgeProbePage,
@@ -18,6 +22,7 @@ import type {
   MultiUaResponse,
   SiteMetadata,
 } from "./types.js";
+import { AUDIT_CRAWL_PROFILE } from "./types.js";
 
 const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
@@ -308,10 +313,6 @@ export async function fetchUnderUas(
   return { responses, edgeProbe };
 }
 
-function stripWww(hostname: string): string {
-  return hostname.startsWith("www.") ? hostname.slice(4) : hostname;
-}
-
 const LLMS_SUBDOMAINS = ["docs", "developers", "developer"];
 
 const WELL_KNOWN_MEDIA_TYPES: Record<string, string> = {
@@ -336,32 +337,51 @@ export interface CrawlResult {
   metadata: SiteMetadata;
   /** Total URLs discovered (sitemap) before applying maxPages limit */
   totalUrlsFound: number;
+  /** Pages that were selected but not read, because the site answers too slowly. */
+  unreadPages?: number;
+  /**
+   * Unread pages, those of the sitemap fallback too, and pages with no answer or a temporary error.
+   * A stored copy of them can still be right.
+   */
+  unansweredUrls?: string[];
 }
 
-export async function crawlSite(
+/** The homepage, or an `AuditError` when it did not answer before `deadline`. */
+export function fetchHomepage(url: string, options: AuditOptions): Promise<FetchedPage> {
+  return before(options.deadline, fetchPage(url, options), () => {
+    throw auditError("timeout", url);
+  });
+}
+
+export function crawlSite(
   url: string,
-  options: AuditOptions,
+  callerOptions: AuditOptions,
   onProgress?: (status: string) => void,
 ): Promise<CrawlResult> {
-  onProgress?.("Fetching homepage...");
-  const homepage = await fetchPage(url, options);
+  const options = withGuard(url, callerOptions);
+  return silentAfter(options.deadline, async () => {
+    onProgress?.("Fetching homepage...");
+    const homepage = await fetchHomepage(url, options);
 
-  const metadata = await probeSiteMetadata(url, options, {
-    homepage,
-    onProgress,
+    const metadata = await before(
+      options.deadline,
+      probeSiteMetadata(url, options, { homepage, onProgress }),
+      () => {
+        throw classifyHomepage(homepage, url) ?? auditError("timeout", url);
+      },
+    );
+
+    const crawled = await crawlPages(url, homepage, metadata, options, {
+      pageRankings: options.pageRankings,
+      onProgress,
+    });
+    return { ...crawled, metadata };
   });
-
-  const { pages, totalUrlsFound } = await crawlPages(url, homepage, metadata, options, {
-    pageRankings: options.pageRankings,
-    onProgress,
-  });
-
-  return { pages, metadata, totalUrlsFound };
 }
 
 export async function probeSiteMetadata(
   url: string,
-  options: AuditOptions,
+  callerOptions: AuditOptions,
   opts: {
     /** The already-fetched homepage, reused for its HTML. */
     homepage?: FetchedPage;
@@ -370,6 +390,7 @@ export async function probeSiteMetadata(
     onProgress?: (status: string) => void;
   } = {},
 ): Promise<SiteMetadata> {
+  const options = withGuard(url, callerOptions);
   const { onProgress } = opts;
   const base = new URL(url);
   const baseUrl = `${base.protocol}//${base.host}`;
@@ -458,11 +479,45 @@ export async function probeSiteMetadata(
   };
 
   onProgress?.("Probing MCP endpoints...");
-  const mcp = await probeMcpEndpoint(baseUrl, homepageHtml, options);
+  const mcpMissed: McpMissed = {};
+  const budget = lazyBudget();
+  const servedAt = (path: string) => wellKnownResults[wellKnownPaths.indexOf(path)]?.url;
+  // Declared servers come after the guessed addresses, so a declaration cannot lose a result.
+  const findMcp = async () => {
+    const guessed = await probeMcpEndpoint(baseUrl, homepageHtml, options, mcpMissed);
+    if (guessed) return { mcp: guessed, declared: undefined };
+    return findDeclaredMcp(metadata, options, budget, mcpMissed, {
+      catalog: servedAt("ai-catalog.json"),
+      ownCard: servedAt("mcp/server-card.json"),
+    });
+  };
+  const [{ mcp, declared: declaredMcp }, declaredOpenapi] = await Promise.all([
+    findMcp(),
+    findDeclaredOpenapi(
+      {
+        baseUrl,
+        homepage: homepage ?? { url, html: homepageHtml, headers: {} },
+        apiCatalog: wellKnown["api-catalog"],
+        apiCatalogUrl: servedAt("api-catalog"),
+      },
+      options,
+      budget,
+    ),
+  ]);
+  if (declaredOpenapi || declaredMcp) {
+    metadata.declared = {
+      ...(declaredOpenapi && { openapi: declaredOpenapi }),
+      ...(declaredMcp && { mcp: declaredMcp }),
+    };
+  }
   if (mcp) {
     metadata.mcpInit = mcp;
     metadata.mcpEndpoint = mcp.mcpEndpointUrl;
+  } else if (mcpMissed.unchecked) {
+    metadata.mcpUnchecked = mcpMissed.unchecked;
   }
+  const { unchecked, declaredUnchecked, noChallenge } = mcpMissed;
+  if (unchecked || declaredUnchecked || noChallenge) metadata.mcpLoginUnknown = true;
 
   onProgress?.("Simulating agent user-agents...");
   const { responses, edgeProbe } = await fetchUnderUas(url, options, {
@@ -500,6 +555,29 @@ function selectEdgePages(
   return selectPages(discovered, limit, visited).map((p) => p.url);
 }
 
+/** What the slow page fetches of one crawl may take together before no more pages are requested. */
+export const SLOW_PAGE_BUDGET_MS = 120_000;
+
+/**
+ * The limit of a crawl without a deadline. Counts only fetches that took longer than `timeout`, so a
+ * site that answers, or asks for a Crawl-delay, gives the same pages as without a budget. A page that
+ * never finishes can cost more than 40 s, and there can be 100 of them.
+ */
+export function slowPageBudget(timeout: number): {
+  add(ms: number): void;
+  readonly spent: boolean;
+} {
+  let total = 0;
+  return {
+    add(ms) {
+      if (ms > timeout) total += ms;
+    },
+    get spent() {
+      return total > SLOW_PAGE_BUDGET_MS;
+    },
+  };
+}
+
 export async function crawlPages(
   url: string,
   homepage: FetchedPage,
@@ -510,7 +588,12 @@ export async function crawlPages(
     cached?: (url: string) => FetchedPage | undefined;
     onProgress?: (status: string) => void;
   } = {},
-): Promise<{ pages: FetchedPage[]; totalUrlsFound: number }> {
+): Promise<{
+  pages: FetchedPage[];
+  totalUrlsFound: number;
+  unreadPages: number;
+  unansweredUrls: string[];
+}> {
   const { onProgress, cached } = opts;
   const base = new URL(url);
   const baseUrl = `${base.protocol}//${base.host}`;
@@ -544,6 +627,8 @@ export async function crawlPages(
   const totalUrlsFound = 1 + discovered.filter((p) => !visited.has(p.url)).length;
   const selected = selectPages(discovered, options.maxPages - 1, visited);
   const urlsToFetch = selected.map((p) => p.url);
+  const unread = new Set<string>();
+  const unanswered = new Set(isUnanswered(homepage) ? [homepage.url, ...urlsToFetch] : urlsToFetch);
 
   if (urlsToFetch.length > 0) {
     onProgress?.(`Scanning ${urlsToFetch.length} pages from sitemap...`);
@@ -556,24 +641,51 @@ export async function crawlPages(
     // This ensures at most one new request starts per effectiveDelay window
     // while still allowing concurrency fetches to run in parallel.
     let gate = Promise.resolve();
+    const slow = slowPageBudget(options.timeout ?? 5000);
+    // An audit asks for this many pages: a page less changes the score.
+    const alwaysRead = AUDIT_CRAWL_PROFILE.maxPages - 1;
+    const end = pagesEnd(options);
+    const outOfTime = (index: number) =>
+      end === undefined ? slow.spent && index >= alwaysRead : isPast(end);
 
     await Promise.all(
       Array.from({ length: concurrency }, async () => {
         while (true) {
           if (completed >= urlsToFetch.length) break;
-          const u = urlsToFetch[completed];
+          const index = completed;
+          const u = urlsToFetch[index];
           completed++;
 
           let page = cached?.(u);
           if (!page) {
+            if (outOfTime(index)) {
+              unread.add(u);
+              continue;
+            }
             // Acquire rate limit slot
             const mySlot = gate.then(() => sleep(effectiveDelay));
             gate = mySlot;
 
-            await mySlot;
-            page = await fetchPage(u, options);
+            await before(end, mySlot, () => {});
+            // Other pages can use up the time while this one waits for its turn.
+            if (outOfTime(index)) {
+              unread.add(u);
+              continue;
+            }
+            const start = Date.now();
+            page = await before<FetchedPage | undefined>(
+              end,
+              fetchPage(u, options),
+              () => undefined,
+            );
+            slow.add(Date.now() - start);
+            if (!page) {
+              unread.add(u);
+              continue;
+            }
           }
 
+          if (!isUnanswered(page)) unanswered.delete(u);
           if (page.status > 0) {
             pages.push(page);
             visited.add(page.url);
@@ -586,10 +698,10 @@ export async function crawlPages(
   }
 
   if (metadata.sitemapXml !== undefined) {
-    await fillFromSitemap(pages, metadata.sitemapXml, url, options, cached);
+    await fillFromSitemap(pages, { unread, unanswered }, metadata.sitemapXml, url, options, cached);
   }
 
-  return { pages, totalUrlsFound };
+  return { pages, totalUrlsFound, unreadPages: unread.size, unansweredUrls: [...unanswered] };
 }
 
 function parseSitemapUrls(xml: string): string[] {
@@ -604,8 +716,49 @@ function parseSitemapUrls(xml: string): string[] {
   ).filter(Boolean);
 }
 
+/** Child sitemaps that the fallback reads from one sitemap index. */
+const MAX_CHILD_SITEMAPS = 5;
+
+const isSitemapIndex = (xml: string) => rootElementName(xml)?.toLowerCase() === "sitemapindex";
+
+/** Child sitemaps of a shop often have a query string, such as `?from=1&amp;to=9`. */
+const decodeAmpersands = (url: string) => url.replace(/&(amp|#38);/g, "&");
+
+/** At least `wanted` page URLs from the child sitemaps of an index, when they list that many. */
+async function readChildSitemaps(
+  children: string[],
+  isPageUrl: (url: string) => boolean,
+  wanted: number,
+  options: AuditOptions,
+  outOfTime: () => boolean,
+): Promise<string[]> {
+  const urls = new Set<string>();
+  for (const child of children.slice(0, MAX_CHILD_SITEMAPS).map(decodeAmpersands)) {
+    if (urls.size >= wanted || outOfTime()) break;
+    const file = await before(pagesEnd(options), fetchText(child, options), () => null);
+    if (file?.status !== 200 || isSitemapIndex(file.text)) continue;
+    for (const u of parseSitemapUrls(file.text).map(decodeAmpersands)) {
+      if (isPageUrl(u)) urls.add(u);
+    }
+  }
+  return [...urls];
+}
+
+const XML_ROOTS = new Set(["rss", "feed", "rdf:rdf", "urlset", "sitemapindex"]);
+
+/** A sitemap can list feeds, PDFs and other files. The checks would score them as pages without markup. */
+function isHtmlPage({ headers, html }: FetchedPage): boolean {
+  // Some servers send XML as text/html.
+  const root = rootElementName(html)?.toLowerCase();
+  if (root && root !== "html" && (XML_ROOTS.has(root) || /^\s*<\?xml/i.test(html))) return false;
+  const type = mediaTypeEssence(headers["content-type"] ?? "");
+  if (type) return type === "text/html" || type === "application/xhtml+xml";
+  return /<(!doctype html|html|head|body)\b/i.test(html.slice(0, 4096));
+}
+
 async function fillFromSitemap(
   pages: FetchedPage[],
+  { unread, unanswered }: { unread: Set<string>; unanswered: Set<string> },
   sitemapXml: string,
   baseUrl: string,
   options: AuditOptions,
@@ -618,29 +771,46 @@ async function fillFromSitemap(
   const remaining = Math.min(options.maxPages - pages.length, 5);
   if (remaining <= 0) return;
 
-  const urls = parseSitemapUrls(sitemapXml);
+  const fallbackBudget = Math.min((options.timeout ?? 5000) * 3, 15000);
+  const start = Date.now();
+  const end = pagesEnd(options);
+  const outOfTime = () => Date.now() - start > fallbackBudget || isPast(end);
+
   const seen = new Set(pages.map((p) => p.url));
   const baseHost = new URL(baseUrl).hostname.replace(/^www\./, "");
 
-  const candidates = urls
-    .filter((u) => {
-      try {
-        const h = new URL(u).hostname;
-        return (h === baseHost || h.endsWith(`.${baseHost}`)) && !seen.has(u);
-      } catch {
-        return false;
-      }
-    })
-    .filter((u) => new URL(u).pathname.length > 1)
-    .slice(0, remaining);
+  const isCandidate = (u: string) => {
+    try {
+      const { hostname, pathname } = new URL(u);
+      const isSameSite = hostname === baseHost || hostname.endsWith(`.${baseHost}`);
+      return isSameSite && !seen.has(u) && pathname.length > 1;
+    } catch {
+      return false;
+    }
+  };
 
-  const fallbackBudget = Math.min((options.timeout ?? 5000) * 3, 15000);
-  const start = Date.now();
-  for (const u of candidates) {
-    if (Date.now() - start > fallbackBudget) break;
-    const page = cached?.(u) ?? (await fetchPage(u, options));
-    if (page.status >= 200 && page.status < 300) {
+  const listed = parseSitemapUrls(sitemapXml).filter(isCandidate);
+  const urls = isSitemapIndex(sitemapXml)
+    ? await readChildSitemaps(listed, isCandidate, remaining, options, outOfTime)
+    : listed;
+
+  const left = urls.slice(0, remaining);
+  while (left.length > 0 && !outOfTime()) {
+    const u = left[0];
+    const page =
+      cached?.(u) ??
+      (await before<FetchedPage | undefined>(end, fetchPage(u, options), () => undefined));
+    if (!page) break;
+    left.shift();
+    unread.delete(u);
+    if (isUnanswered(page)) unanswered.add(u);
+    else unanswered.delete(u);
+    if (page.status >= 200 && page.status < 300 && isHtmlPage(page)) {
       pages.push(page);
     }
   }
+  if (!isPast(end)) return;
+  for (const u of left) unanswered.add(u);
+  // These pages stand in for selected ones, so they count only when no selected page is unread.
+  if (unread.size === 0) for (const u of left) unread.add(u);
 }

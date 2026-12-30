@@ -11,14 +11,14 @@ Ask your coding agent:
 It follows the [agent playbook](https://github.com/w2agent/w2agent/blob/main/docs/AGENT-PLAYBOOK.md). The flow it runs:
 
 ```bash
-npx w2agent@0.1.1 audit <local url> --json                 # baseline score
-npx w2agent@0.1.1 integrate <local url> --dry-run --json \
+npx w2agent@0.1.2-rc.0 audit <local url> --json                 # baseline score
+npx w2agent@0.1.2-rc.0 integrate <local url> --dry-run --json \
   --project-dir . --site-url <production origin>            # plan, writes nothing
-npx w2agent@0.1.1 integrate <local url> --install --json \
+npx w2agent@0.1.2-rc.0 integrate <local url> --install --json \
   --project-dir . --site-url <production origin>            # apply
 # then: do the postInstallSteps, rebuild and restart the local server
-npx w2agent@0.1.1 guide <guide-id>                         # fix guide for a failing check
-npx w2agent@0.1.1 audit <local url> --json                 # re-audit
+npx w2agent@0.1.2-rc.0 guide <guide-id>                         # fix guide for a failing check
+npx w2agent@0.1.2-rc.0 audit <local url> --json                 # re-audit
 ```
 
 ## Commands

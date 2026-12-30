@@ -52,6 +52,30 @@ export function* elementRanges(
   }
 }
 
+/**
+ * The name of the first element, after only whitespace, processing instructions (the XML
+ * declaration) and comments. Undefined when something else comes first, such as a doctype.
+ */
+export function rootElementName(source: string): string | undefined {
+  let i = 0;
+  while (i < source.length) {
+    if (/\s/.test(source[i])) {
+      i++;
+      continue;
+    }
+    const close = source.startsWith("<?", i)
+      ? "?>"
+      : source.startsWith("<!--", i)
+        ? "-->"
+        : undefined;
+    if (!close) break;
+    const end = source.indexOf(close, i + 2);
+    if (end < 0) return undefined;
+    i = end + close.length;
+  }
+  return /^<([\w:.-]+)[\s>/]/.exec(source.slice(i, i + 64))?.[1];
+}
+
 /** `source` without the elements that `elementRanges` reports. */
 export function removeElements(source: string, names: string[], options?: RangeOptions): string {
   let kept = "";

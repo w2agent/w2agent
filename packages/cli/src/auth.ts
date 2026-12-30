@@ -102,7 +102,11 @@ export function parseApiUrl(raw: string | undefined): ApiUrlResult {
     const where = parsed.hostname ? ` on host ${parsed.hostname}` : "";
     return { ok: false, message: `${API_URL_RULE} Refusing ${scheme}${where}.` };
   }
-  return { ok: true, url: `${parsed.origin}${parsed.pathname.replace(/\/+$/, "")}` };
+  // A loop, not /\/+$/: that pattern is quadratic on a long run of slashes.
+  const path = parsed.pathname;
+  let end = path.length;
+  while (path[end - 1] === "/") end--;
+  return { ok: true, url: `${parsed.origin}${path.slice(0, end)}` };
 }
 
 /** The reason the configured API URL is refused, or undefined when it is usable. */

@@ -1,8 +1,9 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync } from "node:fs";
 import { resolve } from "node:path";
 import type { PlatformAdapter, PlatformId } from "../adapters/types.js";
 import type { GeneratedFile } from "../generate/types.js";
 import { guardInstallActions } from "./guard.js";
+import { readProjectFile } from "./project-file.js";
 import type { InstallAction, InstallPlan } from "./types.js";
 
 const SKIP_ON_INSTALL = ["INSTALL.md"];
@@ -10,6 +11,22 @@ const SKIP_ON_INSTALL = ["INSTALL.md"];
 const OWN_ROBOTS_PLATFORMS = new Set<PlatformId>(["wordpress", "shopify"]);
 
 const MERGE_FILES = ["middleware.ts"];
+
+const CONFIG_FILE = /^(?:next|nuxt|astro|docusaurus)\.config\.\w+$|^package\.json$/;
+
+/** The plan depends on these files, so it can be wrong when one of them is not read. */
+function unreadConfigWarnings(projectDir: string): string[] {
+  let names: string[] = [];
+  try {
+    names = readdirSync(projectDir);
+  } catch {}
+  return names
+    .filter((name) => CONFIG_FILE.test(name) && readProjectFile(projectDir, name) === null)
+    .map(
+      (name) =>
+        `Could not read ${name} (only a regular file of at most 1 MB inside the project is read). The plan uses default settings, so check where the files go.`,
+    );
+}
 
 export function planInstall(
   adapter: PlatformAdapter,
@@ -39,7 +56,7 @@ export function planInstall(
   return {
     ...plan,
     actions,
-    warnings: [...plan.warnings, ...guarded.warnings],
+    warnings: [...unreadConfigWarnings(projectDir), ...plan.warnings, ...guarded.warnings],
   };
 }
 
@@ -84,7 +101,7 @@ function planInstallFallback(
     const destPath = resolve(projectDir, relPath);
 
     if (MERGE_FILES.includes(baseName) && existsSync(destPath)) {
-      const existing = readFileSync(destPath, "utf-8");
+      const existing = readProjectFile(projectDir, relPath) ?? "";
       if (existing.includes("w2agent") || existing.includes("llms.txt")) {
         actions.push({
           type: "skip",

@@ -1,9 +1,11 @@
 import type { OpenAPIEndpoint, OpenAPIParameter } from "../audit/types.js";
 import { resolveOpenapiServerUrl } from "../shared/openapi.js";
+import { claimName } from "../shared/strings.js";
 import { isOriginAllowed } from "../shared/url-policy.js";
 import type { EcommerceArtifacts } from "./ecommerce.js";
 import { generateCommerceToolHandlers } from "./ecommerce.js";
 import { generateFaq } from "./faq.js";
+import { jsonLength } from "./field-text.js";
 import type { FormFieldSpec, FormToolSpec } from "./form-tools.js";
 import { formContractKey, formRequestUrl, formToolSpec } from "./form-tools.js";
 import { extractSiteInfo } from "./llms-txt.js";
@@ -86,6 +88,23 @@ export function generateMcpServer(
 
 // --- Tool Detection ---
 
+/** Bytes that the form tools of a server may add. A form that does not fit is left out. */
+const MAX_FORM_TOOL_BYTES = 10_000_000;
+
+/** At least the bytes that a server template writes for a form: its schema, and its fields as JSON inside a string. */
+function formToolSize(action: string, requestUrl: string, spec: FormToolSpec): number {
+  // The README names the action and the fields once more.
+  const names = spec.fields.map(({ name }) => name).join(", ");
+  let size = 900 + 2 * jsonLength(action) + jsonLength(requestUrl);
+  size += Buffer.byteLength(mdText(action)) + Buffer.byteLength(mdText(names));
+  size += jsonLength(JSON.stringify(spec.fields));
+  for (const { name, label, options } of spec.fields) {
+    size += 80 + 2 * jsonLength(name) + jsonLength(label);
+    size += Buffer.byteLength(JSON.stringify(options ?? []));
+  }
+  return size;
+}
+
 const BUILTIN_TOOL_NAMES = [
   "list-pages",
   "get-page",
@@ -123,12 +142,8 @@ function isTakenName(name: string, usedNames: Set<string>): boolean {
   return usedNames.has(name) || name in Object.prototype;
 }
 
-function claimName(base: string, usedNames: Set<string>): string {
-  let name = base;
-  let counter = 2;
-  while (isTakenName(name, usedNames)) name = `${base}-${counter++}`;
-  usedNames.add(name);
-  return name;
+function claimToolName(base: string, usedNames: Set<string>): string {
+  return claimName(base, usedNames, (name) => isTakenName(name, usedNames));
 }
 
 function inferFormToolName(form: DetectedForm, index: number, usedNames: Set<string>): string {
@@ -156,14 +171,14 @@ function inferFormToolName(form: DetectedForm, index: number, usedNames: Set<str
     : "";
   const sanitized = slugged ? `submit-${slugged}` : `submit-form-${index}`;
 
-  return claimName(sanitized, usedNames);
+  return claimToolName(sanitized, usedNames);
 }
 
 function inferOpenapiToolName(ep: OpenAPIEndpoint, usedNames: Set<string>): string {
   const fromOperationId = ep.operationId
     ? ep.operationId
         .replace(/([a-z])([A-Z])/g, "$1-$2")
-        .replace(/([A-Z]+)([A-Z][a-z])/g, "$1-$2")
+        .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, "-")
         .replace(/^-|-$/g, "")
@@ -180,7 +195,7 @@ function inferOpenapiToolName(ep: OpenAPIEndpoint, usedNames: Set<string>): stri
         .replace(/^-|-$/g, "")
         .slice(0, 45) || "root"
     }`;
-  return claimName(base, usedNames);
+  return claimToolName(base, usedNames);
 }
 
 export function detectTools(
@@ -247,6 +262,7 @@ export function detectTools(
   // attacker turn the generated MCP server into an SSRF / proxy surface.
   // Identical forms repeated across pages (a site-wide search box) become one tool.
   const seenForms = new Set<string>();
+  let formBytesLeft = MAX_FORM_TOOL_BYTES;
   for (const page of ctx.pages) {
     if (page.forms) {
       for (const form of page.forms) {
@@ -264,6 +280,9 @@ export function detectTools(
         const key = formContractKey(requestUrl, toolSpec);
         if (seenForms.has(key)) continue;
         seenForms.add(key);
+        const size = formToolSize(form.action, requestUrl, toolSpec);
+        if (size > formBytesLeft) continue;
+        formBytesLeft -= size;
         forms.push({
           ...form,
           method: toolSpec.method,
@@ -906,13 +925,14 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   toolLines.push(
     `server.tool("search-site", "Search site content by keywords", { query: z.string().describe("Search query") }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {`,
   );
-  toolLines.push(`  const terms = query.toLowerCase().split(/\\s+/);`);
+  toolLines.push(`  const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);`);
   toolLines.push(`  const scored = pages.map((p: any) => {`);
   toolLines.push(`    let score = 0;`);
+  toolLines.push(`    const markdown = p.markdown?.toLowerCase();`);
   toolLines.push(`    for (const term of terms) {`);
   toolLines.push(`      if (p.title?.toLowerCase().includes(term)) score += 3;`);
   toolLines.push(`      if (p.description?.toLowerCase().includes(term)) score += 2;`);
-  toolLines.push(`      if (p.markdown?.toLowerCase().includes(term)) score += 1;`);
+  toolLines.push(`      if (markdown?.includes(term)) score += 1;`);
   toolLines.push(`    }`);
   toolLines.push(`    return { ...p, score };`);
   toolLines.push(
@@ -923,8 +943,14 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
     `  if (scored.length === 0) return { content: [{ type: "text", text: "No results found" }] };`,
   );
   toolLines.push(`  const results = scored.map((p: any) => {`);
-  toolLines.push(`    const snippet = p.markdown?.slice(0, 3000) || "";`);
-  toolLines.push(`    return \`**\${p.title}** (\${p.url})\\n\${snippet}...\`;`);
+  toolLines.push(`    let snippet = p.markdown?.slice(0, 3000) || "";`);
+  toolLines.push(`    let open = "";`);
+  toolLines.push(`    for (const [run] of snippet.matchAll(/^\`{3,}/gm)) {`);
+  toolLines.push(`      if (!open) open = run;`);
+  toolLines.push(`      else if (run.length >= open.length) open = "";`);
+  toolLines.push(`    }`);
+  toolLines.push(`    if (open) snippet += \`\\n\${open}\`;`);
+  toolLines.push(`    return \`**\${p.title}** (\${p.url})\\n\${snippet}\\n...\`;`);
   toolLines.push(`  }).join("\\n\\n");`);
   toolLines.push(`  return { content: [{ type: "text", text: results }] };`);
   toolLines.push(`});`);
@@ -936,7 +962,9 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
     toolLines.push(
       `server.tool("search-faq", "Search FAQ question/answer pairs", { query: z.string().describe("Search query") }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {`,
     );
-    toolLines.push(`  const terms = query.toLowerCase().split(/\\s+/);`);
+    toolLines.push(
+      `  const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);`,
+    );
     toolLines.push(`  const entries = faq.mainEntity || [];`);
     toolLines.push(`  const matches = entries.filter((e: any) => {`);
     toolLines.push(`    const text = (e.name + " " + e.acceptedAnswer?.text).toLowerCase();`);
@@ -1120,13 +1148,12 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   if (detected.hasOpenapi && detected.openapiEndpoints.length > 0) {
     const apiBase = detected.openapiServerUrl || baseUrl;
     toolLines.push(`// OpenAPI endpoint tools`);
-    toolLines.push(
-      ...generateOpenapiToolHandlers(
-        detected.openapiEndpoints,
-        apiBase,
-        reservedToolNames(detected),
-      ),
+    const handlers = generateOpenapiToolHandlers(
+      detected.openapiEndpoints,
+      apiBase,
+      reservedToolNames(detected),
     );
+    for (const line of handlers) toolLines.push(line);
   }
 
   // Page resources
@@ -1141,7 +1168,7 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   toolLines.push(``);
 
   // HTTP server
-  lines.push(...toolLines);
+  for (const line of toolLines) lines.push(line);
   lines.push(`return server;`);
   lines.push(`}`);
   lines.push(``);
@@ -1212,8 +1239,10 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   lines.push(``);
   lines.push(`const PORT = process.env.PORT || 3100;`);
   lines.push(`app.listen(PORT, () => {`);
+  // The site name goes to a terminal here.
+  const shownName = siteName.replace(/[\p{Cc}\p{Bidi_Control}]/gu, "");
   lines.push(
-    `  console.log(${JSON.stringify(`Agent server for ${siteName} running at http://localhost:`)} + PORT + "/mcp");`,
+    `  console.log(${JSON.stringify(`Agent server for ${shownName} running at http://localhost:`)} + PORT + "/mcp");`,
   );
   lines.push(`});`);
 
@@ -1381,18 +1410,28 @@ function generateSharedToolRegistrations(detected: McpDetectedTools, baseUrl: st
   });
 
   server.tool("search-site", "Search site content", { query: z.string() }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {
-    const terms = query.toLowerCase().split(/\\s+/);
+    const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);
     const scored = pages.map((p: any) => {
       let score = 0;
+      const markdown = p.markdown?.toLowerCase();
       for (const term of terms) {
         if (p.title?.toLowerCase().includes(term)) score += 3;
         if (p.description?.toLowerCase().includes(term)) score += 2;
-        if (p.markdown?.toLowerCase().includes(term)) score += 1;
+        if (markdown?.includes(term)) score += 1;
       }
       return { ...p, score };
     }).filter((p: any) => p.score > 0).sort((a: any, b: any) => b.score - a.score).slice(0, 10);
     if (scored.length === 0) return { content: [{ type: "text", text: "No results" }] };
-    const results = scored.map((p: any) => \`**\${p.title}** (\${p.url})\\n\${p.markdown?.slice(0, 3000)}...\`).join("\\n\\n");
+    const results = scored.map((p: any) => {
+      let snippet = p.markdown?.slice(0, 3000) || "";
+      let open = "";
+      for (const [run] of snippet.matchAll(/^\`{3,}/gm)) {
+        if (!open) open = run;
+        else if (run.length >= open.length) open = "";
+      }
+      if (open) snippet += \`\\n\${open}\`;
+      return \`**\${p.title}** (\${p.url})\\n\${snippet}\\n...\`;
+    }).join("\\n\\n");
     return { content: [{ type: "text", text: results }] };
   });
 ${
@@ -1407,7 +1446,7 @@ ${
   detected.hasFaq
     ? `
   server.tool("search-faq", "Search FAQ", { query: z.string() }, { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: false }, async ({ query }) => {
-    const terms = query.toLowerCase().split(/\\s+/);
+    const terms = query.slice(0, 1000).toLowerCase().split(/\\s+/).slice(0, 50);
     const entries = (faq as any).mainEntity || [];
     const matches = entries.filter((e: any) => {
       const text = (e.name + " " + e.acceptedAnswer?.text).toLowerCase();

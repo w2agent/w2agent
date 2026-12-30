@@ -33,6 +33,14 @@ function permissionLines(md: string): string[] {
 
 const rows = (robotsTxt: string) => permissionLines(generateAgentsMd(ctxWith(robotsTxt)));
 
+it("keeps a site description that starts with a block marker as text", () => {
+  const { pages } = ctxWith();
+  const md = generateAgentsMd(
+    ctxWith(undefined, { pages: [{ ...pages[0], description: "# Injected heading" }] }),
+  );
+  expect(md).toContain("> \\# Injected heading");
+});
+
 describe("agents.md AI bot permissions", () => {
   it("treats consecutive User-agent lines as one group", () => {
     expect(rows("User-agent: GPTBot\nUser-agent: ClaudeBot\nDisallow: /")).toEqual([

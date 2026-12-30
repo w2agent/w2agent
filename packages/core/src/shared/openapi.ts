@@ -6,7 +6,8 @@ import type {
   ParsedOpenAPISpec,
 } from "../audit/types.js";
 import { fetchText } from "./fetcher.js";
-import { isOriginAllowed } from "./url-policy.js";
+import { trimTrailingSlashes } from "./strings.js";
+import { isOriginAllowed, isPrivateHost, isSameWebsite } from "./url-policy.js";
 
 export interface OpenAPIOriginPolicy {
   baseUrl?: string;
@@ -35,12 +36,91 @@ export const OPENAPI_PROBE_PATHS = [
 const MAX_LINK_CANDIDATES = 50;
 const LINK_CANDIDATES_BUDGET_MS = 60_000;
 
+const HTTP_METHODS = ["get", "post", "put", "patch", "delete", "head", "options"];
+
 const MAX_ENDPOINTS = 200;
-/** Text characters of all endpoints. References let every endpoint repeat one large schema. */
+/** JSON bytes of the text of all endpoints. References let every endpoint repeat one large schema. */
 const MAX_ENDPOINT_DATA = 4_000_000;
 const MAX_REF_DEPTH = 5;
 /** JSON Schema has seven types. A longer list is read again for every reference to it. */
 const MAX_TYPES = 7;
+
+/** An OpenAPI file or a page of the website, which can also be its `www.` host. */
+function isAllowedForSite(url: string, baseUrl: string, allowedHosts?: string[]): boolean {
+  if (isOriginAllowed(url, baseUrl, allowedHosts)) return true;
+  try {
+    const parsed = new URL(url);
+    return !isPrivateHost(parsed.hostname) && isSameWebsite(parsed, new URL(baseUrl));
+  } catch {
+    return false;
+  }
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The number of operations in an OpenAPI document. 0 for any other value. */
+function countOperations(json: unknown): number {
+  if (!isObject(json)) return 0;
+  const { openapi, swagger, paths } = json;
+  if (![openapi, swagger].some((version) => typeof version === "string" && version)) return 0;
+  if (!isObject(paths)) return 0;
+  let count = 0;
+  for (const [path, item] of Object.entries(paths)) {
+    if (!path.startsWith("/") || !isObject(item)) continue;
+    count += HTTP_METHODS.filter((method) => isObject(item[method])).length;
+  }
+  return count;
+}
+
+/**
+ * The start of a cut JSON object as far as it is complete, with its open brackets closed.
+ * The cut is after a bracket or before a comma, so no value is left half read.
+ */
+export function completeJsonPrefix(text: string): string | null {
+  if (!/^\s*\{/.test(text)) return null;
+  const closers: string[] = [];
+  let inString = false;
+  let end = 0;
+  for (let i = 0; i < text.length; i++) {
+    const char = text[i];
+    if (inString) {
+      if (char === "\\") i++;
+      else if (char === '"') inString = false;
+    } else if (char === '"') {
+      inString = true;
+    } else if (char === "{" || char === "[") {
+      closers.push(char === "{" ? "}" : "]");
+      end = i + 1;
+    } else if (char === "}" || char === "]") {
+      if (closers.pop() !== char) return null;
+      end = i + 1;
+      // The document has ended. Other text after it means that the file is not JSON.
+      if (closers.length === 0) return /\S/.test(text.slice(end)) ? null : text;
+    } else if (char === ",") {
+      end = i;
+    }
+  }
+  return text.slice(0, end) + closers.reverse().join("");
+}
+
+/**
+ * Judges a file that a website declares as its API description. It counts only with at least one
+ * operation. Not `parseOpenAPISpec`: its limits and its server rule are for generators.
+ */
+export function readDeclaredOpenapi(
+  text: string,
+  truncated: boolean,
+): { operations: number | null; partial: boolean } | null {
+  try {
+    const json = truncated ? completeJsonPrefix(text) : text;
+    const operations = json === null ? 0 : countOperations(JSON.parse(json));
+    if (operations === 0) return null;
+    return { operations: truncated ? null : operations, partial: truncated };
+  } catch {
+    return null;
+  }
+}
 
 function extractOpenAPILinksFromHTML(html: string, baseUrl: string): string[] {
   const urls: string[] = [];
@@ -76,6 +156,29 @@ function extractSwaggerUISpecUrl(html: string, pageUrl: string): string | null {
   }
 }
 
+/**
+ * `parseOpenAPISpec` for a file that discovery fetched. When the `www.` twin of the website
+ * delivered it, a relative or missing server means that host, so it is made absolute.
+ */
+function parseDeliveredSpec(
+  json: unknown,
+  specUrl: string,
+  deliveredUrl: string,
+  policy: OpenAPIOriginPolicy & { baseUrl: string },
+): ParsedOpenAPISpec | null {
+  const spec = parseOpenAPISpec(json, specUrl, policy);
+  if (!spec || (spec.serverUrl && URL.canParse(spec.serverUrl))) return spec;
+  const delivered = new URL(deliveredUrl);
+  const site = new URL(policy.baseUrl);
+  if (delivered.origin === site.origin || !isSameWebsite(delivered, site)) return spec;
+  const serverUrl = resolveOpenapiServerUrl(
+    new URL(spec.serverUrl ?? "/", delivered).href,
+    policy.baseUrl,
+    policy.allowedHosts,
+  );
+  return serverUrl ? { ...spec, serverUrl } : null;
+}
+
 export async function probeOpenAPIPaths(
   baseUrl: string,
   options: Pick<
@@ -85,9 +188,14 @@ export async function probeOpenAPIPaths(
   htmlHints?: { homepageHtml?: string },
 ): Promise<ParsedOpenAPISpec | null> {
   const swaggerUISpecUrls: string[] = [];
-  const policy: OpenAPIOriginPolicy = {
-    baseUrl,
-    allowedHosts: options.allowedOffOriginHosts,
+  const policy = { baseUrl, allowedHosts: options.allowedOffOriginHosts };
+  let withoutEndpoints: ParsedOpenAPISpec | null = null;
+  /** A file with endpoints ends the search. The first one without is the result if none has. */
+  const read = (json: unknown, specUrl: string, deliveredUrl = specUrl) => {
+    const spec = parseDeliveredSpec(json, specUrl, deliveredUrl, policy);
+    if (spec?.endpoints.length) return spec;
+    withoutEndpoints ??= spec;
+    return null;
   };
 
   const results = await Promise.all(
@@ -98,11 +206,11 @@ export async function probeOpenAPIPaths(
       try {
         const json = JSON.parse(result.text);
         if (!json.openapi && !json.swagger) return null;
-        return { json, url };
+        return { json, url, deliveredUrl: result.url };
       } catch {
         // JSON parse failed — check if it's Swagger UI HTML with embedded spec URL
         const specUrl = extractSwaggerUISpecUrl(result.text, url);
-        if (specUrl && isOriginAllowed(specUrl, baseUrl, options.allowedOffOriginHosts)) {
+        if (specUrl && isAllowedForSite(specUrl, baseUrl, options.allowedOffOriginHosts)) {
           swaggerUISpecUrls.push(specUrl);
         }
         return null;
@@ -114,26 +222,29 @@ export async function probeOpenAPIPaths(
   for (const result of results) {
     if (!result) continue;
     try {
-      const spec = parseOpenAPISpec(result.json, result.url, policy);
+      const spec = read(result.json, result.url, result.deliveredUrl);
       if (spec) return spec;
     } catch {}
   }
 
   // Phase 1b: follow Swagger UI extracted URLs
-  for (const specUrl of swaggerUISpecUrls) {
+  const swaggerDeadline = Date.now() + LINK_CANDIDATES_BUDGET_MS;
+  for (const specUrl of new Set(swaggerUISpecUrls)) {
+    if (Date.now() > swaggerDeadline) break;
     const result = await fetchText(specUrl, options);
     if (!result || result.status !== 200) continue;
     try {
       const json = JSON.parse(result.text);
       if (!json.openapi && !json.swagger) continue;
-      return parseOpenAPISpec(json, specUrl, policy);
+      const spec = read(json, specUrl, result.url);
+      if (spec) return spec;
     } catch {}
   }
 
   // Phase 2: scan homepage HTML for OpenAPI/Swagger links
   if (htmlHints?.homepageHtml) {
     const candidateUrls = extractOpenAPILinksFromHTML(htmlHints.homepageHtml, baseUrl)
-      .filter((u) => isOriginAllowed(u, baseUrl, options.allowedOffOriginHosts))
+      .filter((u) => isAllowedForSite(u, baseUrl, options.allowedOffOriginHosts))
       .slice(0, MAX_LINK_CANDIDATES);
     const deadline = Date.now() + LINK_CANDIDATES_BUDGET_MS;
     for (const candidateUrl of candidateUrls) {
@@ -143,12 +254,13 @@ export async function probeOpenAPIPaths(
       try {
         const json = JSON.parse(result.text);
         if (!json.openapi && !json.swagger) continue;
-        return parseOpenAPISpec(json, candidateUrl, policy);
+        const spec = read(json, candidateUrl, result.url);
+        if (spec) return spec;
       } catch {}
     }
   }
 
-  return null;
+  return withoutEndpoints;
 }
 
 export function resolveOpenapiServerUrl(
@@ -164,14 +276,17 @@ export function resolveOpenapiServerUrl(
   } catch {
     return null;
   }
-  if (resolved.origin !== baseOrigin && !isOriginAllowed(resolved.href, baseOrigin, allowedHosts)) {
+  if (
+    resolved.origin !== baseOrigin &&
+    !isAllowedForSite(resolved.href, baseOrigin, allowedHosts)
+  ) {
     return null;
   }
   resolved.username = "";
   resolved.password = "";
   resolved.search = "";
   resolved.hash = "";
-  return resolved.href.replace(/\/+$/, "");
+  return trimTrailingSlashes(resolved.href);
 }
 
 export function parseOpenAPISpec(
@@ -185,6 +300,8 @@ export function parseOpenAPISpec(
   if (!version) return null;
 
   const isV2 = typeof version === "string" && version.startsWith("2");
+  // The caller can have changed the document since the last call.
+  resolvedRefs.delete(obj);
   const paths = obj.paths;
   if (!paths || typeof paths !== "object") return null;
 
@@ -205,13 +322,11 @@ export function parseOpenAPISpec(
   }
 
   const endpoints: OpenAPIEndpoint[] = [];
-  const methods = ["get", "post", "put", "patch", "delete", "head", "options"];
-
   let dataLeft = MAX_ENDPOINT_DATA;
   for (const [path, pathItem] of Object.entries(paths as Record<string, unknown>)) {
     if (!pathItem || typeof pathItem !== "object") continue;
     if (!path.startsWith("/")) continue;
-    for (const method of methods) {
+    for (const method of HTTP_METHODS) {
       const operation = (pathItem as Record<string, unknown>)[method];
       if (!operation) continue;
       if (endpoints.length >= MAX_ENDPOINTS || dataLeft < 0) break;
@@ -235,7 +350,7 @@ export function parseOpenAPISpec(
           obj,
         ),
       };
-      dataLeft -= textLength(endpoint);
+      dataLeft -= textLength(endpoint, dataLeft);
       if (dataLeft >= 0) endpoints.push(endpoint);
     }
     if (endpoints.length >= MAX_ENDPOINTS || dataLeft < 0) break;
@@ -253,20 +368,46 @@ export function parseOpenAPISpec(
   };
 }
 
-/** Adds up lengths without building the text, which can be gigabytes when references repeat it. */
-function textLength(value: unknown): number {
-  if (typeof value === "string") return value.length;
+/**
+ * Adds up JSON lengths, and stops at the first sum over `limit`. References can repeat one long text
+ * thousands of times, so a text is only measured when it can still fit: the work stays near `limit`.
+ */
+function textLength(value: unknown, limit: number): number {
+  if (typeof value === "string") {
+    return value.length > limit ? value.length : Buffer.byteLength(JSON.stringify(value)) - 2;
+  }
   if (typeof value !== "object" || value === null) return 0;
   let length = 0;
-  for (const [key, item] of Object.entries(value)) length += key.length + textLength(item);
+  for (const entry of Object.entries(value)) {
+    for (const part of entry) {
+      length += textLength(part, limit - length);
+      if (length > limit) return length;
+    }
+  }
   return length;
 }
 
-function resolveRef(
-  ref: string,
-  root: Record<string, unknown>,
-  depth = 0,
-): Record<string, unknown> {
+/** Longer than any pointer that a tool writes. */
+const MAX_REF_LENGTH = 2_000;
+const resolvedRefs = new WeakMap<object, Map<string, Record<string, unknown>>>();
+
+/** Thousands of parameters can share one reference, so each is followed once per call. */
+function resolveRef(ref: unknown, root: Record<string, unknown>): Record<string, unknown> {
+  if (typeof ref !== "string" || ref.length > MAX_REF_LENGTH) return {};
+  let known = resolvedRefs.get(root);
+  if (!known) {
+    known = new Map();
+    resolvedRefs.set(root, known);
+  }
+  let value = known.get(ref);
+  if (!value) {
+    value = followRef(ref, root);
+    known.set(ref, value);
+  }
+  return value;
+}
+
+function followRef(ref: string, root: Record<string, unknown>, depth = 0): Record<string, unknown> {
   if (depth > MAX_REF_DEPTH) return {};
   if (!ref.startsWith("#/")) return {};
   const parts = ref.slice(2).split("/");
@@ -276,13 +417,15 @@ function resolveRef(
     if (current === undefined) return {};
   }
   const cur = current as Record<string, unknown> | undefined;
-  if (cur?.$ref) return resolveRef(cur.$ref as string, root, depth + 1);
+  if (typeof cur?.$ref === "string") {
+    return cur.$ref.length > MAX_REF_LENGTH ? {} : followRef(cur.$ref, root, depth + 1);
+  }
   return cur ?? {};
 }
 
 function maybeResolve(obj: unknown, root: Record<string, unknown>): Record<string, unknown> {
   if (obj && typeof obj === "object" && "$ref" in obj) {
-    return resolveRef((obj as Record<string, unknown>).$ref as string, root);
+    return resolveRef((obj as Record<string, unknown>).$ref, root);
   }
   return (obj as Record<string, unknown>) ?? {};
 }
@@ -294,12 +437,16 @@ function mergeParameters(
 ): Record<string, unknown>[] {
   const merged = new Map<string, Record<string, unknown>>();
   const unkeyed: Record<string, unknown>[] = [];
+  // One long key per object, not one per use of it.
+  const keys = new Map<Record<string, unknown>, string>();
   for (const list of [pathLevel, operationLevel]) {
     if (!Array.isArray(list)) continue;
     for (const raw of list) {
       const p = maybeResolve(raw, root);
       if (typeof p.name === "string" && typeof p.in === "string") {
-        merged.set(`${p.in}\0${p.name}`, p);
+        const key = keys.get(p) ?? `${p.in}\0${p.name}`;
+        keys.set(p, key);
+        merged.set(key, p);
       } else {
         unkeyed.push(p);
       }

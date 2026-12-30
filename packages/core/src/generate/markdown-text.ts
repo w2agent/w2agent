@@ -13,6 +13,14 @@ export function mdDescription(value: string): string {
   return oneLine(value).replace(/[\\[\]<>]/g, "\\$&");
 }
 
+/** Table cell: only the characters that end the cell or start HTML or a link are changed. */
+export function mdCell(value: string): string {
+  if (/^https?:\/\//i.test(value)) {
+    return value.replace(/[\s|<>]|\](?=\()/g, encodeURIComponent);
+  }
+  return oneLine(value).replace(/[\\|<]|\](?=\()/g, "\\$&");
+}
+
 /**
  * One-line text that starts a Markdown line: `mdDescription` plus a backslash before a leading
  * block marker (heading, quote, list, rule, fence, table, setext underline), so it stays text.

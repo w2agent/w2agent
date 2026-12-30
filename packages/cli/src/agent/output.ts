@@ -1,5 +1,7 @@
 import { COMMAND_URL_PLACEHOLDER, commandUrl } from "@w2agent/core";
 import chalk from "chalk";
+import { escapeControls, toJson } from "../output/json.js";
+import { plainText } from "../output/terminal.js";
 import {
   type ArgKind,
   hiddenSpellings,
@@ -62,6 +64,14 @@ export function reasonOfError(err: unknown): Reason {
   return isAuditError && typeof e.kind === "string" && isReason(e.kind)
     ? e.kind
     : "unknown_failure";
+}
+
+/** Message for a command that crawls a site and then writes files. */
+export function crawlFailure(err: unknown, url: string, prefix: string): string {
+  const { message } = err as Error;
+  return (err as Error).name === "AuditError"
+    ? `No pages could be crawled from ${url} (nothing written). ${message}`
+    : `${prefix}: ${message}`;
 }
 
 export function currentArgv(): string[] {
@@ -211,10 +221,15 @@ export function argvSecrets(argv: readonly string[]): Secret[] {
           : hiddenSpellings(value, kind).map((text) => ({ text, placeholder: URL_PLACEHOLDER })),
       ),
     ]
-      // Some messages quote a value with JSON.stringify.
+      // Some messages quote a value with JSON.stringify, and a report in JSON has more escapes.
+      // Text for a terminal has no control characters.
       .flatMap((secret) => {
-        const escaped = JSON.stringify(secret.text).slice(1, -1);
-        return escaped === secret.text ? [secret] : [secret, { ...secret, text: escaped }];
+        const quoted = JSON.stringify(secret.text);
+        const spellings = [quoted, escapeControls(quoted)].map((text) => text.slice(1, -1));
+        const raw = [secret.text, ...spellings];
+        const plain = raw.flatMap((text) => [plainText(text), plainText(text, true)]);
+        const texts = new Set([...raw, ...plain].filter(Boolean));
+        return [...texts].map((text) => ({ ...secret, text }));
       })
       .sort((a, b) => b.text.length - a.text.length)
   );
@@ -408,14 +423,14 @@ export function enterJsonMode(target: ConsoleLike = console): JsonMode {
       const secrets = argvSecrets(currentArgv());
       let text: string;
       if (typeof doc !== "string") {
-        text = JSON.stringify(redactDocument(doc, secrets), null, 2);
+        text = toJson(redactDocument(doc, secrets));
       } else if (secrets.length === 0) {
-        text = doc;
+        text = escapeControls(doc);
       } else {
         try {
-          text = JSON.stringify(redactDocument(JSON.parse(doc) as unknown, secrets), null, 2);
+          text = toJson(redactDocument(JSON.parse(doc) as unknown, secrets));
         } catch {
-          text = redactMessage(doc, secrets);
+          text = escapeControls(redactMessage(doc, secrets));
         }
       }
       return new Promise((resolve) => {

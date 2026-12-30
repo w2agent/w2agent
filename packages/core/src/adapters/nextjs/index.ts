@@ -1,5 +1,6 @@
 import type { FetchedPage } from "../../audit/types.js";
 import type { GenerateContext, GeneratedFile } from "../../generate/types.js";
+import { trimTrailingSlashes } from "../../shared/strings.js";
 import {
   hasPathMarker,
   isRelativeOrSameHost,
@@ -17,7 +18,7 @@ import {
 
 function normalizedPath(url: string): string | undefined {
   try {
-    return new URL(url).pathname.replace(/\/+$/, "") || "/";
+    return trimTrailingSlashes(new URL(url).pathname) || "/";
   } catch {
     return undefined;
   }
@@ -46,15 +47,11 @@ export const nextjsAdapter: PlatformAdapter = {
 
     for (const page of pages) {
       const markers = pageMarkers(page);
-      const { $ } = markers;
 
-      const nextData = $("script#__NEXT_DATA__");
-      if (nextData.length > 0) {
+      if (markers.nextData) {
         confidence = Math.max(confidence, 1.0);
         details.signal = "__NEXT_DATA__ script tag";
-
-        const versionMatch = (nextData.first().html() ?? "").match(/"nextVersion":"([^"]+)"/);
-        if (versionMatch) version = versionMatch[1];
+        if (markers.nextData.version) version = markers.nextData.version;
       }
 
       if (

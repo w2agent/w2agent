@@ -127,6 +127,15 @@ describe("postBuild — llms.txt from the loaded docs content", () => {
     expect(() => readFileSync(join(outDir, "llms.txt"))).toThrow();
   });
 
+  it.each([
+    ["# Heading", "> \\# Heading"],
+    ["- item", "> \\- item"],
+    ["1. item", "> 1\\. item"],
+  ])("keeps the tagline %s as text", async (tagline, line) => {
+    await load({}, { ...SITE_CONFIG, tagline }).postBuild(PLUGINS);
+    expect(llms().split("\n")).toContain(line);
+  });
+
   it("keeps each title and description on one line", async () => {
     await load().postBuild(PLUGINS);
     const lines = llms().split("\n");

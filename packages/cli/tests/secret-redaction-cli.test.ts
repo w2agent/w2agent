@@ -1,5 +1,7 @@
 import { spawn } from "node:child_process";
-import { mkdtempSync, readdirSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync } from "node:fs";
+import { createServer } from "node:http";
+import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -312,29 +314,35 @@ describe("secret values never reach stdout or stderr", () => {
   });
 
   it("redacts a secret that audit --json reports as the URL", async () => {
-    const loader = join(tmpdir(), "w2agent-redact-fetch-stub.mjs");
-    writeFileSync(
-      loader,
-      'globalThis.fetch = async () => new Response("<h1>x</h1>", { headers: { "content-type": "text/html" } });\n',
-    );
+    const server = createServer((_, response) => {
+      response.writeHead(200, { "content-type": "text/html" }).end("<h1>x</h1>");
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    const { port } = server.address() as AddressInfo;
     const dir = mkdtempSync(join(tmpdir(), "w2agent-redact-fresh-"));
-    const r = await runWith(
-      [
-        "audit",
-        "http://127.0.0.1/CANARY123",
-        "--depth",
-        "1",
-        "-o",
-        "--api-key=CANARY123",
-        "-o",
-        "",
-        "--json",
-      ],
-      dir,
-      home,
-      { NODE_OPTIONS: `--import ${loader}` },
-    );
-    expect(r.stdout).not.toContain("CANARY123");
-    expect((JSON.parse(r.stdout) as { url: string }).url).toBe("http://127.0.0.1/<api-key>");
+    try {
+      const r = await runWith(
+        [
+          "audit",
+          `http://127.0.0.1:${port}/CANARY123`,
+          "--depth",
+          "1",
+          "-o",
+          "--api-key=CANARY123",
+          "-o",
+          "",
+          "--json",
+        ],
+        dir,
+        home,
+        {},
+      );
+      expect(r.stdout).not.toContain("CANARY123");
+      expect((JSON.parse(r.stdout) as { url: string }).url).toBe(
+        `http://127.0.0.1:${port}/<api-key>`,
+      );
+    } finally {
+      server.close();
+    }
   });
 });

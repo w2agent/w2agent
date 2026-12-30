@@ -9,6 +9,7 @@ import {
   isHeaderSafeToken,
   loadCredentials,
 } from "../auth.js";
+import { plainText } from "../output/terminal.js";
 
 interface DeployResult {
   slug: string;
@@ -76,7 +77,7 @@ async function handleDeployAction(
     });
   } catch (err) {
     spinner.fail("Could not reach w2agent.dev");
-    console.error(chalk.red(`  ${(err as Error).message}`));
+    console.error(chalk.red(`  ${plainText((err as Error).message)}`));
     process.exit(1);
   }
 
@@ -85,7 +86,7 @@ async function handleDeployAction(
     let errMsg = `HTTP ${response.status}`;
     try {
       const json = (await response.json()) as { error?: string };
-      if (json.error) errMsg = json.error;
+      if (json.error) errMsg = apiText(json.error);
     } catch {}
 
     if (response.status === 401) {
@@ -127,14 +128,14 @@ async function handleDeployAction(
 
   const handleMessage = (msg: SseMessage): boolean => {
     if (msg.type === "progress") {
-      spinner.text = String(msg.data);
+      spinner.text = apiText(msg.data);
     } else if (msg.type === "result") {
       spinner.succeed("Agentize complete");
       printResult(msg.data as DeployResult, opts.showToken ?? false);
       return true;
     } else if (msg.type === "error") {
       spinner.fail("Agentize failed");
-      console.error(chalk.red(`  ${describeError(msg.data)}`));
+      console.error(chalk.red(`  ${apiText(describeError(msg.data))}`));
       process.exit(1);
     }
     return false;
@@ -187,6 +188,11 @@ export function registerAgentizeCommand(program: Command): void {
     .action((url, opts) => handleDeployAction(url, opts));
 }
 
+/** The API can answer with another type than the declared one. */
+function apiText(value: unknown): string {
+  return plainText(String(value));
+}
+
 function describeError(data: unknown): string {
   if (typeof data === "string") return data;
   if (data && typeof data === "object") {
@@ -204,29 +210,29 @@ function maskToken(token: string): string {
 function printResult(result: DeployResult, showToken: boolean): void {
   console.log();
   if (result.isRedeploy) {
-    console.log(chalk.yellow("  Re-agentized") + chalk.gray(` → ${result.slug}`));
+    console.log(chalk.yellow("  Re-agentized") + chalk.gray(` → ${apiText(result.slug)}`));
   } else {
-    console.log(chalk.green("  Agentized") + chalk.gray(` → ${result.slug}`));
+    console.log(chalk.green("  Agentized") + chalk.gray(` → ${apiText(result.slug)}`));
   }
   console.log();
-  console.log(`  ${chalk.gray("Agent endpoint")}  ${chalk.white(result.agentEndpoint)}`);
+  console.log(`  ${chalk.gray("Agent endpoint")}  ${chalk.white(apiText(result.agentEndpoint))}`);
   console.log(
-    `  ${chalk.gray("Pages")}         ${chalk.white(result.pagesIndexed)}${result.totalPagesFound && result.totalPagesFound > result.pagesIndexed ? chalk.gray(` / ${result.totalPagesFound} found`) : ""}`,
+    `  ${chalk.gray("Pages")}         ${chalk.white(apiText(result.pagesIndexed))}${result.totalPagesFound && result.totalPagesFound > result.pagesIndexed ? chalk.gray(` / ${apiText(result.totalPagesFound)} found`) : ""}`,
   );
 
   const tools = result.tools ?? [];
   if (tools.length > 0) {
     console.log(
-      `  ${chalk.gray("Tools")}         ${chalk.white(tools.map((t) => t.name).join(", "))}`,
+      `  ${chalk.gray("Tools")}         ${chalk.white(apiText(tools.map((t) => t.name).join(", ")))}`,
     );
   }
 
   if (result.webhookUrl) {
-    console.log(`  ${chalk.gray("Webhook")}       ${chalk.white(result.webhookUrl)}`);
+    console.log(`  ${chalk.gray("Webhook")}       ${chalk.white(apiText(result.webhookUrl))}`);
   }
   if (result.webhookToken) {
     const displayToken = showToken ? result.webhookToken : maskToken(result.webhookToken);
-    console.log(`  ${chalk.gray("Webhook token")} ${chalk.gray(displayToken)}`);
+    console.log(`  ${chalk.gray("Webhook token")} ${chalk.gray(apiText(displayToken))}`);
   }
   console.log();
 }

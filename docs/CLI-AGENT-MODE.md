@@ -7,6 +7,7 @@ Contract reference for scripts and AI agents that run `w2agent`. Add `--json` to
 Use `--json` whenever a program, not a person, reads the output. Under `--json`:
 
 - Stdout holds exactly one JSON document, written once at the end. Nothing else goes to stdout.
+- Control characters (C1, DEL) and bidirectional controls in a value are written as `\uXXXX`. The parsed value is the same.
 - Progress text, warnings and any other incidental output go to stderr.
 - There is no spinner and there are no colours.
 - Errors are a JSON envelope on stdout (see below). Without `--json`, errors are plain text on stderr.
@@ -43,10 +44,12 @@ w2agent audit http://127.0.0.1:<port> --json
   "pagesScanned": 3,
   "overallScore": 27,
   "grade": "F",
-  "rubricVersion": "3.2",
+  "rubricVersion": "3.3",
   "categories": [ "…" ]
 }
 ```
+
+A config file in the current directory (`w2agent.config.yaml`, `w2agent.config.yml` or `.w2agent.yaml`) can set `maxPages`, `timeout`, `categories`, `verbose` and `userAgent` under `audit:`. The options of the command and their defaults win, so today only `userAgent` has an effect here. Any other key under `audit:`, or a value of a wrong type, is ignored with one line on stderr; the report and the exit code do not change. Keys outside `audit:` and a file that is not valid YAML have no effect and give no message.
 
 With `--ci --json` and a score under the threshold, the output is the `below_threshold` error envelope instead of the report.
 
@@ -171,6 +174,8 @@ On failure, with `--json`, stdout holds:
 | `auth_required` | 1 | yes | no | Login needs an API key (see [login in agent environments](#login-in-agent-environments)), or the server rejected the key you passed to `login --api-key`. Create a new key and retry. |
 | `below_threshold` | 1 | no | no | `audit --ci --json` scored under `--threshold`. This is a result, not a crash: fix the site, then audit again. |
 
+`integrate` without `--install` and `audit --output` use `unknown_failure` (exit 1) when a file to write is a symbolic link, or a folder on the way leads out of the output folder. `integrate` writes nothing then. The message names the file. See [Links in the output folder](GENERATE.md#links-in-the-output-folder).
+
 `--install --json` also uses `unknown_failure` (exit 1) when a write failed or when nothing was installed because every path already existed. Human mode exits 1 in the same cases. With a partial failure the message names what was installed and what failed, and `error.changes` and `error.postInstallSteps` hold the executed changes and the steps still to do.
 
 ### `next` rules
@@ -206,6 +211,25 @@ w2agent integrate http://127.0.0.1:<port> --install --json \
 The bare crawl hostname is rewritten only where it is a whole value that core derives from it (the site name): a line that is just the host or `# <host>`, and a quoted value that follows `:` or `=` and is exactly the host (`"name": "<host>"`, `name: "<host>"`). A quoted host in prose, such as `Use "localhost" for DB`, is left as written. A mention in prose, such as "open localhost in your browser", is left as written.
 
 Every other mention of the crawl host is reported in `warnings` (on stderr in human mode). A warning means generated content still names the crawl host. Check it by hand before you publish.
+
+## Private networks and `--allow-host`
+
+`audit`, `generate`, `integrate` and `agent deploy` follow redirects, links and metadata that the site chooses. A site must not use them to reach the network of the machine that runs the CLI, so requests to private addresses are refused:
+
+| Start URL | What the run may reach |
+|---|---|
+| `localhost`, `*.localhost` or a private IP address | everything, except an address where cloud machines give out credentials (allow one with `--allow-host`) |
+| a link-local or cloud metadata IP address | that address, and public addresses |
+| a name whose addresses are all private (an intranet site) | these addresses under that name, on port 80, 443 and the port of the start URL; and public addresses |
+| any other name | public addresses only |
+
+Link-local addresses and the metadata addresses of cloud providers (AWS, Google Cloud, Azure, Oracle Cloud, Alibaba Cloud, Scaleway) are refused in the last two rows, in each spelling of the address, also when the start host itself has one.
+
+Each name is checked before the request. The address is checked again when the connection opens, and a refused address gets no connection, so a name that changes its answer in between does not help the site. Behind a proxy (`NODE_USE_ENV_PROXY=1`, for the requests to the site also on Node 20), the proxy looks up the names, so only names that this machine can resolve are checked.
+
+`--allow-host <host>` allows one more private host, for example the login host of an intranet site, another port of it, or a start host that has a public and a private address. It is your explicit choice, so it allows the host at every address and port, also at an address where a cloud machine gives out its credentials. Give it the host name or address as it is in the URL. The first refused host is named on stderr with this option.
+
+Limits: special address ranges that are not private networks count as public here, for example 198.18.0.0/15, which local DNS proxies use for their answers, documentation ranges and 6to4. Tools that use the core package directly get a simpler default guard. When they pass their own `isAllowedTarget`, it reaches public addresses only, and never uses a proxy from the environment, unless it has an `isAllowedAddress` rule. The core package has its own HTTP client: a global dispatcher (`setGlobalDispatcher`) or a replaced global `fetch` has no effect on its requests to websites.
 
 ## `w2agent schema`
 

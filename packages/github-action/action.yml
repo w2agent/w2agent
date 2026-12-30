@@ -98,10 +98,10 @@ runs:
     - name: Install w2agent
       shell: bash
       run: |
-        if V=$(w2agent --version 2>/dev/null) && [[ "$V" == "0.1.1" ]]; then
-          echo "w2agent 0.1.1 is already on PATH; skipping the registry install."
+        if V=$(w2agent --version 2>/dev/null) && [[ "$V" == "0.1.2-rc.0" ]]; then
+          echo "w2agent 0.1.2-rc.0 is already on PATH; skipping the registry install."
         else
-          npm install -g w2agent@0.1.1
+          npm install -g w2agent@0.1.2-rc.0
         fi
 
     - name: Run audit
@@ -115,7 +115,7 @@ runs:
         TOKEN=$(node -e "process.stdout.write(require('crypto').randomBytes(32).toString('hex'))")
         echo "::stop-commands::$TOKEN"
         rc=0
-        w2agent audit "$URL" --format json --output /tmp/w2agent-audit.json --depth "$MAX_PAGES" 2>&1 || rc=$?
+        w2agent audit "$URL" --format json --output "$RUNNER_TEMP/w2agent-audit.json" --depth "$MAX_PAGES" 2>&1 || rc=$?
         echo
         echo "::$TOKEN::"
         if [ "$rc" -ne 0 ]; then
@@ -123,7 +123,7 @@ runs:
           SAFE='^https?://[A-Za-z0-9.-]+(:[0-9]+)?(/[A-Za-z0-9._~/-]*)?$'
           TARGET="the url input"
           if [[ "$URL" =~ $SAFE && "$URL" != *w2a_* && "$URL" != *w2wh_* ]]; then TARGET=$URL; fi
-          echo "::error::w2agent audit failed for $(esc "$TARGET"). Ensure the URL is reachable and w2agent is installed (npm install -g w2agent@0.1.1)."
+          echo "::error::w2agent audit failed for $(esc "$TARGET"). Ensure the URL is reachable and w2agent is installed (npm install -g w2agent@0.1.2-rc.0)."
           exit 1
         fi
 
@@ -134,13 +134,13 @@ runs:
         URL: ${{ inputs.url }}
       run: |
         esc() { local s=$1; s=${s//'%'/%25}; s=${s//$'\r'/%0D}; s=${s//$'\n'/%0A}; printf '%s' "$s"; }
-        if ! SCORE=$(jq '.overallScore' /tmp/w2agent-audit.json 2>/dev/null) || [[ "$SCORE" == "null" || -z "$SCORE" ]]; then
-          echo "::error::Failed to parse audit results — /tmp/w2agent-audit.json is missing, malformed, or lacks overallScore."
+        if ! SCORE=$(jq '.overallScore' "$RUNNER_TEMP/w2agent-audit.json" 2>/dev/null) || [[ "$SCORE" == "null" || -z "$SCORE" ]]; then
+          echo "::error::Failed to parse audit results — w2agent-audit.json is missing, malformed, or lacks overallScore."
           exit 1
         fi
-        GRADE=$(jq -r '.grade' /tmp/w2agent-audit.json)
+        GRADE=$(jq -r '.grade' "$RUNNER_TEMP/w2agent-audit.json")
         if [[ "$GRADE" == "null" || -z "$GRADE" ]]; then
-          echo "::error::Failed to parse audit grade from /tmp/w2agent-audit.json."
+          echo "::error::Failed to parse audit grade from w2agent-audit.json."
           exit 1
         fi
         if [[ "$SCORE$GRADE" == *[$'\r\n']* ]]; then
@@ -167,13 +167,15 @@ runs:
         github-token: ${{ inputs.github-token }}
         script: |
           const fs = require('fs');
-          const report = JSON.parse(fs.readFileSync('/tmp/w2agent-audit.json', 'utf8'));
+          const report = JSON.parse(fs.readFileSync(`${process.env.RUNNER_TEMP}/w2agent-audit.json`, 'utf8'));
           const emoji = ['A', 'B'].includes(report.grade) ? '✅' : report.grade === 'C' ? '⚠️' : '❌';
           const categories = Array.isArray(report.categories) ? report.categories : [];
           const topIssues = Array.isArray(report.topIssues) ? report.topIssues : [];
           const rows = categories.map(c => `| ${c.name} | ${c.score} |`).join('\n');
+          // A message can hold text of the audited site. In a code span, links, images and mentions stay text.
+          const siteText = (text) => `\`${String(text).replace(/[\s`]+/g, ' ').trim().slice(0, 300)}\``;
           const issues = topIssues.slice(0, 5)
-            .map((issue, i) => `${i + 1}. **${issue.message}** (+${issue.pointsIfFixed} pts)`)
+            .map((issue, i) => `${i + 1}. ${siteText(issue.message)} (+${issue.pointsIfFixed} pts)`)
             .join('\n');
 
           // Derive slug for badge and leaderboard link (matches platform generateSlug)
@@ -209,7 +211,14 @@ runs:
             repo: context.repo.repo,
             issue_number: context.issue.number,
           });
-          const existing = comments.find(c => c.body.includes('<!-- w2agent-audit -->'));
+          // Anyone can write the marker. Only a comment of a bot or of this token is ours.
+          const marked = comments.filter(c => c.body?.startsWith('<!-- w2agent-audit -->'));
+          let existing = marked.find(c => c.user?.type === 'Bot');
+          if (!existing && marked.length > 0) {
+            // Only a personal token has a login. The default token gets an error here.
+            const login = await github.rest.users.getAuthenticated().then(r => r.data.login, () => undefined);
+            existing = marked.find(c => login !== undefined && c.user?.login === login);
+          }
           if (existing) {
             await github.rest.issues.updateComment({
               owner: context.repo.owner,
@@ -258,9 +267,9 @@ runs:
         THRESHOLD: ${{ inputs.threshold }}
       run: |
         esc() { local s=$1; s=${s//'%'/%25}; s=${s//$'\r'/%0D}; s=${s//$'\n'/%0A}; printf '%s' "$s"; }
-        SCORE=$(jq '.overallScore' /tmp/w2agent-audit.json) || SCORE=""
+        SCORE=$(jq '.overallScore' "$RUNNER_TEMP/w2agent-audit.json") || SCORE=""
         if ! [[ "$SCORE" =~ ^[0-9]+$ ]]; then
-          echo "::error::Audit score '$(esc "$SCORE")' in /tmp/w2agent-audit.json is not a non-negative integer."
+          echo "::error::Audit score '$(esc "$SCORE")' in w2agent-audit.json is not a non-negative integer."
           exit 1
         fi
         if ! [[ "$THRESHOLD" =~ ^(100|[1-9]?[0-9])$ ]]; then

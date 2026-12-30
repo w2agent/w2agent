@@ -1,5 +1,8 @@
 import type { HtmlQuery } from "../shared/dom.js";
-import { jsonText, parseHTML } from "../shared/html-parser.js";
+import { jsonText } from "../shared/html-parser.js";
+import { keptFact } from "../shared/page-facts.js";
+import { fieldText, fieldUrl } from "./field-text.js";
+import { mdCell } from "./markdown-text.js";
 import type { GenerateContext } from "./types.js";
 
 export interface OpeningHours {
@@ -335,22 +338,57 @@ function mergeLocalBusiness(
   };
 }
 
+/** Far above a week with split shifts and a list of holidays. */
+const MAX_OPENING_HOURS = 200;
+const MAX_DAYS = 20;
+const MAX_HOURS_TEXT = 100;
+
+/** A business whose size does not depend on the page: one is kept for each of up to 100 pages. */
+function limitBusiness(
+  business: Partial<ExtractedLocalBusiness>,
+  pageUrl: string,
+): Partial<ExtractedLocalBusiness> {
+  const { address } = business;
+  const hoursText = (value: string) => fieldText(value, MAX_HOURS_TEXT);
+  return {
+    ...business,
+    name: fieldText(business.name),
+    address: address && {
+      street: fieldText(address.street),
+      city: fieldText(address.city),
+      state: fieldText(address.state),
+      zip: fieldText(address.zip),
+      country: fieldText(address.country),
+    },
+    phone: fieldText(business.phone),
+    email: fieldText(business.email),
+    url: fieldUrl(business.url) ?? pageUrl,
+    hours: business.hours?.slice(0, MAX_OPENING_HOURS).map(({ days, opens, closes }) => ({
+      days: days.slice(0, MAX_DAYS).map(hoursText),
+      opens: hoursText(opens),
+      closes: hoursText(closes),
+    })),
+    menu: fieldUrl(business.menu),
+    services: fieldUrl(business.services),
+    bookingUrl: fieldUrl(business.bookingUrl),
+    priceRange: fieldText(business.priceRange),
+    image: fieldUrl(business.image),
+  };
+}
+
+/** What a page says about the business, read with its other facts (see `readProduct`). */
+export const readBusiness = keptFact((page, parsed) =>
+  [
+    extractLocalBusinessFromJsonLd(parsed.jsonLd, page.url, parsed.canonical),
+    extractLocalBusinessFromMicrodata(parsed.$, page.url, parsed.canonical),
+    extractLocalBusinessFromHtml(parsed.$, page.url, page.html),
+  ].flatMap((part) => (part ? [limitBusiness(part, page.url)] : [])),
+);
+
 export function extractLocalBusiness(ctx: GenerateContext): ExtractedLocalBusiness | null {
-  const parts: Partial<ExtractedLocalBusiness>[] = [];
-
-  for (const page of ctx.rawPages) {
-    if (page.status !== 200 || !page.html) continue;
-    const parsed = parseHTML(page.html);
-
-    const fromJsonLd = extractLocalBusinessFromJsonLd(parsed.jsonLd, page.url, parsed.canonical);
-    if (fromJsonLd) parts.push(fromJsonLd);
-
-    const fromMicrodata = extractLocalBusinessFromMicrodata(parsed.$, page.url, parsed.canonical);
-    if (fromMicrodata) parts.push(fromMicrodata);
-
-    const fromHtml = extractLocalBusinessFromHtml(parsed.$, page.url, page.html);
-    if (fromHtml) parts.push(fromHtml);
-  }
+  const parts = ctx.rawPages.flatMap((page) =>
+    page.status === 200 && page.html ? readBusiness(page) : [],
+  );
 
   if (parts.length === 0) return null;
   return mergeLocalBusiness(parts, ctx.baseUrl);
@@ -364,17 +402,20 @@ export function buildLocalBusinessArtifacts(ctx: GenerateContext): LocalBusiness
 }
 
 export function generateBusinessInfoTable(business: ExtractedLocalBusiness): string {
-  const rows: string[] = [`| Name | ${business.name} |`, `| Type | ${business.type} |`];
+  const rows: string[] = [
+    `| Name | ${mdCell(business.name)} |`,
+    `| Type | ${mdCell(business.type)} |`,
+  ];
 
   if (business.phone) {
-    rows.push(`| Phone | ${business.phone} |`);
+    rows.push(`| Phone | ${mdCell(business.phone)} |`);
   }
 
   if (business.address) {
     const a = business.address;
     const parts = [a.street, a.city, a.state, a.zip, a.country].filter(Boolean);
     if (parts.length > 0) {
-      rows.push(`| Address | ${parts.join(", ")} |`);
+      rows.push(`| Address | ${mdCell(parts.join(", "))} |`);
     }
   }
 
@@ -382,23 +423,23 @@ export function generateBusinessInfoTable(business: ExtractedLocalBusiness): str
     const hoursStr = business.hours
       .map((h) => `${h.days.join("/")} ${h.opens}–${h.closes}`)
       .join(", ");
-    rows.push(`| Hours | ${hoursStr} |`);
+    rows.push(`| Hours | ${mdCell(hoursStr)} |`);
   }
 
   if (business.menu) {
-    rows.push(`| Menu | ${business.menu} |`);
+    rows.push(`| Menu | ${mdCell(business.menu)} |`);
   }
 
   if (business.services) {
-    rows.push(`| Services | ${business.services} |`);
+    rows.push(`| Services | ${mdCell(business.services)} |`);
   }
 
   if (business.bookingUrl) {
-    rows.push(`| Booking | ${business.bookingUrl} |`);
+    rows.push(`| Booking | ${mdCell(business.bookingUrl)} |`);
   }
 
   if (business.priceRange) {
-    rows.push(`| Price Range | ${business.priceRange} |`);
+    rows.push(`| Price Range | ${mdCell(business.priceRange)} |`);
   }
 
   return ["<!-- Generated by w2agent -->", "| Field | Value |", "| --- | --- |", ...rows].join(

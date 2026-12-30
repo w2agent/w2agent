@@ -59,7 +59,7 @@ export interface AuditWarning {
   details?: string;
 }
 
-export const RUBRIC_VERSION = "3.2";
+export const RUBRIC_VERSION = "3.3";
 
 export interface AuditReport {
   url: string;
@@ -100,6 +100,8 @@ export interface FetchedPage {
   fetchFailure?: FetchFailure;
   /** The page is larger than the crawler reads, so `html` stops before its end. */
   htmlTruncated?: boolean;
+  /** Set only when a redirect changed the address. Relative pointers of the page resolve against it. */
+  finalUrl?: string;
 }
 
 export interface McpInitResult {
@@ -110,6 +112,13 @@ export interface McpInitResult {
   rawHeaders?: Record<string, string>;
   oauthResourceMetadataUrl?: string;
   transport?: "streamable-http" | "http+sse";
+}
+
+/** A possible MCP endpoint that gave no answer to judge, so "no MCP endpoint" is not known. */
+export interface McpUnchecked {
+  url: string;
+  /** Reads after the URL, e.g. "answered HTTP 429". */
+  reason: string;
 }
 
 export interface MultiUaResponse {
@@ -167,8 +176,34 @@ export interface SiteMetadata {
   llmsTxt?: string;
   wellKnown: Record<string, string | undefined>;
   openapi?: ParsedOpenAPISpec;
+  /**
+   * Evidence for the audit only. Generators must not read it, because the file can be on another
+   * host. `url` is the address after redirects. `operations` is null when only the first part of
+   * the file was read.
+   */
+  declared?: {
+    openapi?: {
+      url: string;
+      via: "api-catalog" | "link";
+      operations: number | null;
+      partial: boolean;
+    };
+    /**
+     * The MCP server that answered at an address from a server card of the AI Catalog. `cardUrl`
+     * is null for an inline card. `claimedBy` is the identifier of the catalog entry, or the
+     * address itself when it is on the audited site.
+     */
+    mcp?: { url: string; cardUrl: string | null; claimedBy: string };
+  };
   mcpInit?: McpInitResult;
   mcpEndpoint?: string;
+  /** Set only when no MCP endpoint was found and a candidate could not be checked. */
+  mcpUnchecked?: McpUnchecked;
+  /**
+   * An MCP server behind a login cannot be ruled out: an address or card could not be checked,
+   * or answered 401 without the MCP challenge. Also set when a later address was an endpoint.
+   */
+  mcpLoginUnknown?: true;
   multiUaResponses?: Record<string, MultiUaResponse>;
   /**
    * Per-page edge evidence. `edgeProbe[0]` is the homepage and its `results`
@@ -192,6 +227,27 @@ export interface Check {
   ) => CheckResult | Promise<CheckResult>;
 }
 
+/**
+ * Which IP addresses a connection may go to. `address` is in canonical form (`canonicalHost`): IPv4
+ * inside IPv6 is IPv4. `target` is the host name and port of the request. A rule must give the same
+ * answer for the same input while it lives: a connection that is kept alive is not asked again.
+ *
+ * With the environment proxy on (`isEnvProxyOn`), requests of a guard with a rule go through the
+ * proxy, and the rule is asked only for direct routes (NO_PROXY).
+ */
+export type AddressRule = (address: string, target: { hostname: string; port: number }) => boolean;
+
+/**
+ * Decides which URLs an audit may fetch, and through `isAllowedAddress` which addresses it may
+ * connect to. A guard without that property reaches public addresses only (`isPublicAddress`), and
+ * never uses a proxy. With the environment proxy on, a guard with the property does: see
+ * `AddressRule`.
+ */
+export interface TargetGuard {
+  (url: string): boolean | Promise<boolean>;
+  readonly isAllowedAddress?: AddressRule;
+}
+
 export interface AuditOptions {
   maxPages: number;
   timeout: number; // ms per request
@@ -204,6 +260,19 @@ export interface AuditOptions {
   prefetchedPages?: FetchedPage[];
   prefetchedMetadata?: SiteMetadata;
   /**
+   * Epoch ms. After it no more pages are read, and the run goes on with those it has. Only
+   * `deadline` limits the other files and the probes. Without both, a crawl of more than 10 pages
+   * stops when its slow pages took 120 s together.
+   */
+  pageDeadline?: number;
+  /**
+   * Epoch ms, for `runAudit`, `runGenerate` and `crawlSite`. A run that still waits for the site then
+   * ends with an `AuditError` of kind "timeout", and no request starts after it. `crawlSite` ends
+   * without an error when only pages are left. Work on the CPU is not interrupted. Set `pageDeadline`
+   * some seconds earlier: a run that reads pages until `deadline` has no time to use them.
+   */
+  deadline?: number;
+  /**
    * Off-origin hostnames allowed for generated-tool fetch targets (OpenAPI
    * servers[].url, form actions, Swagger-UI spec URLs). Private-IP hosts are
    * always rejected even when allowlisted.
@@ -211,9 +280,11 @@ export interface AuditOptions {
   allowedOffOriginHosts?: string[];
   /**
    * Gate applied to every audit fetch target and each redirect hop. Returning
-   * false (or throwing) refuses the fetch. Unset = native fetch behaviour.
+   * false (or throwing) refuses the fetch. It also limits the addresses of each connection, see
+   * `TargetGuard`. Unset: a public start site cannot lead to a private address, and a private one not
+   * to an address where cloud machines keep credentials.
    */
-  isAllowedTarget?: (url: string) => boolean | Promise<boolean>;
+  isAllowedTarget?: TargetGuard;
 }
 
 export const DEFAULT_OPTIONS: AuditOptions = {

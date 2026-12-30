@@ -152,16 +152,16 @@ describe("forms that multiply their fields", () => {
       `${nestedForms}<select name=s>${numbered((i) => `<option value=v${i}>`)(500_000)}`,
     ],
     [
-      "one long radio value in nested forms",
-      `${nestedForms}<input type=radio name=a value="${"x".repeat(100_000)}">`,
+      "long radio values in nested forms",
+      `${nestedForms}${numbered((i) => `<input type=radio name=a value="${i}${"x".repeat(900)}">`)(100_000)}`,
     ],
     [
-      "long values that join a radio group in nested forms",
-      `${nestedForms}<input type=radio name=a value=1><input type=radio name=a value="${"x".repeat(100_000)}">`,
+      "long values that join a checkbox group in nested forms",
+      `${nestedForms}${numbered((i) => `<input type=checkbox name=a value="${i}${"x".repeat(900)}">`)(100_000)}`,
     ],
     [
-      "a long select option in nested forms",
-      `${nestedForms}<select name=a><option value="${"x".repeat(100_000)}">`,
+      "long select options in nested forms",
+      `${nestedForms}<select name=a>${`<option value="${"x".repeat(1_000)}">`.repeat(100)}`,
     ],
   ])("%s: a page over the limit gets no forms", (_name, html) => {
     expect(htmlToMarkdown(html, URL).forms).toBeUndefined();
@@ -174,7 +174,7 @@ describe("forms that multiply their fields", () => {
     const form = (filler: string) => `<form action=/login><input name=user id=x>${filler}`;
 
     it.each([
-      ["form data", form(`${inputs(3_000)}${secret}</form><label for=x>${"w ".repeat(100_000)}`)],
+      ["form data", form(`${inputs(120_000)}${secret}</form><label for=x>${"w ".repeat(100_000)}`)],
       ["elements", form("<i></i>".repeat(100_000) + secret)],
       ["depth", form("<div>".repeat(600) + secret)],
       ["attributes", form("<i a b c d e f g h i j></i>".repeat(30_000) + secret)],

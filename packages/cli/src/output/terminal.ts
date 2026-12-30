@@ -47,7 +47,24 @@ function padRight(str: string, len: number): string {
   return str + " ".repeat(Math.max(0, len - str.length));
 }
 
-export function formatReport(report: AuditReport): string {
+/**
+ * Text from outside (a site, the API, a project file) without control characters: they can move the
+ * cursor, set the title or fake output. Bidi controls can show a text in another order.
+ */
+export function plainText(text: string, multiline = false): string {
+  const visible = text.replace(/(?![\t\n])[\p{Cc}\p{Bidi_Control}]/gu, "");
+  return multiline ? visible : visible.replace(/[\n\u2028\u2029]+/g, " ");
+}
+
+/** `plainText` for each string in `data`. Only `details` keeps its line breaks. */
+export function plainData<T>(data: T): T {
+  return JSON.parse(JSON.stringify(data), (key, value) =>
+    typeof value === "string" ? plainText(value, key === "details") : value,
+  );
+}
+
+export function formatReport(source: AuditReport): string {
+  const report = plainData(source);
   const lines: string[] = [];
   const color = gradeColor(report.grade);
 
@@ -111,7 +128,8 @@ export function formatReport(report: AuditReport): string {
   return lines.join("\n");
 }
 
-export function formatVerboseReport(report: AuditReport): string {
+export function formatVerboseReport(source: AuditReport): string {
+  const report = plainData(source);
   const lines: string[] = [formatReport(report)];
 
   lines.push(chalk.bold("  Detailed Results:"));

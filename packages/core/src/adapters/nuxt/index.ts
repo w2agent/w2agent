@@ -26,10 +26,10 @@ export const nuxtAdapter: PlatformAdapter = {
         details.signal = "generator meta tag";
       }
 
-      if (markers.$("script#__NUXT_DATA__").length > 0) {
+      if (markers.nuxtData) {
         confidence = Math.max(confidence, 0.95);
         details.nuxtData = "__NUXT_DATA__ detected";
-      } else if (markers.codeScripts.some((c) => /\bwindow\.__NUXT__\s*=(?!=)/.test(c))) {
+      } else if (markers.nuxtGlobal) {
         confidence = Math.max(confidence, 0.95);
         details.nuxtData = "__NUXT__ global detected";
       }

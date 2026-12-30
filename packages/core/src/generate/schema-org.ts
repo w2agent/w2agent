@@ -1,6 +1,7 @@
-import { parseHTML } from "../shared/html-parser.js";
+import { pageFact } from "../shared/page-facts.js";
 import type { ExtractedProduct } from "./ecommerce.js";
-import { extractPageFaqEntries, faqMainEntity } from "./faq.js";
+import { faqMainEntity, pageFaqEntries } from "./faq.js";
+import { fieldText, fieldUrl } from "./field-text.js";
 import type { ExtractedLocalBusiness } from "./local-business.js";
 import type { GenerateContext } from "./types.js";
 
@@ -22,6 +23,33 @@ interface SchemaOrgEntry {
   jsonLd: Record<string, unknown>;
 }
 
+const schemaFacts = pageFact((_page, { jsonLd, title, metaDescription, ogTags }) => ({
+  hasJsonLd: jsonLd.length > 0,
+  hasProduct: jsonLd.some(
+    (item) =>
+      item && typeof item === "object" && (item as Record<string, unknown>)["@type"] === "Product",
+  ),
+  hasLocalBusiness: jsonLd.some((item) => {
+    const type = (item as Record<string, unknown>)["@type"];
+    if (!type) return false;
+    const types = Array.isArray(type) ? type : [type];
+    return types.some(
+      (t) =>
+        typeof t === "string" &&
+        (t.includes("LocalBusiness") ||
+          t.includes("Restaurant") ||
+          t.includes("Dentist") ||
+          t.includes("MedicalBusiness") ||
+          t.includes("Store")),
+    );
+  }),
+  title: fieldText(title),
+  description: fieldText(metaDescription),
+  image: fieldUrl(ogTags["og:image"]),
+  published: fieldText(ogTags["article:published_time"]),
+  modified: fieldText(ogTags["article:modified_time"]),
+}));
+
 export function generateSchemaOrg(
   ctx: GenerateContext,
   products?: ExtractedProduct[],
@@ -36,22 +64,15 @@ export function generateSchemaOrg(
     }
   }
 
+  const faqEntriesOf = pageFaqEntries(ctx);
   for (const page of ctx.rawPages) {
     if (page.status !== 200 || !page.html) continue;
 
-    const parsed = parseHTML(page.html);
-
-    const hasExistingJsonLd = parsed.jsonLd.length > 0;
-    const hasProductJsonLd = parsed.jsonLd.some(
-      (item) =>
-        item &&
-        typeof item === "object" &&
-        (item as Record<string, unknown>)["@type"] === "Product",
-    );
+    const facts = schemaFacts(page);
 
     // If this is a product page (from microdata/OG extraction) and no Product JSON-LD exists, generate Product schema
     const product = productsByUrl.get(normalizeUrl(page.url));
-    if (product && !hasProductJsonLd) {
+    if (product && !facts.hasProduct) {
       const productJsonLd: Record<string, unknown> = {
         "@context": "https://schema.org",
         "@type": "Product",
@@ -90,32 +111,32 @@ export function generateSchemaOrg(
     }
 
     // Skip pages that already have any JSON-LD (for non-product schema generation)
-    if (hasExistingJsonLd) continue;
+    if (facts.hasJsonLd) continue;
 
-    const faqEntries = extractPageFaqEntries(parsed);
-    const schemaType = detectType(parsed, faqEntries.length > 0);
+    const faqEntries = faqEntriesOf(page);
+    const schemaType = detectType(facts.published, faqEntries.length > 0);
     const mdPage = ctx.pages.find((p) => normalizeUrl(p.url) === normalizeUrl(page.url));
 
     const jsonLd: Record<string, unknown> = {
       "@context": "https://schema.org",
       "@type": schemaType,
     };
-    const name = parsed.title || mdPage?.title;
+    const name = facts.title || mdPage?.title;
     if (name) jsonLd.name = name;
-    const description = parsed.metaDescription || mdPage?.description;
+    const description = facts.description || mdPage?.description;
     if (description) jsonLd.description = description;
     jsonLd.url = page.url;
 
-    if (parsed.ogTags["og:image"]) {
-      jsonLd.image = parsed.ogTags["og:image"];
+    if (facts.image) {
+      jsonLd.image = facts.image;
     }
 
     if (schemaType === "Article") {
-      if (parsed.ogTags["article:published_time"]) {
-        jsonLd.datePublished = parsed.ogTags["article:published_time"];
+      if (facts.published) {
+        jsonLd.datePublished = facts.published;
       }
-      if (parsed.ogTags["article:modified_time"]) {
-        jsonLd.dateModified = parsed.ogTags["article:modified_time"];
+      if (facts.modified) {
+        jsonLd.dateModified = facts.modified;
       }
     }
 
@@ -129,25 +150,12 @@ export function generateSchemaOrg(
   // Generate LocalBusiness JSON-LD if we have extracted business data
   if (localBusiness) {
     // Check if homepage already has LocalBusiness JSON-LD (avoid duplicating)
-    const homepageAlreadyHasIt = ctx.rawPages.some((page) => {
-      if (normalizeUrl(page.url) !== normalizeUrl(ctx.baseUrl)) return false;
-      if (!page.html) return false;
-      const parsed = parseHTML(page.html);
-      return parsed.jsonLd.some((item) => {
-        const type = (item as Record<string, unknown>)["@type"];
-        if (!type) return false;
-        const types = Array.isArray(type) ? type : [type];
-        return types.some(
-          (t) =>
-            typeof t === "string" &&
-            (t.includes("LocalBusiness") ||
-              t.includes("Restaurant") ||
-              t.includes("Dentist") ||
-              t.includes("MedicalBusiness") ||
-              t.includes("Store")),
-        );
-      });
-    });
+    const homepageAlreadyHasIt = ctx.rawPages.some(
+      (page) =>
+        normalizeUrl(page.url) === normalizeUrl(ctx.baseUrl) &&
+        !!page.html &&
+        schemaFacts(page).hasLocalBusiness,
+    );
 
     if (!homepageAlreadyHasIt) {
       const lb: Record<string, unknown> = {
@@ -196,9 +204,9 @@ export function generateSchemaOrg(
 
 // Each type needs evidence on the page itself: FAQPage needs extracted question/answer
 // entries (mainEntity), Article needs a publication time. A link to an author page proves neither.
-function detectType(parsed: ReturnType<typeof parseHTML>, hasFaqEntries: boolean): string {
+function detectType(published: string | undefined, hasFaqEntries: boolean): string {
   if (hasFaqEntries) return "FAQPage";
-  if (parsed.ogTags["article:published_time"]) return "Article";
+  if (published) return "Article";
   return "WebPage";
 }
 

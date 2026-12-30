@@ -15,6 +15,128 @@
 - **Adding a tracked check does not bump the version.** A check that enters at weight 0 and `tracked: true` is excluded from category renormalization, so it moves no score and no weight — the major-bump row above covers promotion and demotion (tracked ↔ scored), not arrival. Such a check is logged under the current version's "tracked additions" heading, with the same rationale a scored entry owes; it becomes a version event when it is promoted.
 - Every entry states the expected median score delta. Before cutover, it also records the measured delta.
 
+## 3.3 — 2026-12-28
+
+Minor. An OpenAPI file that a website declares now counts as evidence of its API, an MCP server that it declares in its AI Catalog can be found, and a Markdown version that a page names in its `Link` header now counts. This entry also holds two detection fixes made after 3.2 was published (sitemap index, `mcp-discovery`). No scored check is added or retired, and no weight, category or tracked status changes, so the major row of the rules does not apply. One tracked check is added (see below): `allChecks` goes from 57 to 58, of which 8 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.2.
+
+More 3.3 changes can be added to this entry until the version is released.
+
+The methodology spec is revised to v1.3 to match (same filename, `docs/spec/agent-readiness-spec-v1.0.md`).
+
+### Changed checks
+
+All weights are unchanged.
+
+| Check | Category | Weight | Action | Rationale (old → new) | Expected direction |
+|-------|----------|--------|--------|-----------------------|--------------------|
+| `openapi-spec` | agent-auth | 2 | fix (detection) | Only a file at a conventional path, in a Swagger UI page or behind a homepage link with a telling address, on the audited origin → also a file that the website declares (see below), on any host that the guard allows. A file that `www.` or the bare domain of the website serves or names as its server is no longer refused. Where `public-api` failed, a failed `openapi-spec` was N/A: a pass there goes from N/A to pass, and its weight joins the denominator | Up: fail, partial or N/A becomes pass for a declared file or a `www.` server |
+| `public-api` | agent-auth | 2 | fix (detection) | An API probe answer or 3 or more API links → also a declared OpenAPI file | Up: fail or partial (1–2 links) becomes pass |
+| `api-endpoints` | agent-protocols | 1 | fix (detection) | Links on crawled pages → also a declared OpenAPI file | Up: fail becomes pass |
+| `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | A candidate that timed out or answered 429 or 5xx was treated like one that does not exist, so a rate-limited or slow MCP server scored 0 with "No MCP endpoint found" → when no endpoint is found and a candidate gave no usable answer (timeout, 429, 5xx except 501, or time budget spent), the result is `error`, which is not scored. DNS failures, refused connections and other 4xx still mean no endpoint | Up, only where a candidate answers that way, as a 0 leaves the Agent Protocols denominator |
+| `mcp-discovery` | agent-protocols | 1.5 | fix (detection) | Only homepage links, `/mcp` and `mcp.<domain>` → when these find nothing, also the servers that a server card of the AI Catalog declares (see below), on another host when the catalog entry names the audited domain. The card earns nothing: the address must answer the MCP probe. Scores are unchanged (100, 75, 50) | Up: fail or `error` becomes pass or partial. `mcp-auth` then applies as for any endpoint, and so does `oauth-discovery` unless the login rule below makes it N/A |
+| `markdown-alternate` | agent-discovery | 0.5 | fix (detection) | Only `<link rel="alternate">` with a Markdown type in the HTML → also a link of the page's `Link` response header (RFC 8288) whose `rel` includes `alternate` and whose `type` contains `markdown`. A page with both counts once; a link with an `anchor` is ignored; nothing is fetched. The `type` is now compared without case. 25 per page as before | Up: fail becomes pass, or the score rises, for pages that name it in the header |
+| `developer-portal`, `api-catalog-rfc9727`, `oauth-discovery` | agent-auth | 2, 1, 3 | cascade | N/A while `public-api` failed (`oauth-discovery` only without an MCP endpoint, or with one that the login rule below covers) → applicable when a declared file makes `public-api` pass | Down where they fail: they join the denominator with 0 |
+| `oauth-discovery` | agent-auth | 3 | cascade (login rule) | N/A when `public-api` failed and no MCP endpoint was found → also when the MCP endpoint found completes a handshake without a login, the MCP search was conclusive and no own login was seen | Up or unchanged: a 0 leaves the denominator |
+| `pkce-s256` | agent-auth | 1.5 | cascade (login rule) | N/A when `oauth-discovery` and `developer-portal` both failed or were N/A → also when `oauth-discovery` is N/A, whatever the portal result, if the MCP search was conclusive and no own login was seen | Up or unchanged |
+| `scoped-permissions` | agent-auth | 1.5 | cascade (login rule) | N/A when `developer-portal` failed → also when `oauth-discovery` is N/A and `agent-auth-docs` is `fail`, if the MCP search was conclusive and no own login was seen | Up or unchanged |
+
+The declared API file does not change `agent-auth-docs`, `scoped-permissions` or `pkce-s256` through the cascade: a parent that fails leaves them N/A, as a skipped parent did. The login rule below can make `scoped-permissions` and `pkce-s256` N/A.
+
+**Login rule.** A website loses no points for a login standard when nothing found asks for a login. An MCP server counts as open only after a completed handshake without a login: a 401, a protocol error or the old SSE transport alone does not show that. The new conditions apply only when the MCP search was conclusive, meaning no candidate was left unchecked and none answered in a way that could hide a login. This holds also when a server answers afterwards: an open server does not clear a candidate asked before it. Candidates after the one that answered are not asked. A declared card behind a login, and card entries, remotes or addresses over the limits, also leave the search not conclusive. The new conditions also do not apply when the audit saw a login of the website itself: `/api/` or `api.<domain>/` answered 401, or the website publishes OAuth protected resource or authorization server metadata, valid or not. A `pass` or `partial` result is always kept, and a `partial` `public-api` still counts as an API. A known property: a website that hides its API or its credential documentation can make these checks N/A.
+
+### Engine-level changes
+
+| Change | Effect |
+|--------|--------|
+| Declared API files | The metadata probes read what a website says about its API, in this order: `service-desc` links of the homepage (`Link` header, then `<link>` in the HTML head; RFC 8288), `service-desc` entries of `/.well-known/api-catalog` (RFC 9727), then the catalogs that the homepage names with `api-catalog` links. The first target that is accepted ends the search. A target must answer 200 with JSON that has an `openapi` or `swagger` version string and at least one operation. A pointer earns nothing as a declaration; API-looking links on pages count as before |
+| Limits of declared API files | 5 distinct target addresses, 2 linked catalogs, 100 pointers read per source and relation, addresses over 8,192 characters ignored, 15 s for all pointer requests together and the request timeout for each. Of a file over 1 MB only the first 1 MB is read: it counts when that part shows the version and an operation, and the message gives no operation count |
+| Guard for declared addresses | The caller's fetch guard judges every pointer request and redirect; without one, a public website cannot point at a private host, and a private website cannot point at a metadata address |
+| Declared files on another host | A declared file on another host counts, because the website claims that service as its own. A result that rests on a declared file names the host of the file |
+| Declared MCP servers | The metadata probes read the `/.well-known/ai-catalog.json` entries of type `application/mcp-server-card+json`, linked (`url`) or inline (`data`), and probe the `remotes` of type `streamable-http` or `sse`. This runs only when no guessed address is an MCP endpoint, so a declaration cannot lose a result |
+| Claim rule for another host | An address on the audited site (its hostname without `www.`, or a subdomain of it) counts with any entry. An address on another host counts only when the `identifier` of the entry is `urn:air:<domain>:<name>` and `<domain>` equals the audited hostname, ignoring case and `www.`. A parent domain or a subdomain of the audited hostname does not count. The claim is the website's own statement: the audit does not ask the other host to confirm it |
+| Limits of declared MCP servers | 3 server card entries, 256 KB for each card, 10 remotes read of a card, 3 distinct addresses probed; templates with `{` are ignored. 5 s or the request timeout for each request. Cards, handshakes and declared API files share one budget of 15 s |
+| Guard for declared MCP servers | The caller's fetch guard judges every card and handshake request and each redirect; without one, the same default as for declared API files. No credentials are sent. A 307 or 308 of a declared address is followed only to its own host or to the audited site |
+| A declaration that could not be checked | A card or address that gave no answer in time or answered 429 or 5xx leaves `mcp-discovery` at `fail`, not `error`: a slow card must not remove a 0 from the score |
+| OAuth checks and a declared MCP server | `oauth-discovery`, `pkce-s256` and `cimd-support` read the website's own resources first (API answers, its protected resource and authorization server metadata). The declared server is asked only when these lead to nothing, so it cannot replace the website's own chain. Requests that a declared server leads to have the guard above |
+| `mcp-server-card` (tracked) | Shares the card requests with the probe, so one address is requested once. Without a caller guard it now uses the default guard above |
+| `www.` host | OpenAPI discovery treats `example.com` and `www.example.com` with the same scheme and port as one website, for Swagger UI and homepage links and for the server address in the file. A relative or missing server of a file that the `www.` twin delivered means that host. `generate` uses the same discovery, so it now accepts such a file |
+| First usable file | In all phases of discovery the first file with at least one endpoint wins; a refused file does not end the search, and a file without endpoints is the result only when no file has one |
+| Sitemap fallback reads a sitemap index | When a crawl has fewer than 3 pages, up to 5 URLs of `/sitemap.xml` are added. In a sitemap index those URLs are child sitemaps, and the XML files were scored as pages without markup. Now page URLs are taken from the child sitemaps, and a response that is not HTML is never added. Can move: only a site whose crawl has fewer than 3 pages and whose `/sitemap.xml` is an index or lists files that are not HTML. Expected direction: up. The main page selection is unchanged and still reads `<url>` entries only |
+| Slow connections | Node gives up an address after 250 ms when the host has another one, also when the other one cannot be reached. A healthy website with an IPv4 and an IPv6 address, more than 250 ms away, then failed on a machine without IPv6. An address now has 2 s, and IPv4 is tried first. Can move: only websites with more than one address whose connection takes longer than 250 ms. Expected direction: up, or from no score to a score. When the first IPv4 address of a host is dead, a connection now takes 2 s instead of 250 ms before the next address is tried |
+| Checked connections | A caller's guard judged the name of a target; the connection then looked the name up again and could go to another address (DNS rebinding). Now the address is checked when the connection opens, for every direct request and redirect. A guard without an address rule (`isAllowedAddress`) reaches public addresses only, and never uses a proxy. The default guard for declared addresses judges the resolved address too: a public website cannot declare another host that resolves to a private address. Behind a proxy from the environment, the proxy looks up the names, and only a guard without an address rule still checks addresses, because it does not use the proxy. Scores of public websites do not move, except on a machine whose DNS answers with addresses that are not public (some local DNS proxies use 198.18.0.0/15): there a program that uses the core package needs a guard with an address rule |
+
+### 3.3 tracked additions (no score change)
+
+A tracked check is excluded from category renormalization, `topIssues`, warnings and generate mapping, so it changes no score on any site. Expected median delta: **0, by construction**; no measured delta is owed.
+
+| Check | Category | Weight | Added | Rationale |
+|-------|----------|--------|-------|-----------|
+| `ai-catalog-manifest` | agent-discovery | 0 T | 2026-12-28 | Validates the shape of `/.well-known/ai-catalog.json` ([AI Catalog](https://github.com/Agent-Card/ai-catalog)): a `specVersion` of major 0 or 1 and at least one entry with `identifier`, `type` and one of `url` or `data`. Tracked because the specification is a 0.9 release candidate and its well-known address is not registered with IANA yet, so criteria (a) and (b) of spec §7.1 are not met. Absent file = skip; the check reads the crawler's well-known fetch and follows no entry |
+
+### 3.3 tracked checks that detect more (no score change)
+
+Both checks have weight 0 and stay tracked, so these changes move no score on any site.
+
+| Check | Category | Change |
+|-------|----------|--------|
+| `mcp-server-card` | agent-discovery | Also reads the inline (`data`) cards of the AI Catalog, up to 3 besides the 3 linked ones, in catalog order. An inline card over 256 KB or too deeply nested is `fail`, so `skip` can become `fail` or `pass`. A passing card whose `$schema` or `name` form is not that of the v1 schema is still `pass`, and the message says so. Long `name` and `version` strings are cut |
+| `webmcp-imperative` | agent-protocols | Also finds a registration on `window.toolManager`, the name of the current WebMCP draft. Every earlier match still counts. The `fixSnippet` has the current shape |
+
+### 3.3 fix texts (no score change)
+
+Text only (patch level): no status or score differs. A text names only what the website already runs.
+
+| Check | Change |
+|-------|--------|
+| `public-api`, `openapi-spec`, `api-endpoints` | New `fixSnippet`: a `Link` header with `service-desc` and `api-catalog` |
+| `api-catalog-rfc9727` | New `fixSnippet`: a linkset entry with `anchor` and `service-desc` |
+| `mcp-discovery` | New `fixSnippet` on `fail`: an AI Catalog entry for a server card |
+| `mcp-server-card` | New `fixSnippet`, with the final card shape, for an invalid card and for a pass with an older shape |
+| `markdown-alternate` | The `fixSnippet` also names the `Link` header |
+| Checks that the audit sets to N/A | They carry no `fixSnippet` |
+| Guides `agent-protocols`, `agent-auth`, `markdown-alternate` | The pointers that the audit reads, and what counts as a real target |
+
+What each tracked standard still needs before it could be scored: spec §7.4.
+
+### Why minor
+
+The questions the scored checks ask are unchanged: does the website offer a public API, is there an OpenAPI description, can an agent find the endpoints, is there an MCP endpoint. A declared file or server is more evidence for the same facts, read through standard link relations and the AI Catalog. A `Link` header is likewise more evidence that a page has a Markdown version. The other two fixes stop a site being scored on a file that is not a page and on a probe that got no answer. The login rule changes only when three existing checks apply: it removes questions that have no subject on the website.
+
+### Not changed
+
+- YAML API files are not read.
+- A file is not graded by quality: one operation is enough.
+- A file on another host that the website does not declare is still not found, unless the caller allows that host.
+- The generators do not read what a website declares. `generate` shares the metadata probes, so it requests the declared addresses too (up to 15 s more). Their output does not change: a declared MCP server adds no file, no address and no `AGENTS.md` line. Discovery keeps its host rule apart from `www.`.
+- The WebMCP generator still emits `document.modelContext`.
+- An API whose OpenAPI file lists no login is not treated as open: the login checks still apply.
+- No scored check, weight, category or tracked status changes. The one new check is tracked, so the counts go from 57 / 50 / 7 to 58 / 50 / 8.
+
+### Expected median delta
+
+This is reasoning, not a measurement.
+
+- Sites that declare an OpenAPI file which was not found before: `openapi-spec`, `public-api` and `api-endpoints` **up** where they did not pass.
+- Where `public-api` failed before, `developer-portal`, `api-catalog-rfc9727` and, without an MCP endpoint, `oauth-discovery` become applicable. Auth & Access is expected **up** for most such sites, but can go **down** for one whose other auth checks already scored high.
+- Sites with an OpenAPI file behind the `www.` rule: `openapi-spec` **up**.
+- Sites that declare a working MCP server which was not found before: `mcp-discovery` **up**. `mcp-auth` and, unless the login rule makes it N/A, `oauth-discovery` become applicable, and can lower Auth & Access where they fail.
+- Sites where nothing found asks for a login: Auth & Access **up** or unchanged, as failed login checks leave the denominator.
+- Sites with an MCP candidate that does not answer: Agent Protocols **up**.
+- Sites with a small crawl and a sitemap index: **up**.
+- Sites with more than one address and a connection that takes longer than 250 ms: **up**, or a score where the audit failed before.
+- Sites that name a Markdown version in the `Link` header: `markdown-alternate` **up**.
+- Overall median: expected near zero, because each change reaches only sites with that particular setup.
+
+### Measured delta
+
+Measured on 2026-12-28 against **3.1**, so it includes the changes of 3.2. No separate comparison between 3.2 and 3.3 has been made on this sample.
+
+- Sample: 272 public websites, up to 10 pages each, both engines one after the other. 258 gave two scores; the others had a bot wall, a timeout or no answer. It is not a random sample of the web.
+- Median change **+1**; mean 61.5 → 63.3; median 64 → 65. 153 up, 91 unchanged, 14 down.
+- By cause (groups overlap): OpenAPI file newly found, 38 websites, median +4; login checks no longer applicable, 37, +2; Markdown version in the `Link` header, 12, +3.5; MCP server found through the AI Catalog, 5, +5; none of these, 173, 0.
+- Falls: the 14 websites were audited three more times with each engine. Two falls were confirmed, of 1 and about 5 points. Both come from the platform detection of 3.2, which gives a website with WordPress assets the checks of its real framework. The others did not repeat, or the website limited or blocked the repeats.
+- The change "Slow connections" and the optional time limits came after this measurement. The same 272 websites were therefore measured again on 2026-12-28 with the complete engine, one audit per engine: 255 gave two scores, mean 61.5 → 63.4, median 63 → 64, median change **+2**, 156 up, 85 unchanged, 14 down. Five of the falls were response time only. The others were repeated twice: one was confirmed again (about 2 points, platform detection of 3.2), and the rest did not repeat, also varied with the older engine, or the website limited the repeats.
+
 ## 3.2 — 2026-11-17
 
 Minor. Detection and applicability fixes found by auditing the platform integrations. No check id, weight, category or tracked status changes, so the major row of the rules does not apply, and nothing is added or retired. `allChecks` stays at 57, of which 7 are tracked (50 scored), read from the registry. Every scored weight, every category intra-weight sum and `CATEGORY_CONFIG` are as in 3.1.
@@ -105,7 +227,7 @@ All weights are unchanged.
 
 ### Not changed
 
-- `/.well-known/mcp.json` was considered as a discovery path and not added. 3.0 retired it. It was the early path in MCP SEP-1649, which is a draft; its continuation (unmerged PR #2127) uses `/.well-known/mcp/server-card.json`. Spec §7.1 forbids probing retired paths, and criteria are frozen within a cycle (§7.2). Re-adding it is a major-bump decision. A GitHub code search on 2026-10-16 for "well-known/mcp.json" returned at least 100 hits (the search cap), scattered across READMEs and docs with no shared schema, and three server card shapes are live.
+- `/.well-known/mcp.json` was considered as a discovery path and not added. 3.0 retired it. It was the early path in MCP SEP-1649, which is a draft; its continuation (PR #2127, merged 2026-10-06) is the source of the path that w2agent reads as legacy, `/.well-known/mcp/server-card.json`. Spec §7.1 forbids probing retired paths, and criteria are frozen within a cycle (§7.2). Re-adding it is a major-bump decision. A GitHub code search on 2026-10-16 for "well-known/mcp.json" returned at least 100 hits (the search cap), scattered across READMEs and docs with no shared schema, and three server card shapes are live.
 - The `pkce-s256` and `oauth-discovery` applicability issue (a site with no OAuth surface is still measured) is out of scope for 3.1 and unchanged.
 - `edge-agent-access` is not promoted. The 3.0 tracked-additions table names promotion as a 3.1 decision; this release does not take it, and the check stays tracked at weight 0.
 - Thresholds in `technical.ts` and `content-quality.ts` are not retuned. Only their text input changes.
@@ -233,7 +355,7 @@ Added after the 3.0 cutover, at weight 0 and `tracked: true`. No version bump: a
 |-------|----------|--------|-------|-----------|
 | `usage-preference-declared` | bot-accessibility | 0 T | 2026-09-15 (P2-3) | Reports the AI-usage preferences a site declares — `Content-Signal:` and `Content-Usage:` in robots.txt, `Content-Usage` on the homepage response, `License:` (RSL 1.0) and `/.well-known/tdmrep.json` — and whether the robots body is a CDN-managed default. Reported in the same category as `ai-agent-access`, so a deliberate opt-out is visible next to the access result instead of being mistaken for a misconfiguration. Tracked because none of the four vocabularies has been stable for two rubric cycles (the bar above), and because `ai-agent-access`'s D-2 already holds that a training opt-out does not make a site agent-unready — so there is nothing to score here, only something to show |
 | `edge-agent-access` | bot-accessibility | 0 T | 2026-09-15 (P2-2) | Compares how a site's edge (CDN/WAF) answers the documented agent user-agents against how it answers our own declared crawler on the same pages. Outcomes: `agent-blocked` (a challenge, 403 or 429 where the control got 2xx), `agent-rejected` (any other non-2xx except 402), `paywalled` (402 — informational), `consistent` (only when some comparable page was answered 2xx by every probed agent UA), `unmeasured` (no comparable control page — non-2xx, failed, or itself challenged — every agent fetch skipped/failed, or no page answered by all probed UAs). Tracked, not scored, because our request carrying `ChatGPT-User` comes from our own network and is therefore not a *verified* ChatGPT request (Cloudflare verifies by IP list, reverse DNS or Web Bot Auth), so the observation is "requests identifying as X from a third-party network" and what the real agent gets may differ in either direction. Promotion to a scored weight is a 3.1 decision, taken on the prevalence this tracked run measures |
-| `agent-skills-index` | agent-discovery | 0 T | 2026-10-14 | Validates `/.well-known/agent-skills/index.json` from the Agent Skills Discovery RFC v0.2.0. The RFC is a Cloudflare-led draft, not governed by the IETF or a foundation, and v0.1 to v0.2 already renamed the path and replaced the schema, so it has not been stable for 2 cycles (§7 criteria (a) and (b)). Tracked at weight 0, no version bump. Absent index = skip; the check reads the crawler's well-known fetch and never fetches a skill URL |
+| `agent-skills-index` | agent-discovery | 0 T | 2026-10-14 | Validates `/.well-known/agent-skills/index.json` from the Agent Skills Discovery RFC v0.2.0. The RFC is a Cloudflare-led draft, not governed by the IETF or a foundation, so §7 criterion (a) is not met. v0.1 to v0.2 renamed the path and replaced the schema. Tracked at weight 0, no version bump. Absent index = skip; the check reads the crawler's well-known fetch and never fetches a skill URL |
 
 **2026-09-17 — `edge-agent-access` inputs widened, no version bump.** The probed set is now derived from the registry (`crawler.ts`) instead of a hardcoded three, so the homepage is fetched under all six documented user agents that publish a UA string: the three that back a scored `reach-*` check first, pinned in their historical positions and keys (ChatGPT-User, Perplexity-User, Google-Agent), then every other `purpose: "user"` token with a `uaString` in registry order (Amzn-User, MistralAI-User, Meta-ExternalFetcher). Extra key pages stay at the first three (`EDGE_EXTRA_PAGE_TOKENS`), because the pass runs on a `min(timeout*3, 15s)` wall-clock budget and six UAs on every page would buy `unmeasured` results rather than coverage. That forced the completeness rule to become per page — each comparable page judged against the tokens probed *on it* — plus an explicit gate that no probed token went unanswered everywhere, which the old union rule gave for free. `notProbed` is now Claude-User alone; a token probed on the homepage but not on an extra page is reported per page in `details` as `<url>.notProbed: … (extra-pages-only)`.
 
@@ -258,7 +380,7 @@ Observable consequences at the next rescore, none of them a score change:
 
 ### Planned in the improvement plan but not in 3.0
 
-`machine-file-linked` (P3-1), graded `openapi-spec` (P3-2), `ai-catalog-manifest` (P3-3), `acp-discovery` (P3-5). None of them is in `allChecks`. `agent-skills-index` (P3-4) shipped as a tracked addition (see the table above). Bot Accessibility stays at 7 scored weight, not 9, and Agent Discovery is 3, not 4 — `usage-preference-declared`, `edge-agent-access` and `agent-skills-index` shipped as tracked additions above, and weight 0 leaves those sums untouched.
+`machine-file-linked` (P3-1), graded `openapi-spec` (P3-2), `ai-catalog-manifest` (P3-3), `acp-discovery` (P3-5). None of them was in `allChecks` at 3.0; `ai-catalog-manifest` shipped in 3.3 as a tracked addition. `agent-skills-index` (P3-4) shipped as a tracked addition (see the table above). Bot Accessibility stays at 7 scored weight, not 9, and Agent Discovery is 3, not 4 — `usage-preference-declared`, `edge-agent-access` and `agent-skills-index` shipped as tracked additions above, and weight 0 leaves those sums untouched.
 
 ### Expected median delta
 

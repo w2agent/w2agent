@@ -7,6 +7,7 @@ import {
   readdirSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { createServer, type Server } from "node:http";
@@ -174,6 +175,22 @@ describe("generated build scripts refresh llms.txt (NX-5, GEN-5)", () => {
       120000,
     );
   }
+
+  it.skipIf(skip)("the Next.js script replaces index.md when it is a link", async () => {
+    const emitted = await emit("nextjs", "Linked");
+    const project = makeProject(true);
+    const script = readFileSync(join(emitted, "w2agent-build.mjs"));
+    writeFileSync(join(project, "w2agent-build.mjs"), script);
+    const victim = join(tmp("w2agent-victim-"), "file");
+    writeFileSync(victim, "original");
+    mkdirSync(join(project, ".w2agent"));
+    symlinkSync(victim, join(project, ".w2agent", "index.md"));
+    const env = { SITE_URL: baseUrl };
+    const { out } = await exec(process.execPath, ["w2agent-build.mjs"], project, env);
+    expect(out).toContain("Done. Files written");
+    expect(readFileSync(victim, "utf-8")).toBe("original");
+    expect(readFileSync(join(project, ".w2agent", "index.md"), "utf-8")).toContain("# Linked");
+  });
 
   it.skipIf(skip)(
     "astro integration plugin writes into a dist dir whose path contains a space",

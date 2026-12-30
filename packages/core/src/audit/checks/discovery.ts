@@ -1,13 +1,20 @@
-import {
-  fetchText,
-  guardedFetch,
-  type IsAllowedTarget,
-  readBodyCapped,
-} from "../../shared/fetcher.js";
-import { parsePage } from "../../shared/html-parser.js";
+import { fetchText, type IsAllowedTarget } from "../../shared/fetcher.js";
+import { parseLinkHeader } from "../../shared/link-header.js";
+import { pageFact } from "../../shared/page-facts.js";
+import { trimTrailingSlashes } from "../../shared/strings.js";
 import { validateAgentCard } from "../shared/agent-card.js";
-import { isJsonContentType, mediaTypeEssence, parseJsonObject } from "../shared/json.js";
-import type { Check, CheckResult, SiteMetadata } from "../types.js";
+import { defaultGuard, resolveTarget } from "../shared/declared.js";
+import { parseJsonObject } from "../shared/json.js";
+import {
+  catalogCardEntries,
+  catalogUrlOf,
+  DECLARED_REQUEST_MS,
+  isObject,
+  isSmallEnough,
+  loadServerCard,
+  MAX_CATALOG_ENTRIES,
+} from "../shared/server-card.js";
+import type { Check, CheckResult, FetchedPage, SiteMetadata } from "../types.js";
 
 export const llmsTxtExists: Check = {
   id: "llms-txt-exists",
@@ -216,17 +223,42 @@ export const wellKnownAgentCard: Check = {
   },
 };
 
-const MCP_SERVER_CARD_TYPE = "application/mcp-server-card+json";
-const MAX_CATALOG_ENTRIES = 3;
-const SERVER_CARD_TIMEOUT_MS = 5000;
 const SERVER_CARD_BUDGET_MS = 10000;
-const MAX_SERVER_CARD_BYTES = 256 * 1024;
 const SERVER_CARD_FIELDS = ["name", "version", "description"];
+const SERVER_CARD_SCHEMA_V1 =
+  "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json";
+// Reverse-DNS with exactly one slash, 3 to 200 characters.
+const SERVER_CARD_NAME_RE = /^[a-zA-Z0-9.-]+\/[a-zA-Z0-9._-]+$/;
+const INLINE_CARD_PLACE = "ai-catalog.json entry (inline)";
+
+/** A string of the website, cut short and kept on one line. */
+const shown = (value: string, max: number) => value.slice(0, max).replace(/[\p{Cc}\s]+/gu, " ");
+
+/** An older shape still passes: the message only says what differs from the final one. */
+function olderShapeNote(card: Record<string, unknown>): string {
+  const name = card.name as string;
+  const differs: string[] = [];
+  if (card.$schema !== SERVER_CARD_SCHEMA_V1) differs.push("$schema");
+  if (name.length < 3 || name.length > 200 || !SERVER_CARD_NAME_RE.test(name)) differs.push("name");
+  if (differs.length === 0) return "";
+  return ` (older card shape: ${differs.join(" and ")} ${differs.length > 1 ? "differ" : "differs"} from the final one)`;
+}
+
+const SERVER_CARD_FIX_SNIPPET = `# Only if this site runs an MCP server: serve its card at <MCP endpoint>/server-card with a JSON content type,
+# or list it in /.well-known/ai-catalog.json. Replace the example values with your own.
+{
+  "$schema": "${SERVER_CARD_SCHEMA_V1}",
+  "name": "com.example/server",
+  "version": "1.0.0",
+  "description": "What this server does",
+  "remotes": [{ "type": "streamable-http", "url": "https://example.com/mcp" }]
+}`;
 
 function serverCardResult(
   status: CheckResult["status"],
   score: number,
   message: string,
+  fixSnippet?: string,
 ): CheckResult {
   return {
     id: "mcp-server-card",
@@ -238,51 +270,8 @@ function serverCardResult(
     weight: 0,
     message,
     severity: "info",
+    fixSnippet,
   };
-}
-
-async function fetchServerCard(
-  url: string,
-  deadline: number,
-  isAllowedTarget?: IsAllowedTarget,
-): Promise<string | undefined> {
-  const remaining = deadline - Date.now();
-  if (remaining <= 0) return undefined;
-  try {
-    const res = await guardedFetch(
-      url,
-      {
-        headers: { Accept: "application/mcp-server-card+json, application/json;q=0.9" },
-        signal: AbortSignal.timeout(Math.min(SERVER_CARD_TIMEOUT_MS, remaining)),
-      },
-      isAllowedTarget,
-    );
-    if (res.status !== 200 || !isJsonContentType(res.headers.get("content-type") ?? "")) {
-      await res.body?.cancel().catch(() => {});
-      return undefined;
-    }
-    return await readBodyCapped(res, MAX_SERVER_CARD_BYTES);
-  } catch {
-    return undefined;
-  }
-}
-
-function catalogServerCardUrls(metadata: SiteMetadata): string[] {
-  const entries = parseJsonObject(metadata.wellKnown["ai-catalog.json"])?.entries;
-  if (!Array.isArray(entries)) return [];
-  const catalogUrl = `${metadata.baseUrl}/.well-known/ai-catalog.json`;
-  const urls: string[] = [];
-  for (const entry of entries) {
-    if (entry === null || typeof entry !== "object") continue;
-    const { type, url } = entry as Record<string, unknown>;
-    if (typeof type !== "string" || mediaTypeEssence(type) !== MCP_SERVER_CARD_TYPE) continue;
-    if (typeof url !== "string") continue;
-    try {
-      const resolved = new URL(url, catalogUrl);
-      if (resolved.protocol === "https:" || resolved.protocol === "http:") urls.push(resolved.href);
-    } catch {}
-  }
-  return urls.slice(0, MAX_CATALOG_ENTRIES);
 }
 
 export async function findMcpServerCard(
@@ -292,46 +281,77 @@ export async function findMcpServerCard(
 ): Promise<CheckResult> {
   const deadline = Date.now() + budgetMs;
   const siteOrigin = new URL(metadata.baseUrl).origin;
+  const guard = isAllowedTarget ?? defaultGuard(metadata.baseUrl);
+  const timeLimit = () => {
+    const remaining = deadline - Date.now();
+    return remaining > 0
+      ? AbortSignal.timeout(Math.min(DECLARED_REQUEST_MS, remaining))
+      : undefined;
+  };
+  const fetched = async (url: string) =>
+    parseJsonObject((await loadServerCard(metadata, url, timeLimit, guard)).text);
   const trusted = (url: string) => metadata.catchAll !== true || new URL(url).origin !== siteOrigin;
-  const candidates: Array<{ where: string; load: () => Promise<string | undefined> }> = [];
+  const invalid: string[] = [];
+  type Card = Record<string, unknown> | null;
+  const candidates: Array<{ where: string; load: () => Card | Promise<Card> }> = [];
   if (metadata.mcpEndpoint !== undefined) {
-    const url = `${metadata.mcpEndpoint.replace(/\/+$/, "")}/server-card`;
+    const url = `${trimTrailingSlashes(metadata.mcpEndpoint)}/server-card`;
     if (trusted(url)) {
       candidates.push({
         where: `${url} (MCP endpoint)`,
-        load: () => fetchServerCard(url, deadline, isAllowedTarget),
+        load: () => fetched(url),
       });
     }
   }
-  for (const url of catalogServerCardUrls(metadata).filter(trusted)) {
-    candidates.push({
-      where: `${url} (ai-catalog.json entry)`,
-      load: () => fetchServerCard(url, deadline, isAllowedTarget),
-    });
+  // Linked and inline cards have their own limit, so inline ones never push a linked card out.
+  let linked = 0;
+  let inline = 0;
+  for (const { url, data } of catalogCardEntries(metadata)) {
+    if (url !== undefined) {
+      if (linked++ < MAX_CATALOG_ENTRIES && trusted(url)) {
+        candidates.push({ where: `${url} (ai-catalog.json entry)`, load: () => fetched(url) });
+      }
+    } else if (data && inline++ < MAX_CATALOG_ENTRIES) {
+      candidates.push({
+        where: INLINE_CARD_PLACE,
+        load: () => {
+          if (isSmallEnough(data)) return data;
+          // The card is there, so "no card" would be wrong. It is not read.
+          invalid.push(`${INLINE_CARD_PLACE} is over 256 KB or too deeply nested to read`);
+          return null;
+        },
+      });
+    }
   }
   candidates.push({
     where: "/.well-known/mcp/server-card.json (legacy)",
-    load: async () => metadata.wellKnown["mcp/server-card.json"],
+    load: () => parseJsonObject(metadata.wellKnown["mcp/server-card.json"]),
   });
 
-  const invalid: string[] = [];
   for (const { where, load } of candidates) {
-    const card = parseJsonObject(await load());
+    const card = await load();
     if (!card) continue;
     const missing = SERVER_CARD_FIELDS.filter(
       (f) => typeof card[f] !== "string" || (card[f] as string).trim() === "",
     );
     if (missing.length === 0) {
+      const older = olderShapeNote(card);
       return serverCardResult(
         "pass",
         100,
-        `MCP server card at ${where}: ${card.name} v${card.version}`,
+        `MCP server card at ${where}: ${shown(card.name as string, 200)} v${shown(card.version as string, 128)}${older}`,
+        older ? SERVER_CARD_FIX_SNIPPET : undefined,
       );
     }
     invalid.push(`${where} is missing ${missing.join(", ")}`);
   }
   if (invalid.length > 0) {
-    return serverCardResult("fail", 0, `MCP server card found but invalid: ${invalid.join("; ")}`);
+    return serverCardResult(
+      "fail",
+      0,
+      `MCP server card found but invalid: ${invalid.join("; ")}`,
+      SERVER_CARD_FIX_SNIPPET,
+    );
   }
   return serverCardResult(
     "skip",
@@ -354,7 +374,7 @@ const SKILLS_INDEX_KEY = "agent-skills/index.json";
 const SKILLS_INDEX_PATH = "/.well-known/agent-skills/index.json";
 const SKILLS_SCHEMA_V02 = "https://schemas.agentskills.io/discovery/0.2.0/schema.json";
 const MAX_SKILLS_INDEX_BYTES = 256 * 1024;
-const MAX_SKILL_PROBLEMS = 3;
+const MAX_SHOWN_PROBLEMS = 3;
 const MAX_SKILL_DETAILS = 10;
 const SKILL_NAME_RE = /^[a-z0-9]+(-[a-z0-9]+)*$/;
 const SKILL_DIGEST_RE = /^sha256:[0-9a-f]{64}$/;
@@ -455,9 +475,10 @@ function skillsIndexProblems(skills: unknown[], indexUrl: string): string[] {
   return problems;
 }
 
-function summarizeProblems(problems: string[]): string {
-  const shown = problems.slice(0, MAX_SKILL_PROBLEMS).join("; ");
-  const more = problems.length - MAX_SKILL_PROBLEMS;
+/** `total` is for a caller that counts the problems and keeps only the first ones. */
+function summarizeProblems(problems: string[], total = problems.length): string {
+  const shown = problems.slice(0, MAX_SHOWN_PROBLEMS).join("; ");
+  const more = total - MAX_SHOWN_PROBLEMS;
   return more > 0 ? `${shown} (+${more} more)` : shown;
 }
 
@@ -524,6 +545,144 @@ export const agentSkillsIndex: Check = {
     evaluateSkillsIndex(metadata.wellKnown[SKILLS_INDEX_KEY], metadata.baseUrl),
 };
 
+const AI_CATALOG_PATH = "/.well-known/ai-catalog.json";
+const MAX_CATALOG_DETAILS = 10;
+// Consumers accept any minor version and reject a higher major one.
+const CATALOG_VERSION_RE = /^(\d+)\.\d+$/;
+const CATALOG_MAJORS = ["0", "1"];
+export const AI_CATALOG_FIX_SNIPPET = `# Serve ${AI_CATALOG_PATH} as application/json (see https://github.com/Agent-Card/ai-catalog).
+# Replace example.com with your domain. Only a real target is useful: list what you actually run.
+{
+  "specVersion": "0.9",
+  "entries": [
+    {
+      "identifier": "urn:air:example.com:mcp:server",
+      "type": "application/mcp-server-card+json",
+      "url": "https://example.com/mcp/server-card"
+    }
+  ]
+}`;
+
+function aiCatalogResult(
+  status: CheckResult["status"],
+  score: number,
+  message: string,
+  details?: string[],
+): CheckResult {
+  return {
+    id: "ai-catalog-manifest",
+    name: "AI Catalog",
+    category: "agent-discovery",
+    status,
+    score,
+    maxScore: 100,
+    weight: 0,
+    message,
+    details: details?.join("\n"),
+    severity: "info",
+    fixSnippet: status === "fail" ? AI_CATALOG_FIX_SNIPPET : undefined,
+  };
+}
+
+const isText = (value: unknown): value is string =>
+  typeof value === "string" && value.trim() !== "";
+
+function catalogVersionProblem(version: unknown): string | undefined {
+  if (version === undefined) return "specVersion is missing";
+  const major = typeof version === "string" ? CATALOG_VERSION_RE.exec(version)?.[1] : undefined;
+  if (major === undefined) return 'specVersion is not a "Major.Minor" string';
+  if (CATALOG_MAJORS.includes(major)) return undefined;
+  return `specVersion "${shown(version as string, 16)}" has an unsupported major version`;
+}
+
+function catalogEntryProblems(entry: unknown, catalogUrl: string): string[] {
+  if (!isObject(entry)) return ["not an object"];
+  const problems: string[] = [];
+  if (!isText(entry.identifier)) problems.push("identifier missing or blank");
+  if (!isText(entry.type)) problems.push("type missing or blank");
+  const hasUrl = Object.hasOwn(entry, "url");
+  if (hasUrl === Object.hasOwn(entry, "data")) {
+    problems.push(hasUrl ? "has both url and data" : "has neither url nor data");
+  } else if (hasUrl && !(isText(entry.url) && resolveTarget(entry.url, catalogUrl))) {
+    problems.push("url is not an http(s) address");
+  }
+  return problems;
+}
+
+/** Shape only: no entry is followed, so a nested catalog is one entry. */
+export function evaluateAiCatalog(raw: string | undefined, baseUrl: string): CheckResult {
+  if (raw === undefined) return aiCatalogResult("skip", 0, `No AI Catalog (${AI_CATALOG_PATH})`);
+  const catalog = parseJsonObject(raw);
+  if (!catalog) return aiCatalogResult("fail", 0, `${AI_CATALOG_PATH} is not a valid JSON object`);
+
+  // A file can hold hundreds of thousands of entries: count all, keep a few strings.
+  const problems: string[] = [];
+  const details: string[] = [];
+  const versionProblem = catalogVersionProblem(catalog.specVersion);
+  if (versionProblem) problems.push(versionProblem);
+  const catalogUrl = catalogUrlOf({ baseUrl });
+  const entries: unknown[] = Array.isArray(catalog.entries) ? catalog.entries : [];
+  let valid = 0;
+  entries.forEach((entry, i) => {
+    const faults = catalogEntryProblems(entry, catalogUrl);
+    if (faults.length === 0) {
+      valid++;
+      if (details.length < MAX_CATALOG_DETAILS) {
+        const { identifier, type } = entry as { identifier: string; type: string };
+        details.push(`${shown(identifier, 128)} (${shown(type, 64)})`);
+      }
+    } else if (problems.length < MAX_SHOWN_PROBLEMS) {
+      const id = isObject(entry) && isText(entry.identifier) ? entry.identifier : undefined;
+      const label = id === undefined ? "" : ` (${shown(id, 64)})`;
+      problems.push(`entries[${i}]${label}: ${faults.join(", ")}`);
+    }
+  });
+  const invalid = entries.length - valid;
+
+  if (versionProblem || valid === 0) {
+    let total = invalid + (versionProblem ? 1 : 0);
+    if (entries.length === 0) {
+      problems.push(
+        Array.isArray(catalog.entries)
+          ? "lists no entries"
+          : "`entries` is missing or not an array",
+      );
+      total++;
+    }
+    return aiCatalogResult("fail", 0, `AI Catalog invalid: ${summarizeProblems(problems, total)}`);
+  }
+  const count = `AI Catalog ${shown(catalog.specVersion as string, 16)}: ${valid} of ${entries.length} entries valid`;
+  return aiCatalogResult(
+    "pass",
+    100,
+    invalid > 0 ? `${count}; ${invalid} not valid: ${summarizeProblems(problems, invalid)}` : count,
+    details,
+  );
+}
+
+export const aiCatalogManifest: Check = {
+  id: "ai-catalog-manifest",
+  name: "AI Catalog",
+  category: "agent-discovery",
+  weight: 0,
+  severity: "info",
+  tracked: true,
+  run: (_pages, metadata) =>
+    evaluateAiCatalog(metadata.wellKnown["ai-catalog.json"], metadata.baseUrl),
+};
+
+const hasMarkdownAlternate = pageFact((_page, { alternateLinks }) =>
+  alternateLinks.some((link) => isMarkdownType(link.type)),
+);
+
+const isMarkdownType = (type: string) => type.toLowerCase().includes("markdown");
+
+/** Not a `pageFact`: that cache is keyed on the HTML, not on the headers. */
+const hasMarkdownAlternateHeader = (page: FetchedPage) =>
+  parseLinkHeader(page.headers.link ?? "").some(
+    (link) => link.href && link.rel.includes("alternate") && isMarkdownType(link.type ?? ""),
+  );
+
 export const markdownAlternate: Check = {
   id: "markdown-alternate",
   name: "Markdown alternate links",
@@ -532,11 +691,14 @@ export const markdownAlternate: Check = {
   severity: "info",
   run: (pages) => {
     let pagesWithAlt = 0;
+    let headerOnly = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasMarkdownAlt = parsed.alternateLinks.some((link) => link.type.includes("markdown"));
-      if (hasMarkdownAlt) pagesWithAlt++;
+      if (hasMarkdownAlternate(page)) pagesWithAlt++;
+      else if (hasMarkdownAlternateHeader(page)) {
+        pagesWithAlt++;
+        headerOnly++;
+      }
     }
 
     const score = pagesWithAlt > 0 ? Math.min(100, pagesWithAlt * 25) : 0;
@@ -551,12 +713,12 @@ export const markdownAlternate: Check = {
       weight: 0.5,
       message:
         pagesWithAlt > 0
-          ? `${pagesWithAlt} page(s) have markdown alternate links`
+          ? `${pagesWithAlt} page(s) have markdown alternate links${headerOnly > 0 ? ` (${headerOnly} in the Link header)` : ""}`
           : "No markdown alternate links found",
       severity: "info",
       fixSnippet:
         pagesWithAlt === 0
-          ? `<!-- Add to <head> -->\n<link rel="alternate" type="text/markdown" href="/page.md" />`
+          ? `<!-- Only for a page that has a real Markdown version. Add to <head> -->\n<link rel="alternate" type="text/markdown" href="/page.md" />\n<!-- Or send this response header: Link: </page.md>; rel="alternate"; type="text/markdown" -->`
           : undefined,
     };
   },
@@ -569,5 +731,6 @@ export const discoveryChecks: Check[] = [
   wellKnownAgentCard,
   mcpServerCard,
   agentSkillsIndex,
+  aiCatalogManifest,
   markdownAlternate,
 ];

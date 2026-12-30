@@ -26,6 +26,13 @@ export const MAX_DOM_DEPTH = 512;
 export const MAX_DOM_NODES = 100_000;
 /** Attributes per parse. Re-created elements copy theirs. */
 export const MAX_DOM_ATTRIBUTES = 250_000;
+/**
+ * Every element counted once per ancestor, and the characters of its attributes likewise. Code that reads the
+ * content of each form, list or script visits a nested node once per level, so these two bound the
+ * work of any such read. Content after the limit, level by level, is dropped.
+ */
+export const MAX_NODE_LEVELS = 4_000_000;
+export const MAX_ATTRIBUTE_LEVELS = 200_000_000;
 
 /** Text joined from several nodes: nested ones repeat the same text, up to MAX_DOM_DEPTH times. */
 const MIN_JOINED_TEXT_LIMIT = 4_000_000;
@@ -138,18 +145,36 @@ function parseLimited(
   }
 }
 
+function attributeCharacters(node: AnyNode): number {
+  if (!isTag(node) || node.attribs === EMPTY_MAP) return 0;
+  let length = 0;
+  for (const value of Object.values(node.attribs)) length += value.length;
+  return length;
+}
+
 function pruneDepth(root: Document): boolean {
   let pruned = false;
+  let nodeLevels = MAX_NODE_LEVELS;
+  let attributeLevels = MAX_ATTRIBUTE_LEVELS;
   let level: ParentNode[] = [root];
   for (let depth = 0; level.length > 0; depth++) {
     const nextLevel: ParentNode[] = [];
     for (const parent of level) {
-      if (depth === MAX_DOM_DEPTH) {
+      if (depth === MAX_DOM_DEPTH || nodeLevels < 0 || attributeLevels < 0) {
         if (parent.children.length > 0) pruned = true;
         parent.children = [];
         continue;
       }
-      for (const child of parent.children) if (hasChildren(child)) nextLevel.push(child);
+      for (const [index, child] of parent.children.entries()) {
+        if (child.type !== "text") nodeLevels -= depth;
+        attributeLevels -= depth * attributeCharacters(child);
+        if (nodeLevels < 0 || attributeLevels < 0) {
+          parent.children = parent.children.slice(0, index);
+          pruned = true;
+          break;
+        }
+        if (hasChildren(child)) nextLevel.push(child);
+      }
     }
     level = nextLevel;
   }
@@ -186,6 +211,9 @@ function indexText(root: Document): TextIndex {
   }
   return { text: parts.join(""), ranges };
 }
+
+/** A selector for elements of one name, without a list or a combinator. */
+const ONE_TAG = /^([a-z][a-z0-9-]*)(?:[[.#:][^\s,<>+~]*)?$/;
 
 type Matcher = (node: AnyNode) => boolean;
 const matchers = new Map<string, Matcher>();
@@ -245,6 +273,21 @@ export function loadHtml(
   const budget = options.budget ?? { nodes: MAX_DOM_NODES, attributes: MAX_DOM_ATTRIBUTES };
   const { root, truncated } = parseLimited(html, options.fragment === true, budget);
   let textIndex: TextIndex | undefined;
+  // Reading a page takes about a hundred searches of the whole document, and most of the cost of
+  // each is the walk through the tree. The key "" holds all elements.
+  let elements: Map<string, AnyNode[]> | undefined;
+  const candidates = (selector: string): AnyNode[] => {
+    if (!elements) {
+      const all = findAll([root], isTag) as Element[];
+      elements = new Map([["", all as AnyNode[]]]);
+      for (const element of all) {
+        const named = elements.get(element.name);
+        if (named) named.push(element);
+        else elements.set(element.name, [element]);
+      }
+    }
+    return elements.get(ONE_TAG.exec(selector)?.[1] ?? "") ?? [];
+  };
 
   const textOf = (node: AnyNode): string => {
     if (!hasChildren(node)) return node.type === "text" ? node.data : "";
@@ -347,6 +390,7 @@ export function loadHtml(
         }
         for (const node of nodes) node.prev = node.next = node.parent = null;
         textIndex = undefined;
+        elements = undefined;
         return selection;
       },
     };
@@ -354,7 +398,9 @@ export function loadHtml(
   };
 
   const query = (input?: string | HtmlNode | HtmlNode[]): HtmlSelection => {
-    if (typeof input === "string") return select(findAll([root], matcher(input)));
+    if (typeof input === "string") {
+      return select(candidates(input).filter(matcher(input)));
+    }
     if (Array.isArray(input)) return select(input);
     return select(input ? [input] : []);
   };

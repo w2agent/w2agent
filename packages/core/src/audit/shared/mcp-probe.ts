@@ -1,5 +1,8 @@
-import { guardedFetch } from "../../shared/fetcher.js";
-import type { AuditOptions, McpInitResult } from "../types.js";
+import { causeOf, guardedFetch, type IsAllowedTarget } from "../../shared/fetcher.js";
+import { trimTrailingSlashes } from "../../shared/strings.js";
+import { fetchFailureKind } from "../errors.js";
+import type { AuditOptions, McpInitResult, McpUnchecked } from "../types.js";
+import type { TimeLimit } from "./declared.js";
 import { bearerResourceMetadata } from "./oauth-parser.js";
 
 export const MCP_CANDIDATE_CAP = 5;
@@ -43,7 +46,7 @@ function isIpOrLocalhost(hostname: string): boolean {
 }
 
 function looksLikeMcpEndpoint(url: URL): boolean {
-  const path = url.pathname.replace(/\/+$/, "");
+  const path = trimTrailingSlashes(url.pathname);
   return path.endsWith("/mcp") || path.endsWith("/sse") || url.hostname.startsWith("mcp.");
 }
 
@@ -51,7 +54,7 @@ function siteApex(baseUrl: string): string {
   return new URL(baseUrl).hostname.replace(/^www\./, "");
 }
 
-function isSameSite(apex: string, hostname: string): boolean {
+export function isSameSite(apex: string, hostname: string): boolean {
   return hostname === apex || hostname.endsWith(`.${apex}`);
 }
 
@@ -73,7 +76,6 @@ export function buildMcpCandidates(baseUrl: string, homepageHtml: string): strin
     }
   }
 
-  // P3-3: ai-catalog / ARD manifest entries go here, ahead of homepage hrefs.
   const candidates = [...hrefs];
   const fixed = [`${base.origin}/mcp`];
   if (apex.startsWith("mcp.")) {
@@ -109,12 +111,25 @@ async function readCapped(
   const decoder = new TextDecoder();
   let text = "";
   let bytes = 0;
+  // Only a blank line completes an event, so `stopWhen` sees each completed event once. `pending`
+  // is the text after the last one. `text` is not searched: that copies all of it after each read.
+  let pending = "";
+  let tail = "";
   try {
-    while (bytes < cap && !stopWhen(text)) {
+    while (bytes < cap) {
       const { done, value } = await reader.read();
       if (done || !value) break;
       bytes += value.length;
-      text += decoder.decode(value, { stream: true });
+      const piece = decoder.decode(value, { stream: true });
+      text += piece;
+      pending += piece;
+      const seam = tail + piece;
+      tail = seam.slice(-2);
+      const blankLine = [...seam.matchAll(/\n\r?\n/g)].at(-1);
+      if (!blankLine) continue;
+      const end = pending.length - (seam.length - blankLine.index - blankLine[0].length);
+      if (stopWhen(pending.slice(0, end))) break;
+      pending = pending.slice(end);
     }
   } finally {
     await reader.cancel().catch(() => {});
@@ -212,12 +227,42 @@ function resultFrom(
   return result;
 }
 
-type Deadline = { end: number; perRequest: number };
+/** What the probe could not rule out among the candidates it asked. */
+export interface McpMissed {
+  /** The first candidate that could not be checked. */
+  unchecked?: McpUnchecked;
+  /** A candidate answered 401 without the challenge that makes it an endpoint. */
+  noChallenge?: boolean;
+  /** A declared card or address could not be checked. */
+  declaredUnchecked?: boolean;
+  /** The candidates that were probed. */
+  probed?: Set<string>;
+}
+
 type ProbeContext = {
-  apex: string;
-  deadline: Deadline;
-  options: Pick<AuditOptions, "isAllowedTarget">;
+  timeLimit: TimeLimit;
+  mayRedirect: (to: URL) => boolean;
+  isAllowedTarget?: IsAllowedTarget;
+  missed: McpMissed;
 };
+
+const OUT_OF_TIME = "was not checked before the time budget ran out";
+
+function noteUnchecked(ctx: ProbeContext, url: string, reason: string): void {
+  ctx.missed.unchecked ??= { url, reason };
+}
+
+/** A failed connection is an answer: most sites have no host `mcp.<domain>`. */
+function noteTimeout(ctx: ProbeContext, url: string, err: unknown): void {
+  if (fetchFailureKind({ cause: causeOf(err) }) === "timeout") {
+    noteUnchecked(ctx, url, "timed out");
+  }
+}
+
+/** 501 is left out: it is how a server without POST says so. */
+export function isTemporaryStatus(status: number): boolean {
+  return status === 429 || (status >= 500 && status !== 501);
+}
 
 const MAX_MCP_REDIRECTS = 3;
 
@@ -228,22 +273,26 @@ async function send(
 ): Promise<{ response: Response; url: string } | null> {
   let current = url;
   for (let hops = 0; ; hops++) {
-    const remaining = ctx.deadline.end - Date.now();
-    if (remaining <= 0) return null;
+    const signal = ctx.timeLimit();
+    if (!signal) {
+      noteUnchecked(ctx, current, OUT_OF_TIME);
+      return null;
+    }
     let response: Response;
     try {
       response = await guardedFetch(
         current,
-        {
-          ...init,
-          redirect: "manual",
-          signal: AbortSignal.timeout(Math.min(ctx.deadline.perRequest, remaining)),
-        },
-        ctx.options.isAllowedTarget,
+        { ...init, redirect: "manual", signal },
+        ctx.isAllowedTarget,
       );
-    } catch {
+    } catch (err) {
+      noteTimeout(ctx, current, err);
       return null;
     }
+    if (isTemporaryStatus(response.status)) {
+      noteUnchecked(ctx, current, `answered HTTP ${response.status}`);
+    }
+    if (response.status === 401 && !isMcpAuthChallenge(response)) ctx.missed.noChallenge = true;
     if (response.status < 300 || response.status >= 400) return { response, url: current };
 
     await response.body?.cancel().catch(() => {});
@@ -257,7 +306,7 @@ async function send(
       return null;
     }
     const isHttp = next.protocol === "http:" || next.protocol === "https:";
-    if (!response.headers.has("location") || !isHttp || !isSameSite(ctx.apex, next.hostname)) {
+    if (!response.headers.has("location") || !isHttp || !ctx.mayRedirect(next)) {
       return null;
     }
     next.hash = "";
@@ -336,29 +385,65 @@ async function probeCandidate(url: string, ctx: ProbeContext): Promise<McpInitRe
     return event?.event === "endpoint" && event.data.trim() !== ""
       ? resultFrom(sseSent.url, sse, "http+sse")
       : null;
-  } catch {
+  } catch (err) {
+    noteTimeout(ctx, url, err);
     return null;
   }
 }
 
+/** `missed` tells what could not be ruled out up to the endpoint that was found, or in all. */
 export async function probeMcpEndpoint(
   baseUrl: string,
   homepageHtml: string,
   options: Pick<AuditOptions, "timeout" | "isAllowedTarget">,
+  missed: McpMissed = {},
 ): Promise<McpInitResult | undefined> {
   const timeout = options.timeout ?? 5000;
+  const apex = siteApex(baseUrl);
+  const end = Date.now() + Math.min(timeout * 3, 15000);
+  const perRequest = Math.min(timeout, 5000);
+  const probed = new Set<string>();
   const ctx: ProbeContext = {
-    apex: siteApex(baseUrl),
-    deadline: {
-      end: Date.now() + Math.min(timeout * 3, 15000),
-      perRequest: Math.min(timeout, 5000),
+    timeLimit: () => {
+      const remaining = end - Date.now();
+      return remaining > 0 ? AbortSignal.timeout(Math.min(perRequest, remaining)) : undefined;
     },
-    options,
+    mayRedirect: (to) => isSameSite(apex, to.hostname),
+    isAllowedTarget: options.isAllowedTarget,
+    missed: { probed },
   };
   for (const url of buildMcpCandidates(baseUrl, homepageHtml)) {
-    if (Date.now() >= ctx.deadline.end) break;
+    if (Date.now() >= end) {
+      noteUnchecked(ctx, url, OUT_OF_TIME);
+      break;
+    }
+    probed.add(url);
     const result = await probeCandidate(url, ctx);
-    if (result) return result;
+    if (result) {
+      Object.assign(missed, ctx.missed);
+      return result;
+    }
   }
+  Object.assign(missed, ctx.missed);
   return undefined;
+}
+
+/** Probes an address that the website declares. It can be on another host. */
+export async function probeDeclaredAddress(
+  url: string,
+  {
+    apex,
+    timeLimit,
+    isAllowedTarget,
+  }: { apex: string; timeLimit: TimeLimit; isAllowedTarget: IsAllowedTarget },
+  missed: McpMissed,
+): Promise<McpInitResult | undefined> {
+  const { hostname } = new URL(url);
+  const ctx: ProbeContext = {
+    timeLimit,
+    mayRedirect: (to) => to.hostname === hostname || isSameSite(apex, to.hostname),
+    isAllowedTarget,
+    missed,
+  };
+  return (await probeCandidate(url, ctx)) ?? undefined;
 }

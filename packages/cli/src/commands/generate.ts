@@ -1,5 +1,3 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import {
   type AuditOptions,
   allChecks,
@@ -14,8 +12,11 @@ import {
 import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
-import { currentArgv, failWith, npxCommand } from "../agent/output.js";
+import { crawlFailure, currentArgv, failWith, npxCommand } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
+import { plainText } from "../output/terminal.js";
+import { DEFAULT_OUTPUT_DIR, writeOutputFiles } from "../output-files.js";
+import { publicSiteGuard } from "../target-guard.js";
 import { publishedUrlProblem } from "./url-option.js";
 
 export function registerGenerateCommand(program: Command): void {
@@ -25,7 +26,7 @@ export function registerGenerateCommand(program: Command): void {
       "Generate AI-ready files: llms.txt, markdown, robots.txt, schema.org, agent card, FAQ",
     )
     .argument("<url>", "URL to generate content for")
-    .option("-o, --output <dir>", "Output directory", "./w2agent-output")
+    .option("-o, --output <dir>", "Output directory", DEFAULT_OUTPUT_DIR)
     .option(
       "-f, --format <format>",
       "Output format, comma-separated or repeated: llms-txt, full, markdown, robots-txt, schema-org, agent-card, faq, webmcp, mcp-server, skill-md, openclaw, agents-md, all (default: all)",
@@ -41,7 +42,7 @@ export function registerGenerateCommand(program: Command): void {
     .option("--timeout <ms>", "Request timeout in milliseconds", "10000")
     .option(
       "--allow-host <host>",
-      "Allow off-origin host for generated-tool fetch targets (repeatable)",
+      "Allow a host on another origin for generated tools, or let the crawl reach one in a private network (repeatable)",
       (value: string, acc: string[] = []) => acc.concat(value),
       [] as string[],
     )
@@ -74,6 +75,7 @@ export function registerGenerateCommand(program: Command): void {
       const allowedOffOriginHosts: string[] | undefined =
         Array.isArray(opts.allowHost) && opts.allowHost.length > 0 ? opts.allowHost : undefined;
 
+      const isAllowedTarget = await publicSiteGuard(url, allowedOffOriginHosts);
       const generateOptions: Partial<GenerateOptions> = {
         maxPages: parseInt(opts.maxPages, 10),
         timeout: parseInt(opts.timeout, 10),
@@ -83,6 +85,7 @@ export function registerGenerateCommand(program: Command): void {
         mcpEndpoint: opts.mcpEndpoint,
         a2aEndpoint: opts.a2aEndpoint,
         ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+        ...(isAllowedTarget ? { isAllowedTarget } : {}),
       };
 
       const spinner = ora("Starting generation...").start();
@@ -99,9 +102,10 @@ export function registerGenerateCommand(program: Command): void {
               maxPages: parseInt(opts.maxPages, 10),
               timeout: parseInt(opts.timeout, 10),
               ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+              ...(isAllowedTarget ? { isAllowedTarget } : {}),
             } as AuditOptions,
             (status) => {
-              spinner.text = status;
+              spinner.text = plainText(status);
             },
           );
           spinner.stop();
@@ -139,7 +143,7 @@ export function registerGenerateCommand(program: Command): void {
         }
 
         const result = await runGenerate(url, generateOptions, (status) => {
-          spinner.text = status;
+          spinner.text = plainText(status);
         });
 
         if (result.pagesFetched === 0) {
@@ -181,12 +185,7 @@ export function registerGenerateCommand(program: Command): void {
         }
 
         // Write files to disk
-        const outputDir = resolve(opts.output);
-        for (const file of result.files) {
-          const filePath = resolve(outputDir, file.filename);
-          mkdirSync(dirname(filePath), { recursive: true });
-          writeFileSync(filePath, file.content, "utf-8");
-        }
+        const outputDir = writeOutputFiles(opts.output, result.files);
 
         // Print summary
         console.log("");
@@ -229,7 +228,7 @@ export function registerGenerateCommand(program: Command): void {
           } else if (file.filename === "agents.md") {
             console.log(`  ${chalk.green("✓")} agents.md          (${size})`);
           } else if (/^(openclaw\/)?skills\/[^/]+\/SKILL\.md$/.test(file.filename)) {
-            console.log(`  ${chalk.green("✓")} ${file.filename} (${size})`);
+            console.log(`  ${chalk.green("✓")} ${plainText(file.filename)} (${size})`);
           } else if (file.filename.startsWith("markdown/")) {
             // Count markdown files — only print summary once
           } else if (file.filename.startsWith("webmcp/")) {
@@ -297,12 +296,14 @@ export function registerGenerateCommand(program: Command): void {
         if (unfixableChecks.length > 0) {
           console.log(chalk.bold("  Manual fixes needed:"));
           for (const check of unfixableChecks) {
-            console.log(`  ${chalk.yellow("!")} ${check.message} ${chalk.gray(`(${check.id})`)}`);
+            console.log(
+              `  ${chalk.yellow("!")} ${plainText(check.message)} ${chalk.gray(`(${check.id})`)}`,
+            );
           }
           console.log("");
         }
       } catch (err) {
-        spinner.fail(`Generation failed: ${(err as Error).message}`);
+        spinner.fail(plainText(crawlFailure(err, url, "Generation failed")));
         process.exit(1);
       }
     });

@@ -1,4 +1,5 @@
 import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { connect } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it, vi } from "vitest";
@@ -87,6 +88,35 @@ describe("runBrowserLogin", () => {
     expect(exit).toHaveBeenCalledWith(1);
     expect(docs).toHaveLength(1);
     expect(docs[0]).toMatchObject({ ok: false, error: { reason: "timeout" } });
+  });
+});
+
+describe("runBrowserLogin and a request that is not a URL", () => {
+  it("answers 400 and still accepts the login", async () => {
+    const { mode, docs } = fakeJson();
+    let answer = "";
+    await runBrowserLogin({
+      json: mode,
+      timeoutMs: 5000,
+      exit: vi.fn(),
+      open: (authUrl) => {
+        const { searchParams } = new URL(authUrl);
+        const port = Number(searchParams.get("port"));
+        const socket = connect(port, "127.0.0.1", () =>
+          socket.write("GET // HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"),
+        );
+        socket.on("data", (chunk) => {
+          answer += chunk;
+        });
+        socket.on("close", () => {
+          void fetch(
+            `http://127.0.0.1:${port}/callback?token=w2a_tok&state=${searchParams.get("state")}`,
+          );
+        });
+      },
+    });
+    expect(answer).toMatch(/^HTTP\/1\.1 400 /);
+    expect(docs).toEqual([{ ok: true, outcome: "authenticated" }]);
   });
 });
 

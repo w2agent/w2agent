@@ -104,6 +104,8 @@ export function formToolSpec(form: Pick<ExtractedForm, "method" | "fields">): Fo
 // replaces it). Null when the action carries credentials.
 export function formRequestUrl(resolved: URL, method: FormMethod): string | null {
   if (resolved.username || resolved.password) return null;
+  // The action is copied into pages and scripts, where these schemes run code.
+  if (/^(?:javascript|vbscript|data):$/.test(resolved.protocol)) return null;
   const url = new URL(resolved.href);
   url.hash = "";
   if (method === "GET") url.search = "";

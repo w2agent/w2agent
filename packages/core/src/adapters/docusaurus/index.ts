@@ -1,6 +1,6 @@
 import type { FetchedPage } from "../../audit/types.js";
 import type { GenerateContext, GeneratedFile } from "../../generate/types.js";
-import { generatorVersion, hasClassToken, pageMarkers } from "../shared/page-markers.js";
+import { generatorVersion, pageMarkers } from "../shared/page-markers.js";
 import type { PlatformAdapter, PlatformDetectionResult } from "../types.js";
 import { docusaurusChecks } from "./checks.js";
 import { resolveDocusaurusInstall } from "./install.js";
@@ -18,7 +18,6 @@ export const docusaurusAdapter: PlatformAdapter = {
 
     for (const page of pages) {
       const markers = pageMarkers(page);
-      const { $ } = markers;
 
       const generator = generatorVersion(markers, /^Docusaurus\s*v?([\d.]*)/i);
       if (generator) {
@@ -27,18 +26,12 @@ export const docusaurusAdapter: PlatformAdapter = {
         details.signal = "generator meta tag";
       }
 
-      if (hasClassToken($("html").attr("class"), "docusaurus")) {
+      if (markers.docusaurusHtmlClass) {
         confidence = Math.max(confidence, 0.95);
         details.htmlClass = "docusaurus class on <html>";
       }
 
-      const themed = $("[class]")
-        .toArray()
-        .some((el) => {
-          const cls = $(el).attr("class");
-          return hasClassToken(cls, "theme-doc-") || hasClassToken(cls, "docusaurus");
-        });
-      if ($("#__docusaurus").length > 0 || themed) {
+      if (markers.docusaurusTheme) {
         confidence = Math.max(confidence, 0.9);
         details.dom = "Docusaurus theme elements detected";
       }

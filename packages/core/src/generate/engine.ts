@@ -1,18 +1,28 @@
+import { createHash } from "node:crypto";
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
-import { crawlSite } from "../audit/crawler.js";
+import { crawlSite, slowPageBudget } from "../audit/crawler.js";
+import { auditError, classifyHomepage } from "../audit/errors.js";
+import { withGuard } from "../audit/shared/declared.js";
 import type { AuditOptions, FetchedPage } from "../audit/types.js";
+import { before, isPast, pagesEnd, silentAfter } from "../shared/deadline.js";
 import { fetchPage } from "../shared/fetcher.js";
 import { parseHTML } from "../shared/html-parser.js";
+import { readPageFacts } from "../shared/page-facts.js";
 import { sortUrlsByScore } from "../shared/page-scoring.js";
+import { secretParameters, withoutParameters } from "../shared/secret-parameters.js";
 import { detectSiteType } from "../site-types/index.js";
 import { generateAgentCard } from "./agent-card.js";
 import { generateAgentsMd } from "./agents-md.js";
-import { buildEcommerceArtifacts, generateProductCatalog } from "./ecommerce.js";
-import { generateFaq } from "./faq.js";
-import { htmlToMarkdown } from "./html-to-markdown.js";
+import { buildEcommerceArtifacts, generateProductCatalog, readProduct } from "./ecommerce.js";
+import { faqReader, generateFaq } from "./faq.js";
+import { htmlToMarkdown, siteBudget } from "./html-to-markdown.js";
 import { generateLlmsFullTxt } from "./llms-full-txt.js";
 import { extractSiteInfo, generateLlmsTxt } from "./llms-txt.js";
-import { buildLocalBusinessArtifacts, generateBusinessInfoTable } from "./local-business.js";
+import {
+  buildLocalBusinessArtifacts,
+  generateBusinessInfoTable,
+  readBusiness,
+} from "./local-business.js";
 import { matchesSections, yamlFrontmatter } from "./markdown-text.js";
 import { generateMcpServer } from "./mcp-server.js";
 import { generateRobotsTxt } from "./robots-txt.js";
@@ -43,9 +53,17 @@ export async function runGenerate(
   optionsOverride: Partial<GenerateOptions> = {},
   onProgress?: (status: string) => void,
 ): Promise<GenerateResult> {
+  const options: GenerateOptions = { ...DEFAULTS, ...optionsOverride };
+  return silentAfter(options.deadline, () => generate(url, options, onProgress));
+}
+
+async function generate(
+  url: string,
+  options: GenerateOptions,
+  onProgress?: (status: string) => void,
+): Promise<GenerateResult> {
   const start = Date.now();
 
-  const options: GenerateOptions = { ...DEFAULTS, ...optionsOverride };
   assertNoCredentials("a2aEndpoint", options.a2aEndpoint);
   assertNoCredentials("mcpEndpoint", options.mcpEndpoint);
 
@@ -55,7 +73,7 @@ export async function runGenerate(
   }
 
   // Reuse the audit crawler — it handles sitemap, robots.txt, batching
-  const crawlOptions: AuditOptions = {
+  const crawlOptions = withGuard<AuditOptions>(url, {
     maxPages: options.maxPages,
     timeout: options.timeout,
     userAgent: options.userAgent,
@@ -64,11 +82,21 @@ export async function runGenerate(
       ? { allowedOffOriginHosts: options.allowedOffOriginHosts }
       : {}),
     ...(options.isAllowedTarget ? { isAllowedTarget: options.isAllowedTarget } : {}),
-  };
+    pageDeadline: options.pageDeadline,
+    deadline: options.deadline,
+  });
 
   onProgress?.("Crawling site...");
-  const { pages, metadata, totalUrlsFound } = await crawlSite(url, crawlOptions, onProgress);
+  const crawled = await crawlSite(url, crawlOptions, onProgress);
+  const { metadata, totalUrlsFound } = crawled;
+  let pages = crawled.pages;
   let totalPagesFound = totalUrlsFound;
+
+  // Without any page the files would be empty templates. Only a chosen platform has files of its own.
+  if (!options.platform && !pages.some((page) => page.status === 200 && page.html.trim())) {
+    const error = classifyHomepage(pages[0], url);
+    if (error?.kind === "timeout" || error?.kind === "unreachable") throw error;
+  }
 
   // Fallback: if sitemap yielded no extra pages, discover via internal links
   if (pages.length <= 1 && options.maxPages > 1) {
@@ -82,11 +110,25 @@ export async function runGenerate(
     if (toFetch.length > 0) {
       onProgress?.(`No sitemap found. Discovering ${toFetch.length} pages from links...`);
       const batchSize = 5;
-      for (let i = 0; i < toFetch.length; i += batchSize) {
+      const slow = slowPageBudget(options.timeout);
+      const end = pagesEnd(options);
+      const outOfTime = () => (end === undefined ? slow.spent : isPast(end));
+      for (let i = 0; i < toFetch.length && !outOfTime(); i += batchSize) {
         const batch = toFetch.slice(i, i + batchSize);
-        const results = await Promise.all(batch.map((u) => fetchPage(u, crawlOptions)));
+        const results = await Promise.all(
+          batch.map(async (u) => {
+            const start = Date.now();
+            const page = await before<FetchedPage | undefined>(
+              end,
+              fetchPage(u, crawlOptions),
+              () => undefined,
+            );
+            slow.add(Date.now() - start);
+            return page;
+          }),
+        );
         for (const page of results) {
-          if (page.status === 200 && page.html) {
+          if (page?.status === 200 && page.html) {
             pages.push(page);
             visited.add(page.url);
           }
@@ -98,23 +140,58 @@ export async function runGenerate(
     }
   }
 
-  // Convert all pages to markdown (deduplicate by normalized URL)
-  onProgress?.("Converting pages to markdown...");
-  const markdownPages: PageMarkdown[] = [];
-  const seenUrls = new Set<string>();
-  for (const page of pages) {
-    if (page.status !== 200 || !page.html) continue;
-    const normalized = page.url.replace(/\/$/, "");
-    if (seenUrls.has(normalized)) continue;
-    seenUrls.add(normalized);
-    const md = htmlToMarkdown(page.html, page.url, page);
-    if (md.markdown.trim()) {
-      markdownPages.push(md);
-    }
+  // The files are published, and the start URL can hold a login token for a preview.
+  const secrets = secretParameters(url);
+  if (secrets.length > 0) {
+    url = withoutParameters(url, secrets);
+    const known = new Set<string>();
+    pages = pages
+      .map((page) => ({ ...page, url: withoutParameters(page.url, secrets) }))
+      // A link without the token leads to a page that was also read with it.
+      .filter((page) => page.status !== 200 || (!known.has(page.url) && known.add(page.url)));
   }
 
-  // Filter by sections if specified (homepage is always kept)
-  const filteredPages = markdownPages.filter((page) => matchesSections(page.url, options.sections));
+  // No time is left to convert more than one page, which would look like a site of one page.
+  if (isPast(options.deadline)) throw auditError("timeout", url);
+
+  // Convert all pages to markdown (deduplicate by normalized URL)
+  onProgress?.("Converting pages to markdown...");
+  const seenUrls = new Set<string>();
+  const uniquePages = pages.filter((page) => {
+    if (page.status !== 200 || !page.html) return false;
+    const normalized = page.url.replace(/\/$/, "");
+    if (seenUrls.has(normalized)) return false;
+    seenUrls.add(normalized);
+    return true;
+  });
+  // Filter by sections if specified (homepage is always kept). These pages use the budget first.
+  const isWanted = (page: { url: string }) => matchesSections(page.url, options.sections);
+  const budget = siteBudget(uniquePages.length);
+  const converted = new Map<FetchedPage, PageMarkdown>();
+  const unique = new Set(uniquePages);
+  const faq = faqReader();
+  const read = new Set<FetchedPage>();
+  for (const page of [...pages.filter(isWanted), ...pages.filter((p) => !isWanted(p))]) {
+    if (read.size > 0 && isPast(options.deadline)) break;
+    if (unique.has(page)) {
+      converted.set(page, htmlToMarkdown(page.html, page.url, page, budget));
+    }
+    // Everything else that a file needs from the page, so that no generator parses it again.
+    readPageFacts([page], () => {
+      const parsed = parseHTML(page.html ?? "");
+      faq.add(page, parsed);
+      readProduct(page, parsed);
+      readBusiness(page, parsed);
+      return parsed;
+    });
+    read.add(page);
+  }
+  pages = pages.filter((page) => read.has(page));
+  const markdownPages = uniquePages.flatMap((page) => {
+    const md = converted.get(page);
+    return md?.markdown.trim() ? [md] : [];
+  });
+  const filteredPages = markdownPages.filter(isWanted);
   const baseUrl = new URL(url).origin;
   const files: GeneratedFile[] = [];
   const sectionNames: string[] = [];
@@ -149,8 +226,9 @@ export async function runGenerate(
   // Generate per-page markdown files
   if (options.formats.includes("markdown")) {
     onProgress?.("Generating markdown files...");
+    const usedNames = new Set<string>();
     for (const page of filteredPages) {
-      const filename = `${urlToFilename(page.url)}.md`;
+      const filename = `${urlToFilename(page.url, usedNames)}.md`;
       const content = `${yamlFrontmatter(page)}\n\n${page.markdown}\n`;
       files.push(makeFile(`markdown/${filename}`, content));
     }
@@ -171,6 +249,7 @@ export async function runGenerate(
     metadata,
     baseUrl,
     startUrl: url,
+    faqEntries: faq.entries,
     ...(detectedSiteType && { siteType: detectedSiteType }),
     ...(options.allowedOffOriginHosts
       ? { allowedOffOriginHosts: options.allowedOffOriginHosts }
@@ -352,7 +431,26 @@ function extractInternalLinks(
   return [...found];
 }
 
-function urlToFilename(url: string): string {
+/** File systems allow 255 bytes for a name, here without ".md". */
+const MAX_FILENAME = 252;
+
+/** Two URLs can give the same name, and some file systems ignore case: the later one gets a hash. */
+function urlToFilename(url: string, used: Set<string>): string {
+  const full = pathToFilename(url);
+  let name = full;
+  // A site can choose a path that looks like a name with a hash.
+  for (let i = 0; name.length > MAX_FILENAME || used.has(name.toLowerCase()); i++) {
+    const hash = createHash("sha256")
+      .update(`${url}${i || ""}`)
+      .digest("hex")
+      .slice(0, 10);
+    name = `${full.slice(0, MAX_FILENAME - hash.length - 1)}-${hash}`;
+  }
+  used.add(name.toLowerCase());
+  return name;
+}
+
+function pathToFilename(url: string): string {
   try {
     const path = new URL(url).pathname;
     if (path === "/" || path === "") return "index";

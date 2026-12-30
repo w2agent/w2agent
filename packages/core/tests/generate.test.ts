@@ -917,11 +917,69 @@ describe("generateAgentCard", () => {
     }
   });
 
-  it("runGenerate pagesFetched is 0 when nothing is reachable and counts empty-body pages", async () => {
+  it("runGenerate rejects with the reason when no page answers", async () => {
+    const fetchWith = (error: Error) =>
+      vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
+        throw error;
+      });
+    const options = { maxPages: 1, timeout: 1, formats: ["llms-txt" as const] };
+    try {
+      fetchWith(new TypeError("fetch failed"));
+      await expect(runGenerate("https://example.com/", options)).rejects.toMatchObject({
+        name: "AuditError",
+        kind: "unreachable",
+        message: expect.stringContaining("Could not reach example.com"),
+      });
+      vi.restoreAllMocks();
+      fetchWith(new DOMException("timed out", "TimeoutError"));
+      await expect(runGenerate("https://example.com/", options)).rejects.toMatchObject({
+        kind: "timeout",
+        message: expect.stringContaining("example.com did not respond in time"),
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("runGenerate gives the files of a chosen platform when no page answers", async () => {
+    try {
+      vi.spyOn(globalThis, "fetch").mockRejectedValue(new TypeError("fetch failed"));
+      const { files, pagesFetched } = await runGenerate("https://example.com/", {
+        maxPages: 1,
+        formats: ["llms-txt"],
+        platform: "nextjs",
+      });
+      expect(pagesFetched).toBe(0);
+      expect(files.some((f) => f.filename.startsWith("nextjs/"))).toBe(true);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("runGenerate uses the other pages when only the homepage does not answer", async () => {
+    try {
+      vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const { pathname } = new URL(String(input));
+        if (pathname === "/") throw new TypeError("fetch failed");
+        if (pathname === "/sitemap.xml") {
+          return new Response("<urlset><url><loc>https://example.com/a</loc></url></urlset>");
+        }
+        return pathname === "/a"
+          ? new Response("<p>Some words.</p>", { headers: { "content-type": "text/html" } })
+          : new Response("", { status: 404 });
+      });
+      const options = { maxPages: 5, formats: ["llms-txt" as const] };
+      expect((await runGenerate("https://example.com/", options)).pagesFetched).toBe(1);
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
+  it("runGenerate pagesFetched is 0 for an error page and counts empty-body pages", async () => {
     const emptyHtml = "<html><head><title>Catalog</title></head><body></body></html>";
     try {
       vi.spyOn(globalThis, "fetch").mockImplementation(async () => {
-        throw new TypeError("fetch failed");
+        return new Response("<p>gone</p>", { status: 404 });
       });
       const dead = await runGenerate("https://example.com/", {
         maxPages: 1,

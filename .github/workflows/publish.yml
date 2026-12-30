@@ -40,12 +40,7 @@ jobs:
           cd ../cli && pnpm pack --pack-destination "$RUNNER_TEMP/cli"
 
       - name: Publish new versions
-        run: |
-          for tgz in "$RUNNER_TEMP"/core/*.tgz "$RUNNER_TEMP"/cli/*.tgz; do
-            spec=$(tar -xzOf "$tgz" package/package.json | node -p 'const p = JSON.parse(require("fs").readFileSync(0, "utf8")); `${p.name}@${p.version}`')
-            if [ -n "$(npm view "$spec" version 2>/dev/null)" ]; then
-              echo "$spec is already on npm, skipping"
-            else
-              npm publish "$tgz" --provenance --access public
-            fi
-          done
+        env:
+          PRERELEASE: ${{ github.event.release.prerelease }}
+          RELEASE_TAG: ${{ github.event.release.tag_name }}
+        run: node scripts/release/publish.mjs "$PRERELEASE" "$RELEASE_TAG" "$RUNNER_TEMP"/core/*.tgz "$RUNNER_TEMP"/cli/*.tgz

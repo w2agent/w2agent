@@ -1,12 +1,14 @@
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { type GenerateOptions, runGenerate, type SelfHostPlatform } from "@w2agent/core";
 import chalk from "chalk";
 import type { Command } from "commander";
 import ora from "ora";
-import { failWith } from "../agent/output.js";
+import { crawlFailure, failWith } from "../agent/output.js";
 import { normalizeSiteUrl } from "../agent/url-credentials.js";
 import { apiUrlProblem, getApiUrl, isHeaderSafeToken } from "../auth.js";
+import { plainText } from "../output/terminal.js";
+import { DEFAULT_OUTPUT_DIR, writeOutputFiles } from "../output-files.js";
+import { publicSiteGuard } from "../target-guard.js";
 
 export function registerMcpCommand(program: Command): void {
   const mcp = program
@@ -19,12 +21,12 @@ export function registerMcpCommand(program: Command): void {
     .description("Generate a self-hosted agent server for a website")
     .argument("<url>", "URL to generate MCP server for")
     .option("--self-host <platform>", "Self-host platform: vercel, cf")
-    .option("-o, --output <dir>", "Output directory", "./w2agent-output")
+    .option("-o, --output <dir>", "Output directory", DEFAULT_OUTPUT_DIR)
     .option("-m, --max-pages <number>", "Maximum pages to crawl", "50")
     .option("--timeout <ms>", "Request timeout in milliseconds", "10000")
     .option(
       "--allow-host <host>",
-      "Allow off-origin host for generated-tool fetch targets (repeatable)",
+      "Allow a host on another origin for generated tools, or let the crawl reach one in a private network (repeatable)",
       (value: string, acc: string[] = []) => acc.concat(value),
       [] as string[],
     )
@@ -40,12 +42,14 @@ export function registerMcpCommand(program: Command): void {
       const allowedOffOriginHosts: string[] | undefined =
         Array.isArray(opts.allowHost) && opts.allowHost.length > 0 ? opts.allowHost : undefined;
 
+      const isAllowedTarget = await publicSiteGuard(url, allowedOffOriginHosts);
       const generateOptions: Partial<GenerateOptions> = {
         maxPages: parseInt(opts.maxPages, 10),
         timeout: parseInt(opts.timeout, 10),
         formats: ["mcp-server"],
         ...(selfHost ? { mcpSelfHost: selfHost } : {}),
         ...(allowedOffOriginHosts ? { allowedOffOriginHosts } : {}),
+        ...(isAllowedTarget ? { isAllowedTarget } : {}),
       };
 
       const spinner = ora("Crawling site and generating agent server...").start();
@@ -53,7 +57,7 @@ export function registerMcpCommand(program: Command): void {
       try {
         // Run the generate pipeline to get crawled data + context
         const result = await runGenerate(url, generateOptions, (status) => {
-          spinner.text = status;
+          spinner.text = plainText(status);
         });
 
         if (result.pagesProcessed === 0) {
@@ -70,12 +74,7 @@ export function registerMcpCommand(program: Command): void {
         spinner.stop();
 
         // Write files to disk
-        const outputDir = resolve(opts.output);
-        for (const file of mcpFiles) {
-          const filePath = resolve(outputDir, file.filename);
-          mkdirSync(dirname(filePath), { recursive: true });
-          writeFileSync(filePath, file.content, "utf-8");
-        }
+        const outputDir = writeOutputFiles(opts.output, mcpFiles);
 
         // Summary
         console.log("");
@@ -132,7 +131,7 @@ export function registerMcpCommand(program: Command): void {
           console.log(`  Platform detected: ${chalk.magenta(result.platform.platform)}`);
         }
       } catch (err) {
-        spinner.fail(`Agent server generation failed: ${(err as Error).message}`);
+        spinner.fail(plainText(crawlFailure(err, url, "Agent server generation failed")));
         process.exit(1);
       }
     });
@@ -177,7 +176,9 @@ export function registerMcpCommand(program: Command): void {
         process.exit(1);
       }
       if (!res.ok) {
-        console.error(`  ${chalk.red("✗")} Status check failed: ${res.status} ${res.statusText}`);
+        console.error(
+          `  ${chalk.red("✗")} Status check failed: ${res.status} ${plainText(res.statusText)}`,
+        );
         process.exit(1);
       }
 
@@ -195,13 +196,14 @@ export function registerMcpCommand(program: Command): void {
         process.exit(1);
       }
       console.log(`  ${chalk.green("✓")} ${slug} is ${chalk.green("deployed")}`);
-      if (info.agentEndpoint) console.log(`    Endpoint:       ${info.agentEndpoint}`);
-      if (info.pagesIndexed !== undefined) console.log(`    Pages indexed:  ${info.pagesIndexed}`);
+      if (info.agentEndpoint) console.log(`    Endpoint:       ${apiText(info.agentEndpoint)}`);
+      if (info.pagesIndexed !== undefined)
+        console.log(`    Pages indexed:  ${apiText(info.pagesIndexed)}`);
       if (Array.isArray(info.tools)) {
         const names = info.tools.map((t) => (typeof t === "string" ? t : t?.name)).filter(Boolean);
-        console.log(`    Tools:          ${names.join(", ")}`);
+        console.log(`    Tools:          ${apiText(names.join(", "))}`);
       }
-      if (info.updatedAt) console.log(`    Last update:    ${info.updatedAt}`);
+      if (info.updatedAt) console.log(`    Last update:    ${apiText(info.updatedAt)}`);
     });
 
   // --- mcp update ---
@@ -266,7 +268,9 @@ export function registerMcpCommand(program: Command): void {
       } else if (res.status === 404) {
         console.error(`  ${chalk.red("✗")} No hosted deployment named ${slug}`);
       } else {
-        console.error(`  ${chalk.red("✗")} Update failed: ${res.status} ${res.statusText}`);
+        console.error(
+          `  ${chalk.red("✗")} Update failed: ${res.status} ${plainText(res.statusText)}`,
+        );
       }
       process.exit(1);
     });
@@ -279,6 +283,11 @@ interface HostedAgentInfo {
   pagesIndexed?: number;
   tools?: Array<string | { name?: string }>;
   updatedAt?: string;
+}
+
+/** The API can answer with another type than the declared one. */
+function apiText(value: unknown): string {
+  return plainText(String(value));
 }
 
 function isValidSlug(slug: string): boolean {
@@ -295,7 +304,9 @@ function badSlug(slug: string): never {
 function failRedirect(res: Response): void {
   if (res.status >= 300 && res.status < 400) {
     const to = res.headers.get("location");
-    console.error(`  ${chalk.red("✗")} Unexpected redirect: ${res.status}${to ? ` to ${to}` : ""}`);
+    console.error(
+      `  ${chalk.red("✗")} Unexpected redirect: ${res.status}${to ? ` to ${plainText(to)}` : ""}`,
+    );
     process.exit(1);
   }
 }
@@ -304,7 +315,7 @@ function failNetwork(action: string, err: unknown): never {
   const e = err as Error;
   const timedOut = e.name === "TimeoutError" || e.name === "AbortError";
   console.error(
-    `  ${chalk.red("✗")} Could not ${action}: ${timedOut ? `no response within ${HOSTED_TIMEOUT_MS / 1000}s` : e.message}`,
+    `  ${chalk.red("✗")} Could not ${action}: ${timedOut ? `no response within ${HOSTED_TIMEOUT_MS / 1000}s` : plainText(e.message)}`,
   );
   process.exit(1);
 }

@@ -21,6 +21,16 @@ npx w2agent generate <url> [options]
 | `--from-audit` | off | Run audit first, generate fixes for failed checks only (never `agent-card`: it needs your A2A endpoint) |
 | `--timeout <ms>` | `10000` | Per-request timeout |
 
+## Links in the output folder
+
+The commands that write to an output folder (`generate`, `integrate` without `--install`, `agent deploy`) check every file before the first write. When one of these is true they write nothing and exit 1:
+
+- a file to write is a symbolic link, also one without a target
+- a folder inside the output folder is a link that leads outside it
+- the default folder `w2agent-output` is a link that leads outside the current directory, because a cloned repository can contain it. This also applies when you type its name, in any spelling, or a folder in it, and to `audit --output`. (On the few network disks that give files no number, only the exact name is recognized.) It does not apply to the `w2agent-output` of another directory, such as `../w2agent-output`: that is a folder of your choice
+
+Any other folder that you give with `--output` may be a link, or lie outside the project. Files of an earlier run are replaced and keep their permissions. `audit --output <file>` refuses a file that is a link; its folder may be one.
+
 ## Output Files
 
 ### Core Files (always generated)
@@ -312,3 +322,7 @@ for (const file of result.files) {
   console.log(file.filename, file.size);
 }
 ```
+
+`runGenerate` rejects with an `AuditError` (`kind` is `timeout` or `unreachable`) when no page of the site answers, unless you set `platform`. A title, a description, and each text field of a product or business is cut at 10,000 characters. In these fields, an image, menu, booking or canonical URL over that length is left out.
+
+`runGenerate` and `runAudit` accept two time limits, both a time in epoch milliseconds. After `pageDeadline` no more pages are read. Set it some seconds before `deadline`, so that there is time to use the pages. A run that still waits for the site at `deadline` rejects with an `AuditError` of kind `timeout`; when only the conversion is not finished, `runGenerate` leaves out the pages that are left. `crawlSite` accepts them too: it gives the pages it has when only pages are left at `deadline`. It returns `unreadPages` and `unansweredUrls`, so that a caller with stored pages knows which of them can still be right.

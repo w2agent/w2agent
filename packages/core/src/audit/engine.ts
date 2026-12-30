@@ -1,12 +1,16 @@
 import { detectPlatform, getAdapter } from "../adapters/registry.js";
+import { before, silentAfter } from "../shared/deadline.js";
 import { MAX_DOM_ATTRIBUTES, MAX_DOM_DEPTH, MAX_DOM_NODES } from "../shared/dom.js";
-import { fetchPage } from "../shared/fetcher.js";
-import { parsePage } from "../shared/html-parser.js";
+import { limitKeptDoms, MAX_JSON_LD_VALUES, parsePage } from "../shared/html-parser.js";
+import { readPageFacts } from "../shared/page-facts.js";
+import { cutText, excerpt } from "../shared/strings.js";
 import { getSiteTypeChecks } from "../site-types/checks.js";
 import { detectSiteType, type SiteType } from "../site-types/index.js";
-import { crawlPages, crawlSite } from "./crawler.js";
-import { classifyHomepage } from "./errors.js";
+import { sawOwnLogin } from "./checks/agent-auth.js";
+import { crawlPages, crawlSite, fetchHomepage } from "./crawler.js";
+import { auditError, classifyHomepage } from "./errors.js";
 import { withGuide } from "./guides.js";
+import { withGuard } from "./shared/declared.js";
 import { summarizeEdgeEvidence } from "./shared/edge-evidence.js";
 import type {
   AuditOptions,
@@ -42,37 +46,65 @@ export function clearChecks(): void {
   checkRegistry.length = 0;
 }
 
+const MAX_MESSAGE_CHARACTERS = 1_000;
+const MAX_DETAILS_CHARACTERS = 25_000;
+
+/** Checks quote websites. Whatever a check does, a website does not decide the size of a report. */
+function boundedText(result: CheckResult): CheckResult {
+  const { details } = result;
+  return {
+    ...result,
+    message: excerpt(result.message, MAX_MESSAGE_CHARACTERS),
+    ...(details !== undefined && details.length > MAX_DETAILS_CHARACTERS
+      ? { details: `${cutText(details, MAX_DETAILS_CHARACTERS)}…` }
+      : {}),
+  };
+}
+
 export async function runAudit(
   url: string,
   optionsOverride: Partial<AuditOptions> = {},
   onProgress?: (status: string) => void,
   checksOverride?: Check[],
 ): Promise<AuditReport> {
-  const options: AuditOptions = { ...DEFAULT_OPTIONS, ...optionsOverride };
+  const options = withGuard<AuditOptions>(url, { ...DEFAULT_OPTIONS, ...optionsOverride });
+  return silentAfter(options.deadline, () => audit(url, options, onProgress, checksOverride));
+}
+
+async function audit(
+  url: string,
+  options: AuditOptions,
+  onProgress?: (status: string) => void,
+  checksOverride?: Check[],
+): Promise<AuditReport> {
   const start = Date.now();
 
   // Crawl
   let pages: FetchedPage[];
   let metadata: SiteMetadata;
+  let unreadPages = 0;
   if (options.prefetchedPages?.length && options.prefetchedMetadata) {
-    metadata = options.prefetchedMetadata;
+    // The checks keep answers for these two objects. A request that is refused after the deadline
+    // must not count as an answer in a later audit of the same objects.
+    const isLimited = options.deadline !== undefined;
+    metadata = isLimited ? { ...options.prefetchedMetadata } : options.prefetchedMetadata;
     if (options.prefetchedPages.length > options.maxPages) {
-      pages = await reselectPrefetchedPages(
+      ({ pages, unreadPages } = await reselectPrefetchedPages(
         url,
         options.prefetchedPages,
         metadata,
         options,
         onProgress,
-      );
+      ));
     } else {
       // Prefetched pages are used verbatim here, so this branch needs the same
       // homepage guard as the crawl path — otherwise a challenge page is scored.
       // A list with no page for the audited URL buys the verdict with one
       // guarded fetch, as reselectPrefetchedPages already does; the fetched page
       // is classified only, never scored.
-      pages = options.prefetchedPages;
+      pages = isLimited ? [...options.prefetchedPages] : options.prefetchedPages;
       throwIfUnscorable(
-        findHomepage(url, pages) ?? (await fetchPage(url, options)),
+        findHomepage(url, pages) ?? (await fetchHomepage(url, options)),
         url,
         metadata.edgeProbe,
       );
@@ -81,9 +113,13 @@ export async function runAudit(
     const crawled = await crawlSite(url, options, onProgress);
     pages = crawled.pages;
     metadata = crawled.metadata;
+    unreadPages = crawled.unreadPages ?? 0;
 
     throwIfUnscorable(pages[0], url, crawled.metadata.edgeProbe);
   }
+
+  limitKeptDoms(pages);
+  readPageFacts(pages, parsePage);
 
   // Detect platform
   const detected = detectPlatform(pages, metadata);
@@ -123,13 +159,19 @@ export async function runAudit(
 
   // Run checks
   onProgress?.(`Running ${checks.length} checks...`);
-  const results: CheckResult[] = await Promise.all(
-    checks.map(async (check) => {
-      const result = await check.run(pages, metadata, options);
-      return check.tracked ? { ...result, tracked: true } : result;
-    }),
-  );
-  applyNaCascade(results, metadata, detectedSiteType?.siteType);
+  const runChecks = async () => {
+    const results: CheckResult[] = await Promise.all(
+      checks.map(async (check) => {
+        const result = boundedText(await check.run(pages, metadata, options));
+        return check.tracked ? { ...result, tracked: true } : result;
+      }),
+    );
+    return { results, ownLogin: await sawOwnLogin(pages, metadata) };
+  };
+  const { results, ownLogin } = await before(options.deadline, runChecks(), () => {
+    throw auditError("timeout", url);
+  });
+  applyNaCascade(results, metadata, detectedSiteType?.siteType, ownLogin);
   for (let i = 0; i < results.length; i++) results[i] = withGuide(results[i]);
 
   // Group by category
@@ -141,7 +183,7 @@ export async function runAudit(
 
   // Top issues
   const topIssues = computeTopIssues(results, categories, overallScore);
-  const warnings = computeWarnings(results, metadata, pages);
+  const warnings = computeWarnings(results, metadata, pages, unreadPages);
 
   const duration = Date.now() - start;
 
@@ -207,7 +249,7 @@ async function reselectPrefetchedPages(
   metadata: SiteMetadata,
   options: AuditOptions,
   onProgress?: (status: string) => void,
-): Promise<FetchedPage[]> {
+): Promise<{ pages: FetchedPage[]; unreadPages: number }> {
   const byUrl = new Map<string, FetchedPage>();
   for (const page of prefetched) {
     const key = normalizePageUrl(page.url);
@@ -215,11 +257,10 @@ async function reselectPrefetchedPages(
   }
   const cached = (u: string) => byUrl.get(normalizePageUrl(u));
 
-  const homepage = cached(url) ?? (await fetchPage(url, options));
+  const homepage = cached(url) ?? (await fetchHomepage(url, options));
   throwIfUnscorable(homepage, url, metadata.edgeProbe);
 
-  const { pages } = await crawlPages(url, homepage, metadata, options, { cached, onProgress });
-  return pages;
+  return crawlPages(url, homepage, metadata, options, { cached, onProgress });
 }
 
 function isFailOrNa(r: CheckResult | undefined): boolean {
@@ -229,13 +270,22 @@ function isFailOrNa(r: CheckResult | undefined): boolean {
 
 export function applyNaCascade(
   results: CheckResult[],
-  metadata: Pick<SiteMetadata, "mcpEndpoint">,
+  metadata: Pick<SiteMetadata, "mcpEndpoint" | "mcpInit" | "mcpUnchecked" | "mcpLoginUnknown">,
   siteType?: SiteType,
+  ownLogin = false,
 ): CheckResult[] {
   const byId = new Map(results.map((r) => [r.id, r]));
   const noMcpEndpoint = () => metadata.mcpEndpoint === undefined;
+  // Login rule: a login standard is not asked for when nothing found asks for a login. It holds
+  // back when the audit saw a login of the website, or the MCP search could have missed one.
+  const mayHoldBack = () => !ownLogin && !metadata.mcpUnchecked && !metadata.mcpLoginUnknown;
+  // Only a completed handshake shows a server that answers without a login.
+  const mcpOpen = () => metadata.mcpInit?.success === true;
+  const noOAuth = (m: Map<string, CheckResult>) =>
+    mayHoldBack() && m.get("oauth-discovery")?.status === "skip";
   // §5.6 cascade — order matches §3 dependency graph (acyclic; references only earlier checks).
   // sentinel rows demote even pass/partial targets and zero their score.
+  // A later row for the same id sets the message when both apply.
   const cascade: Array<{
     id: string;
     naWhen: (m: Map<string, CheckResult>) => boolean;
@@ -247,9 +297,26 @@ export function applyNaCascade(
     { id: "agent-auth-docs", naWhen: (m) => isFailOrNa(m.get("developer-portal")) },
     {
       id: "oauth-discovery",
+      naWhen: (m) => isFailOrNa(m.get("public-api")) && mcpOpen() && mayHoldBack(),
+      message:
+        "Not applicable — nothing found asks for a login (no public API; the MCP server answers without one)",
+    },
+    {
+      id: "oauth-discovery",
       naWhen: (m) => isFailOrNa(m.get("public-api")) && noMcpEndpoint(),
     },
+    {
+      id: "scoped-permissions",
+      naWhen: (m) => noOAuth(m) && m.get("agent-auth-docs")?.status === "fail",
+      message:
+        "Not applicable — nothing found asks for a login (OAuth discovery does not apply; no agent auth documentation was found)",
+    },
     { id: "scoped-permissions", naWhen: (m) => isFailOrNa(m.get("developer-portal")) },
+    {
+      id: "pkce-s256",
+      naWhen: noOAuth,
+      message: "Not applicable — nothing found asks for a login (OAuth discovery does not apply)",
+    },
     {
       id: "pkce-s256",
       naWhen: (m) => isFailOrNa(m.get("oauth-discovery")) && isFailOrNa(m.get("developer-portal")),
@@ -271,6 +338,8 @@ export function applyNaCascade(
     if (!sentinel && (r.status === "pass" || r.status === "partial")) continue;
     if (naWhen(byId)) {
       r.status = "skip";
+      // Nothing applies, so there is nothing to publish.
+      r.fixSnippet = undefined;
       if (sentinel) r.score = 0;
       r.message = message ?? `Not applicable — dependency unmet (${id} cascade)`;
     }
@@ -282,6 +351,7 @@ function computeWarnings(
   results: CheckResult[],
   metadata: SiteMetadata,
   pages: FetchedPage[],
+  unreadPages: number,
 ): AuditWarning[] {
   const warnings: AuditWarning[] = [];
   const scored = results.filter((r) => !r.tracked);
@@ -313,12 +383,20 @@ function computeWarnings(
     });
   }
 
+  if (unreadPages > 0) {
+    warnings.push({
+      id: "pages-not-read",
+      title: "Some pages were not read in time",
+      message: `This site answers slowly, so ${unreadPages} of the selected pages were not read and the score is based on ${pages.length}. A run at another time can give a different score.`,
+    });
+  }
+
   const partlyRead = pages.filter((page) => parsePage(page).truncated).map((page) => page.url);
   if (partlyRead.length > 0) {
     warnings.push({
       id: "html-limits-exceeded",
       title: "Some pages were read only in part",
-      message: `These pages are over a parsing limit (${MAX_DOM_DEPTH} nested elements, ${MAX_DOM_NODES} elements or ${MAX_DOM_ATTRIBUTES} attributes). Content past the limit was not scored.`,
+      message: `These pages are over a parsing limit (${MAX_DOM_DEPTH} nested elements, ${MAX_DOM_NODES} elements or ${MAX_DOM_ATTRIBUTES} attributes; fewer or shorter ones when they are nested deeply; or ${MAX_JSON_LD_VALUES} values of JSON-LD). Content past the limit was not scored.`,
       details: partlyRead.join(", "),
     });
   }

@@ -108,6 +108,9 @@ function hostOf(url: string): string {
 function messageFor(kind: AuditErrorKind, host: string, evidence: AuditErrorEvidence): string {
   switch (kind) {
     case "unreachable":
+      if (evidence.cause === "TargetNotAllowedError") {
+        return `Could not reach ${host}: its address, or a redirect from it, is not allowed. Check the URL.`;
+      }
       return `Could not reach ${host}. Check the URL or your network connection.`;
     case "blocked": {
       const vendor = VENDOR_LABELS[evidence.vendor ?? "unknown"];

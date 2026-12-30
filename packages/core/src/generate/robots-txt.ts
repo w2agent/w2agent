@@ -1,4 +1,5 @@
 import { planRobotsAccessFix } from "../audit/shared/robots-fix.js";
+import { rootElementName } from "../shared/html-scan.js";
 import type { GenerateContext } from "./types.js";
 
 const HEADER = "# --- w2agent: suggested AI bot rules ---";
@@ -18,7 +19,8 @@ export function generateRobotsTxt(ctx: GenerateContext): string {
   const eol = existing.includes("\r\n") ? "\r\n" : "\n";
   const lines = existing.split(LINE_BREAK);
   while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
-  lines.push("", ...additions);
+  lines.push("");
+  for (const line of additions) lines.push(line);
   while (lines.length > 0 && lines[lines.length - 1].trim() === "") lines.pop();
   return `${lines.join(eol)}${eol}`;
 }
@@ -34,29 +36,9 @@ export function robotsAllowGroups(robotsTxt: string | undefined, baseUrl: string
   return planRobotsAccessFix(robotsTxt, baseUrl)?.groups ?? [];
 }
 
-const SITEMAP_ROOT = /^<(?:urlset|sitemapindex)[\s>/]/;
-
-// The root element must be urlset or sitemapindex, after only whitespace, processing
-// instructions (the XML declaration) and comments. Linear scan: crawled input is untrusted.
 function hasSitemap(sitemapXml: string | undefined): boolean {
-  if (!sitemapXml) return false;
-  let i = 0;
-  while (i < sitemapXml.length) {
-    if (/\s/.test(sitemapXml[i])) {
-      i++;
-      continue;
-    }
-    const close = sitemapXml.startsWith("<?", i)
-      ? "?>"
-      : sitemapXml.startsWith("<!--", i)
-        ? "-->"
-        : undefined;
-    if (!close) break;
-    const end = sitemapXml.indexOf(close, i + 2);
-    if (end < 0) return false;
-    i = end + close.length;
-  }
-  return SITEMAP_ROOT.test(sitemapXml.slice(i, i + 16));
+  const root = rootElementName(sitemapXml ?? "");
+  return root === "urlset" || root === "sitemapindex";
 }
 
 function planAdditions(ctx: GenerateContext): string[] {
@@ -77,7 +59,8 @@ function planAdditions(ctx: GenerateContext): string[] {
   const additions: string[] = [];
 
   for (const group of robotsAllowGroups(existing, baseUrl)) {
-    additions.push(...group, "");
+    for (const line of group) additions.push(line);
+    additions.push("");
   }
   if (found && !content.includes("sitemap:")) additions.push(sitemapLine);
   if (!content.includes("llms.txt")) additions.push(llmsLine);

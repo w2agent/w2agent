@@ -173,7 +173,8 @@ export function robotsAccessFixSnippet(fix: RobotsAccessFix): string {
   }
   fix.groups.forEach((g, i) => {
     if (i > 0) lines.push("");
-    lines.push(...g);
+    // Not push(...g): a file can have more lines than a call can have arguments.
+    for (const line of g) lines.push(line);
   });
   return lines.join("\n");
 }

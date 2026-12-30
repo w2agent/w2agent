@@ -8,7 +8,7 @@ Works with Nuxt 3 and Nuxt 4.
 
 `@w2agent/nuxt` is not on npm. Use it from this repo.
 
-Most sites do not need it: `npx w2agent@0.1.1 integrate <url> --install` writes working files into your project.
+Most sites do not need it: `npx w2agent@0.1.2-rc.0 integrate <url> --install` writes working files into your project.
 
 To use the package, build a tarball from a checkout (Node 20.19.0+ and pnpm 9), then install the tarball in your project. `<your-project>` is an absolute path:
 
@@ -42,13 +42,13 @@ export default defineNuxtConfig({
 ## Generate content files
 
 ```bash
-npx w2agent@0.1.1 generate https://your-site.com --format llms-txt,full --no-platform --output ./public/
+npx w2agent@0.1.2-rc.0 generate https://your-site.com --format llms-txt,full --no-platform --output ./public/
 ```
 
 This populates `public/llms.txt` and `public/llms-full.txt`. Only if your site runs an A2A agent, add `public/.well-known/agent-card.json`:
 
 ```bash
-npx w2agent@0.1.1 generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./public/.well-known/
+npx w2agent@0.1.2-rc.0 generate https://your-site.com --format agent-card --a2a-endpoint https://your-site.com/a2a --no-platform --output ./public/.well-known/
 ```
 
 ## Routes registered

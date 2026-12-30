@@ -20,6 +20,7 @@ import {
   loadCredentials,
   saveCredentials,
 } from "../auth.js";
+import { plainText } from "../output/terminal.js";
 
 export function openBrowser(
   url: string,
@@ -114,7 +115,7 @@ export function registerLoginCommand(program: Command): void {
         } catch (err) {
           console.error(
             chalk.yellow(
-              `Warning: could not verify the API key (${(err as Error).message}). Saved it anyway.`,
+              `Warning: could not verify the API key (${plainText((err as Error).message)}). Saved it anyway.`,
             ),
           );
         }
@@ -135,7 +136,7 @@ export function registerLoginCommand(program: Command): void {
       // Already logged in check
       const existing = loadCredentials();
       if (existing && !opts.force) {
-        const who = existing.email ? ` as ${existing.email}` : "";
+        const who = existing.email ? ` as ${plainText(String(existing.email))}` : "";
         if (json) {
           await json.emit({ ok: true, outcome: "already_authenticated" });
           return;
@@ -226,7 +227,15 @@ export function runBrowserLogin(deps: BrowserLoginDeps = {}): Promise<void> {
     };
 
     const server = createServer((req, res) => {
-      const url = new URL(req.url ?? "/", "http://localhost");
+      let url: URL;
+      try {
+        url = new URL(req.url ?? "/", "http://localhost");
+      } catch {
+        // `GET //`, for example. An error thrown here would end the process.
+        res.writeHead(400);
+        res.end();
+        return;
+      }
       if (url.pathname !== "/callback") {
         res.writeHead(404);
         res.end();
@@ -277,7 +286,7 @@ export function runBrowserLogin(deps: BrowserLoginDeps = {}): Promise<void> {
         void json.emit({ ok: true, outcome: "authenticated" }).then(resolve);
         return;
       }
-      const emailStr = email ? ` as ${chalk.white(email)}` : "";
+      const emailStr = email ? ` as ${chalk.white(plainText(email))}` : "";
       console.log(chalk.green(`✓ Logged in successfully${emailStr}.`));
       resolve();
     });
@@ -338,7 +347,7 @@ export function registerWhoamiCommand(program: Command): void {
 
       console.log(`  Token: ${chalk.gray(`${creds.token.slice(0, 8)}...`)}`);
       if (creds.email) {
-        console.log(`  Email: ${chalk.white(creds.email)}`);
+        console.log(`  Email: ${chalk.white(plainText(String(creds.email)))}`);
       }
 
       const spinner = ora("Verifying with server...").start();
@@ -349,7 +358,9 @@ export function registerWhoamiCommand(program: Command): void {
         spinner.stop();
         if (res.ok) {
           const data = (await res.json()) as { email?: string; plan?: string };
-          console.log(`  Account: ${chalk.white(data.email)} (${data.plan || "free"})`);
+          console.log(
+            `  Account: ${chalk.white(plainText(String(data.email)))} (${plainText(String(data.plan || "free"))})`,
+          );
           console.log(chalk.green("  ✓ Token is valid"));
         } else if (res.status === 401) {
           console.log(

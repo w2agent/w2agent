@@ -1,5 +1,11 @@
 import { guardedFetch, type IsAllowedTarget, TargetNotAllowedError } from "../../shared/fetcher.js";
 import { removeElements, replaceTags } from "../../shared/html-scan.js";
+import { stripWww } from "../../shared/url-policy.js";
+import {
+  DECLARE_API_FIX_SNIPPET,
+  defaultGuard,
+  describeDeclaredOpenapi,
+} from "../shared/declared.js";
 import { parseJsonObject } from "../shared/json.js";
 import {
   discoverOAuth,
@@ -11,10 +17,6 @@ import {
 } from "../shared/oauth-discovery.js";
 import { bearerChallenge } from "../shared/oauth-parser.js";
 import type { Check, CheckResult, SiteMetadata } from "../types.js";
-
-function stripWww(hostname: string): string {
-  return hostname.startsWith("www.") ? hostname.slice(4) : hostname;
-}
 
 function stripHtml(html: string): string {
   const markup = removeElements(removeElements(html, ["script"]), ["style"]);
@@ -218,6 +220,19 @@ function cachedApiProbes(
   return apiProbeCache.get(pages)!;
 }
 
+/**
+ * True when the audit saw a login of the website itself: an API probe answered 401, or the website
+ * publishes OAuth metadata, valid or not. Sends no request: without probes, only the files count.
+ */
+export async function sawOwnLogin(pages: object, metadata: SiteMetadata): Promise<boolean> {
+  const published = ["oauth-protected-resource", "oauth-authorization-server"].some(
+    (name) => metadata.wellKnown[name] !== undefined,
+  );
+  if (published) return true;
+  const probes = (await apiProbeCache.get(pages)) ?? [];
+  return probes.some(({ probe }) => probe?.status === 401);
+}
+
 const discoveryCache = new WeakMap<object, Promise<OAuthDiscovery>>();
 const prmBodyCache = new WeakMap<object, PrmBodyCache>();
 
@@ -226,49 +241,72 @@ function cachedPrmBodies(pages: object): PrmBodyCache {
   return prmBodyCache.get(pages)!;
 }
 
+/** A declared MCP server can be on any host, so requests that it leads to always have a guard. */
+function declaredGuard(
+  metadata: SiteMetadata,
+  isAllowedTarget?: IsAllowedTarget,
+): IsAllowedTarget | undefined {
+  if (isAllowedTarget || !metadata.declared?.mcp) return isAllowedTarget;
+  return defaultGuard(metadata.baseUrl);
+}
+
+/**
+ * A declared MCP server is asked only when the website's own resources lead to nothing, so that it
+ * cannot replace the website's own chain.
+ */
+async function discover(
+  pages: object,
+  metadata: SiteMetadata,
+  isAllowedTarget?: IsAllowedTarget,
+): Promise<OAuthDiscovery> {
+  const probes = await cachedApiProbes(pages, metadata, isAllowedTarget);
+  const own: ResourceProbe[] = probes.flatMap(({ url, probe }) =>
+    probe
+      ? [{ url, status: probe.status, wwwAuthenticate: probe.wwwAuthenticate || undefined }]
+      : [],
+  );
+  const init = metadata.mcpInit;
+  const mcp: ResourceProbe[] =
+    init?.status !== undefined
+      ? [
+          {
+            url: init.mcpEndpointUrl,
+            status: init.status,
+            wwwAuthenticate: init.rawHeaders?.["www-authenticate"],
+          },
+        ]
+      : [];
+  const declared = metadata.declared?.mcp !== undefined;
+  const end = Date.now() + OAUTH_DISCOVERY_BUDGET_MS;
+  const first = await discoverOAuth(
+    {
+      baseUrl: metadata.baseUrl,
+      resourceProbes: declared ? own : [...own, ...mcp],
+      wellKnownPrm: metadata.wellKnown["oauth-protected-resource"],
+      wellKnownAs: metadata.wellKnown["oauth-authorization-server"],
+    },
+    isAllowedTarget,
+    OAUTH_DISCOVERY_BUDGET_MS,
+    cachedPrmBodies(pages),
+  );
+  const left = end - Date.now();
+  if (!declared || first.outcome !== "none" || left <= 0) return first;
+  const second = await discoverOAuth(
+    { baseUrl: metadata.baseUrl, resourceProbes: mcp },
+    declaredGuard(metadata, isAllowedTarget),
+    left,
+    cachedPrmBodies(pages),
+  );
+  return { ...second, problems: [...new Set([...first.problems, ...second.problems])] };
+}
+
 function cachedDiscovery(
   pages: object,
   metadata: SiteMetadata,
   isAllowedTarget?: IsAllowedTarget,
 ): Promise<OAuthDiscovery> {
   if (!discoveryCache.has(pages)) {
-    discoveryCache.set(
-      pages,
-      cachedApiProbes(pages, metadata, isAllowedTarget).then((probes) =>
-        discoverOAuth(
-          {
-            baseUrl: metadata.baseUrl,
-            resourceProbes: [
-              ...probes.flatMap(({ url, probe }): ResourceProbe[] =>
-                probe
-                  ? [
-                      {
-                        url,
-                        status: probe.status,
-                        wwwAuthenticate: probe.wwwAuthenticate || undefined,
-                      },
-                    ]
-                  : [],
-              ),
-              ...(metadata.mcpInit?.status !== undefined
-                ? [
-                    {
-                      url: metadata.mcpInit.mcpEndpointUrl,
-                      status: metadata.mcpInit.status,
-                      wwwAuthenticate: metadata.mcpInit.rawHeaders?.["www-authenticate"],
-                    },
-                  ]
-                : []),
-            ],
-            wellKnownPrm: metadata.wellKnown["oauth-protected-resource"],
-            wellKnownAs: metadata.wellKnown["oauth-authorization-server"],
-          },
-          isAllowedTarget,
-          OAUTH_DISCOVERY_BUDGET_MS,
-          cachedPrmBodies(pages),
-        ),
-      ),
-    );
+    discoveryCache.set(pages, discover(pages, metadata, isAllowedTarget));
   }
   return discoveryCache.get(pages)!;
 }
@@ -324,6 +362,17 @@ function res(
   return { ...base, status, score, message };
 }
 
+const API_CATALOG_FIX_SNIPPET = `# Only if this site already has a public API: serve /.well-known/api-catalog as application/linkset+json (RFC 9727).
+# Use your real addresses. This check reads only the shape of the file, so never list an address that does not work.
+{
+  "linkset": [
+    {
+      "anchor": "https://api.example.com/",
+      "service-desc": [{ "href": "https://api.example.com/openapi.json" }]
+    }
+  ]
+}`;
+
 const a1: Check = {
   ...mk("public-api", "Public API surface", 2.0),
   run: async (pages, metadata, ctx) => {
@@ -345,14 +394,13 @@ const a1: Check = {
 
     const linkCount = extractApiHrefCount(pages[0]?.html ?? "", host);
     if (linkCount >= 3) return res(base, "pass", 100, `Found ${linkCount} API links on homepage`);
-    if (linkCount >= 1)
-      return res(
-        base,
-        "partial",
-        50,
-        `Found ${linkCount} API link(s) — no structured API endpoint`,
-      );
-    return res(base, "fail", 0, "No public API surface detected");
+    const declared = metadata.declared?.openapi;
+    if (declared) return res(base, "pass", 100, `Public API: ${describeDeclaredOpenapi(declared)}`);
+    const unmet =
+      linkCount >= 1
+        ? res(base, "partial", 50, `Found ${linkCount} API link(s) — no structured API endpoint`)
+        : res(base, "fail", 0, "No public API surface detected");
+    return { ...unmet, fixSnippet: DECLARE_API_FIX_SNIPPET };
   },
 };
 
@@ -361,10 +409,14 @@ const a2: Check = {
   run: (_pages, metadata) => {
     const base = mk("openapi-spec", "OpenAPI specification", 2.0);
     const spec = metadata.openapi;
-    if (!spec) return res(base, "fail", 0, "No OpenAPI spec found");
-    if (spec.endpoints.length >= 1)
+    if (spec && spec.endpoints.length >= 1)
       return res(base, "pass", 100, `OpenAPI spec found with ${spec.endpoints.length} endpoint(s)`);
-    return res(base, "partial", 50, "OpenAPI spec found but contains no endpoints");
+    const declared = metadata.declared?.openapi;
+    if (declared) return res(base, "pass", 100, describeDeclaredOpenapi(declared));
+    const unmet = spec
+      ? res(base, "partial", 50, "OpenAPI spec found but contains no endpoints")
+      : res(base, "fail", 0, "No OpenAPI spec found");
+    return { ...unmet, fixSnippet: DECLARE_API_FIX_SNIPPET };
   },
 };
 
@@ -542,7 +594,7 @@ const c1: Check = {
     const resolved = await resolveProtectedResource(
       endpoint,
       header,
-      ctx?.isAllowedTarget,
+      declaredGuard(metadata, ctx?.isAllowedTarget),
       OAUTH_DISCOVERY_BUDGET_MS,
       cachedPrmBodies(pages),
     );
@@ -660,22 +712,18 @@ const d2: Check = {
   ...mk("api-catalog-rfc9727", "API catalog (RFC 9727)", 1.0),
   run: (_pages, metadata) => {
     const base = mk("api-catalog-rfc9727", "API catalog (RFC 9727)", 1.0);
+    const failed = (message: string) => ({
+      ...res(base, "fail", 0, message),
+      fixSnippet: API_CATALOG_FIX_SNIPPET,
+    });
     const raw = metadata.wellKnown["api-catalog"];
     if (raw === undefined)
-      return res(
-        base,
-        "fail",
-        0,
-        "No API catalog at /.well-known/api-catalog (application/linkset+json)",
-      );
+      return failed("No API catalog at /.well-known/api-catalog (application/linkset+json)");
     const linkset = parseJsonObject(raw)?.linkset;
-    if (!Array.isArray(linkset)) return res(base, "fail", 0, "API catalog has no linkset array");
+    if (!Array.isArray(linkset)) return failed("API catalog has no linkset array");
     const apis = linkset.filter(isApiLinkContext).length;
     if (apis === 0)
-      return res(
-        base,
-        "fail",
-        0,
+      return failed(
         "API catalog linkset has no entry with an anchor and item/service-desc/service-doc links",
       );
     return res(base, "pass", 100, `API catalog linkset found with ${apis} API(s)`);

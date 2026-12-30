@@ -1,5 +1,22 @@
 import { parsePage } from "../../shared/html-parser.js";
+import { pageFact } from "../../shared/page-facts.js";
 import type { Check } from "../types.js";
+
+const contentSignals = pageFact((_page, { $, jsonLd }) => ({
+  quote: $("blockquote").length > 0,
+  authorLink: $('[rel="author"]').length > 0,
+  author:
+    $('[rel="author"], meta[name="author"]').length > 0 ||
+    jsonLd.some((ld) => (ld as Record<string, unknown>).author !== undefined),
+  date:
+    $(
+      'meta[property="article:published_time"], meta[property="article:modified_time"], time[datetime]',
+    ).length > 0 ||
+    jsonLd.some((ld) => {
+      const obj = ld as Record<string, unknown>;
+      return obj.datePublished || obj.dateModified;
+    }),
+}));
 
 export const answerFirst: Check = {
   id: "answer-first",
@@ -186,13 +203,14 @@ export const citationReadiness: Check = {
 
     for (const page of pages) {
       const parsed = parsePage(page);
+      const elements = contentSignals(page);
       let pageScore = 0;
       const text = parsed.text.toLowerCase();
 
       // Has statistics/numbers
       if (/\d%|\d\.\d/.test(parsed.text)) pageScore += 25;
       // Has quotes
-      if (parsed.$("blockquote").length > 0 || /"[^"]{20,}"/.test(parsed.text)) pageScore += 25;
+      if (elements.quote || /"[^"]{20,}"/.test(parsed.text)) pageScore += 25;
       // Has references/sources
       if (
         text.includes("source") ||
@@ -202,8 +220,7 @@ export const citationReadiness: Check = {
       )
         pageScore += 25;
       // Has author attribution
-      if (parsed.$('[rel="author"]').length > 0 || text.includes("by ") || text.includes("author"))
-        pageScore += 25;
+      if (elements.authorLink || text.includes("by ") || text.includes("author")) pageScore += 25;
 
       totalScore += pageScore;
     }
@@ -234,17 +251,7 @@ export const freshnessSignals: Check = {
     let pagesWithDates = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasDateInSchema = parsed.jsonLd.some((ld) => {
-        const obj = ld as Record<string, unknown>;
-        return obj.datePublished || obj.dateModified;
-      });
-      const hasDateMeta =
-        parsed.$('meta[property="article:published_time"]').length > 0 ||
-        parsed.$('meta[property="article:modified_time"]').length > 0;
-      const hasTimeElement = parsed.$("time[datetime]").length > 0;
-
-      if (hasDateInSchema || hasDateMeta || hasTimeElement) pagesWithDates++;
+      if (contentSignals(page).date) pagesWithDates++;
     }
 
     const score = pages.length > 0 ? Math.round((pagesWithDates / pages.length) * 100) : 0;
@@ -273,14 +280,7 @@ export const authorAttribution: Check = {
     let pagesWithAuthor = 0;
 
     for (const page of pages) {
-      const parsed = parsePage(page);
-      const hasAuthorSchema = parsed.jsonLd.some(
-        (ld) => (ld as Record<string, unknown>).author !== undefined,
-      );
-      const hasAuthorMeta = parsed.$('meta[name="author"]').length > 0;
-      const hasAuthorLink = parsed.$('[rel="author"]').length > 0;
-
-      if (hasAuthorSchema || hasAuthorMeta || hasAuthorLink) pagesWithAuthor++;
+      if (contentSignals(page).author) pagesWithAuthor++;
     }
 
     const score = pages.length > 0 ? Math.round((pagesWithAuthor / pages.length) * 100) : 0;
