@@ -74,7 +74,11 @@ function buildCtx(): GenerateContext {
         url: `${SITE}/faq`,
         title: "FAQ",
         description: "Questions",
-        markdown: "Frequently asked questions",
+        markdown:
+          "Frequently asked questions\n" +
+          "````js\n```\n" +
+          "sprocket();\n".repeat(400) +
+          "````\n\nafter",
       },
     ],
     rawPages: [
@@ -277,6 +281,18 @@ describe("cloudflare worker HTTP surface", () => {
       env,
     );
     expect(note.status).toBe(202);
+  });
+
+  it("search-site closes a code block that it cuts", async () => {
+    const r = await callTool(
+      async (b) =>
+        (await worker.fetch(post(url, JSON.stringify(b)), env).then((x) => x.json())) as any,
+      "search-site",
+      { query: "sprocket" },
+    );
+    const { text } = r;
+    expect(text.match(/^`{3,}/gm)).toEqual(["````", "```", "````"]);
+    expect(text).toMatch(/\n````\n\.\.\.$/);
   });
 
   it("returns an invalid-argument result instead of throwing", async () => {

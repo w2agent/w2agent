@@ -21,11 +21,21 @@ class MarkdownLines {
   }
 
   push(line: string): void {
+    this.add(line, withoutFences);
+  }
+
+  /** The fence of a code block and the code in it. */
+  pushCode(line: string): void {
+    this.add(line, (text) => text);
+  }
+
+  private add(line: string, prepare: (text: string) => string): void {
     if (this.full) return;
     if (line.length <= this.left) {
-      const text = withoutControls(line);
+      const kept = withoutControls(line);
+      const text = prepare(kept);
       // Removed characters count too: nested elements can repeat a line that holds nothing else.
-      const cost = jsonLength(text) + line.length - text.length + 2;
+      const cost = jsonLength(text) + line.length - kept.length + 2;
       if (cost <= this.left) {
         this.left -= cost;
         this.lines.push(text);
@@ -33,7 +43,7 @@ class MarkdownLines {
       }
     }
     // The last text of the page: as much of a long block as fits, up to the end of a line or a word.
-    let part = withoutControls(cutText(line, this.left));
+    let part = prepare(withoutControls(cutText(line, this.left)));
     for (let size = jsonLength(part); size > this.left; size = jsonLength(part)) {
       part = cutText(part, Math.min(part.length - 1, Math.floor((part.length * this.left) / size)));
     }
@@ -57,7 +67,11 @@ class MarkdownLines {
 
 /** The longest fence that a code block keeps. */
 const MAX_FENCE = 50;
-const LONG_FENCE = new RegExp(`\`{${MAX_FENCE + 1},}`, "g");
+
+/** Text that is not code cannot open a code block: that would take in the text and the pages after it. */
+function withoutFences(text: string): string {
+  return text.replace(/^([ \t>*+\-\d.)]*)(?=`{3}|~{3})/gm, "$1\\");
+}
 
 /** A cell without text takes time too. Tables that are not nested reach the text limit first. */
 const CELL_COST = 10;
@@ -444,20 +458,21 @@ function processNode(
       case "pre": {
         const code = $el.find("code");
         const lang = code.attr("class")?.match(/language-(\w+)/)?.[1] || "";
+        // A fence that is cut or not closed would take in the pages after this one. This comes before
+        // the text is read: a page can hold many blocks that do not fit, and they count for nothing.
+        if (lines.left < MAX_FENCE + lang.length + 5) return false;
         // Control characters go first: one can hide a fence, or stand between two parts of it.
         const raw = code.length > 0 ? code.text() : $el.text();
-        const text = withoutControls(raw).replace(LONG_FENCE, "`".repeat(MAX_FENCE));
+        // Every run is matched whole. A pattern for long runs only would start again at each backtick.
+        const text = withoutControls(raw).replace(/`+/g, (run) => run.slice(0, MAX_FENCE));
         // The text can show a fence itself. Only a longer one goes around it.
         const inner = text.match(/`{3,}/g) ?? [];
         const ticks = inner.reduce((most, run) => Math.max(most, run.length + 1), 3);
         lines.push("");
-        const fence = "`".repeat(ticks) + lang;
-        // A fence that is cut or not closed would take in the pages after this one.
-        if (lines.left < fence.length + 2) return false;
-        lines.push(fence);
+        lines.pushCode("`".repeat(ticks) + lang);
         // Removed characters count, as in push().
         lines.left -= raw.length - text.length;
-        lines.push(text);
+        lines.pushCode(text);
         lines.close("`".repeat(ticks));
         lines.push("");
         break;

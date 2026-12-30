@@ -943,7 +943,13 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
     `  if (scored.length === 0) return { content: [{ type: "text", text: "No results found" }] };`,
   );
   toolLines.push(`  const results = scored.map((p: any) => {`);
-  toolLines.push(`    const snippet = p.markdown?.slice(0, 3000) || "";`);
+  toolLines.push(`    let snippet = p.markdown?.slice(0, 3000) || "";`);
+  toolLines.push(`    let open = "";`);
+  toolLines.push(`    for (const [run] of snippet.matchAll(/^\`{3,}/gm)) {`);
+  toolLines.push(`      if (!open) open = run;`);
+  toolLines.push(`      else if (run.length >= open.length) open = "";`);
+  toolLines.push(`    }`);
+  toolLines.push(`    if (open) snippet += \`\\n\${open}\\n\`;`);
   toolLines.push(`    return \`**\${p.title}** (\${p.url})\\n\${snippet}...\`;`);
   toolLines.push(`  }).join("\\n\\n");`);
   toolLines.push(`  return { content: [{ type: "text", text: results }] };`);
@@ -1416,7 +1422,16 @@ function generateSharedToolRegistrations(detected: McpDetectedTools, baseUrl: st
       return { ...p, score };
     }).filter((p: any) => p.score > 0).sort((a: any, b: any) => b.score - a.score).slice(0, 10);
     if (scored.length === 0) return { content: [{ type: "text", text: "No results" }] };
-    const results = scored.map((p: any) => \`**\${p.title}** (\${p.url})\\n\${p.markdown?.slice(0, 3000)}...\`).join("\\n\\n");
+    const results = scored.map((p: any) => {
+      let snippet = p.markdown?.slice(0, 3000) || "";
+      let open = "";
+      for (const [run] of snippet.matchAll(/^\`{3,}/gm)) {
+        if (!open) open = run;
+        else if (run.length >= open.length) open = "";
+      }
+      if (open) snippet += \`\\n\${open}\\n\`;
+      return \`**\${p.title}** (\${p.url})\\n\${snippet}...\`;
+    }).join("\\n\\n");
     return { content: [{ type: "text", text: results }] };
   });
 ${

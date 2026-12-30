@@ -634,6 +634,20 @@ export const CASES = [
     site: hundred(`${TEXT}<pre>${repeat("a\u0001\u0001\u0001", PAGE_BYTES)}</pre>`),
   },
   {
+    // The text fills the part of one page, so none of the code blocks after it fits.
+    name: "100 pages, code blocks that do not fit",
+    ...sizeLimited,
+    site: hundred(
+      `${TEXT}<p>${repeat("x ", 73_500)}</p>${repeat(
+        `<div><pre>${"<code>".repeat(170)}${`${"`".repeat(50)}a`.repeat(156)}${"</code>".repeat(170)}</pre></div>`.replace(
+          "<code>",
+          `<code class=language-${"l".repeat(1500)}>`,
+        ),
+        PAGE_BYTES - 80_000,
+      )}`,
+    ),
+  },
+  {
     name: "100 pages, long product values",
     ...sizeLimited,
     site: eachPage((i) => {

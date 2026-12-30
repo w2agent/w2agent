@@ -213,7 +213,7 @@ describe("limits count what JSON writes", () => {
   });
 
   it("and close every code block that they cut", () => {
-    for (let limit = 1; limit < 60; limit++) {
+    for (let limit = 1; limit < 110; limit++) {
       const budget = { ...siteBudget(), markdown: limit };
       const html =
         '<main><p>text</p><pre><code class="language-javascript">a b c d e f</code></pre></main>';
@@ -234,6 +234,48 @@ describe("limits count what JSON writes", () => {
     const joined = page(Array(4).fill("`".repeat(50)).join("\u0001"));
     expect(joined.match(/`+/g)?.map((run) => run.length)).toEqual([51, 50, 51]);
     expect(page("`".repeat(100_000)).length).toBeLessThan(200);
+  });
+
+  it("and do not read code blocks that do not fit", () => {
+    const code = `${"`".repeat(50)}a`.repeat(156);
+    const page = (blocks: number) => {
+      const nested = "<code>".repeat(169) + code + "</code>".repeat(170);
+      const block = `<div><pre><code class=language-${"l".repeat(1500)}>${nested}</pre></div>`;
+      return `<main><p>${"x ".repeat(37_000)}</p>${block.repeat(blocks)}</main>`;
+    };
+    const budget = () => ({ ...siteBudget(100), markdown: 75_000, pages: 0, perPage: 75_000 });
+    htmlToMarkdown(page(5), URL, {}, budget());
+    const start = process.cpuUsage();
+    const { markdown } = htmlToMarkdown(page(100), URL, {}, budget());
+    const { user } = process.cpuUsage(start);
+    expect(markdown).not.toContain("`");
+    // About 0.1 s. It was more than 10 s when each block was read before the limit was checked.
+    expect(user / 1e6).toBeLessThan(5);
+  });
+
+  it("and let no text outside a code block open one", () => {
+    const fence = /^[ \t>*+\-\d.)]*(`{3,}|~{3,})/gm;
+    for (const text of [
+      "<p>```</p>",
+      "<p>~~~</p>",
+      "<p>\u0001```</p>",
+      "<p><code>``</code></p>",
+      "<h2>a\n```\nb</h2>",
+      "<code>a\n```\nb</code>",
+      "<blockquote>```</blockquote>",
+      "<table><tr><td>a\n```\nb</td></tr></table>",
+      "<ul><li>```</li><li><pre>```\nx</pre></li></ul>",
+      "<ol><li>~~~~</li></ol>",
+      "<div>```</div>",
+    ]) {
+      const { markdown } = htmlToMarkdown(`<main>${text}<pre># code</pre></main>`, URL);
+      expect(markdown.match(fence), text).toEqual(["```", "```"]);
+      expect(markdown.endsWith("\n```\n# code\n```"), text).toBe(true);
+    }
+    const plain = "<p>Use <code>a`b</code> - or ``this`` ~~now~~</p>";
+    expect(htmlToMarkdown(`<main>${plain}</main>`, URL).markdown).toBe(
+      "Use `a`b` - or ``this`` ~~now~~",
+    );
   });
 
   it("and count the characters that a code block loses", () => {
