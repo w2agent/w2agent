@@ -8,7 +8,7 @@
 | Engine version | `RUBRIC_VERSION = "3.3"` in `packages/core/src/audit/types.ts`, exported from the `@w2agent/core` package index |
 | Status | Published 2026-09-17 (v1.0) · revised 2026-10-16 (v1.1, rubric 3.1) · revised 2026-11-17 (v1.2, rubric 3.2) · revised 2026-12-28 (v1.3, rubric 3.3) |
 | Created | 2026-05-07 (v0.1) · rationale layer 2026-05-08 (v0.2) · rubric 3.0 update 2026-09-14 (v1.0-draft) · published 2026-09-17 (v1.0) · rubric 3.1 revision 2026-10-16 (v1.1) · rubric 3.2 revision 2026-11-17 (v1.2) · rubric 3.3 revision 2026-12-28 (v1.3) |
-| Implements | `@w2agent/core` 0.2.2 audit engine, rubric 3.3 |
+| Implements | `@w2agent/core` 0.2.2-rc.0 audit engine, rubric 3.3 |
 | Canonical copy | `docs/spec/agent-readiness-spec-v1.0.md` in the w2agent OSS repo ([github.com/w2agent/w2agent](https://github.com/w2agent/w2agent/blob/main/docs/spec/agent-readiness-spec-v1.0.md)); the w2agent platform renders a copy at `/methodology`, kept byte-identical by the platform's `scripts/sync-spec.ts` (`--check` exits non-zero when the copies differ) |
 | License | Spec text: Creative Commons Attribution 4.0 International (CC BY 4.0), see [`docs/spec/LICENSE`](https://github.com/w2agent/w2agent/blob/main/docs/spec/LICENSE). Engine code keeps the repo's own license |
 | Rubric changelog | `docs/RUBRIC-CHANGELOG.md` in the OSS repo: every check, weight and detection change per rubric version |
