@@ -949,8 +949,8 @@ function generateServerTs(siteName: string, baseUrl: string, detected: McpDetect
   toolLines.push(`      if (!open) open = run;`);
   toolLines.push(`      else if (run.length >= open.length) open = "";`);
   toolLines.push(`    }`);
-  toolLines.push(`    if (open) snippet += \`\\n\${open}\\n\`;`);
-  toolLines.push(`    return \`**\${p.title}** (\${p.url})\\n\${snippet}...\`;`);
+  toolLines.push(`    if (open) snippet += \`\\n\${open}\`;`);
+  toolLines.push(`    return \`**\${p.title}** (\${p.url})\\n\${snippet}\\n...\`;`);
   toolLines.push(`  }).join("\\n\\n");`);
   toolLines.push(`  return { content: [{ type: "text", text: results }] };`);
   toolLines.push(`});`);
@@ -1429,8 +1429,8 @@ function generateSharedToolRegistrations(detected: McpDetectedTools, baseUrl: st
         if (!open) open = run;
         else if (run.length >= open.length) open = "";
       }
-      if (open) snippet += \`\\n\${open}\\n\`;
-      return \`**\${p.title}** (\${p.url})\\n\${snippet}...\`;
+      if (open) snippet += \`\\n\${open}\`;
+      return \`**\${p.title}** (\${p.url})\\n\${snippet}\\n...\`;
     }).join("\\n\\n");
     return { content: [{ type: "text", text: results }] };
   });

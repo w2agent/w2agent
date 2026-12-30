@@ -90,3 +90,12 @@ Merged with `safe-writes` into `integration/2026-12-28-rubric-3.3`.
 - **Fixed after the merge:** code that shows a fence gets a longer fence around it (40587ca); control characters are removed before the fence is measured (500ab9c); the characters that a code block loses count toward the limit of the page (8afd044).
 - **Documented, not fixed:** on a file system that gives files no number, only the exact name of the default output folder is recognized.
 - **Evidence:** core 4,374, CLI 600 (at the merge), plugins 380 (at the merge) pass. `pnpm release:hostile` passes 138 of 138 at the merge, and 8 of 8 affected cases at 8afd044. A fresh reviewer checked the merge and the last fixes before it: nothing serious. The three commits above came after that check; an automated review of each commit led to the last two.
+
+## Review before the trial 0.1.2-rc.0 (2026-12-30)
+
+A fresh reviewer read the three commits above.
+
+- **Fixed:** a code block that did not fit was read in full and counted for nothing, so one page of 2 MB took up to 55 s. It is refused before its text is read now (0.1 s). The hostile test has a case for it, which fails without the fix.
+- **Fixed, older:** text outside a code block could open one, and the generated `search-site` tool could cut one without closing it, or write `...` on its closing line.
+- **Known, older, not fixed:** text that starts with an HTML opener such as `<!--` is written as it is. A program that renders the Markdown can hide the text after it; one that reads the file sees all of it.
+- **Recheck:** nothing serious is open.

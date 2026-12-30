@@ -38,6 +38,12 @@ function buildCtx(): GenerateContext {
         markdown: "````js\n```\n" + "sprocket();\n".repeat(400) + "````\n\nafter",
       },
       {
+        url: "https://example.com/short",
+        title: "Short",
+        description: "",
+        markdown: "Gears\n\n```\nsprocket()\n```",
+      },
+      {
         url: "https://example.com/hold",
         title: "Hold",
         description: "",
@@ -184,8 +190,9 @@ describe("generated standalone MCP server (boot and drive)", () => {
       params: { name: "search-site", arguments: { query: "sprocket" } },
     });
     const text = call.json?.result?.content?.[0]?.text;
-    expect(text.match(/^`{3,}/gm)).toEqual(["````", "```", "````"]);
-    expect(text).toMatch(/\n````\n\.\.\.$/);
+    expect(text.match(/^`{3,}/gm)).toEqual(["````", "```", "````", "```", "```"]);
+    expect(text).toContain("\n````\n...\n\n**Short**");
+    expect(text).toMatch(/\n```\n\.\.\.$/);
   });
 
   it("resources/list includes a page URL and resources/read returns markdown", async () => {
